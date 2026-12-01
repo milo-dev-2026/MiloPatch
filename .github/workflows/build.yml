@@ -1301,7 +1301,7 @@ jobs:
                   return;
               }
               if ([v isKindOfClass:[NSDictionary class]]) {
-                  NSArray *hot = @[@"title", @"name", @"desc", @"description", @"summary", @"text", @"content", @"url", @"link", @"jumpUrl", @"cover"];
+                  NSArray *hot = @[@"noteTitle", @"noteTime", @"noteGroup", @"noteId", @"title", @"name", @"desc", @"description", @"summary", @"text", @"content", @"url", @"link", @"jumpUrl", @"coverUrl", @"cover", @"resource"];
                   for (NSString *k in hot) {
                       id x = [(NSDictionary *)v objectForKey:k];
                       if ([x isKindOfClass:[NSString class]] && [(NSString *)x length] && ![(NSString *)x isEqualToString:@"0"]) {
@@ -1319,6 +1319,16 @@ jobs:
               return nil;
           }
           static id MiloJson(id v) {
+              if ([v isKindOfClass:[NSData class]]) {
+                  NSData *dd = (NSData *)v;
+                  if (dd.length > 1) {
+                      id j = [NSJSONSerialization JSONObjectWithData:dd options:0 error:NULL];
+                      if (j) return j;
+                      NSString *str = [[NSString alloc] initWithData:dd encoding:NSUTF8StringEncoding];
+                      if (str.length) return MiloJson(str);
+                  }
+                  return nil;
+              }
               if ([v isKindOfClass:[NSString class]]) {
                   NSString *s = (NSString *)v;
                   if (s.length > 1 && ([s hasPrefix:@"{"] || [s hasPrefix:@"["])) {
@@ -1356,7 +1366,7 @@ jobs:
                   if (![lbl isKindOfClass:[UILabel class]]) lbl = IvarOf(self, "_textLbl");
                   if ([lbl isKindOfClass:[UILabel class]]) {
                       NSMutableString *s = [NSMutableString string];
-                      if ([ct isKindOfClass:[NSNumber class]] && [(NSNumber *)ct longLongValue] == 19) [s appendString:@"【笔记】"];
+                      if ([ct isKindOfClass:[NSNumber class]] && ([(NSNumber *)ct longLongValue] == 19 || [(NSNumber *)ct longLongValue] == 100)) [s appendString:@"【笔记】"];
                       if (!parts.count) [s appendFormat:@"[消息类型 %@]", ct];
                       for (NSUInteger i = 0; i < MIN(parts.count, (NSUInteger)6); i++) {
                           if (i || s.length) [s appendString:@"\n"];
