@@ -1376,7 +1376,7 @@ jobs:
                       if (v == 19 || v == 100) isNote = YES;
                   }
               } @catch (NSException *e) {}
-              if (!isNote || ![completion isKindOfClass:[NSBlock class]]) { o_asyncRH(self, _cmd, model, completion); return; }
+              if (!isNote || ![completion isKindOfClass:NSClassFromString(@"NSBlock")]) { o_asyncRH(self, _cmd, model, completion); return; }
               void (^orig)(double) = (void (^)(double))completion;
               void (^wrapped)(double) = ^(double h) { orig(h + 76.0); };
               o_asyncRH(self, _cmd, model, wrapped);
