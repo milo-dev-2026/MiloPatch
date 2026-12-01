@@ -1486,14 +1486,8 @@ jobs:
                       if (![u isKindOfClass:[NSString class]] || !u.length) continue;
                       UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, y, W, 300)];
                       iv.contentMode = UIViewContentModeScaleAspectFit;
-                      iv.userInteractionEnabled = YES;
                       [sv addSubview:iv];
                       ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:u]);
-                      id itgt = [[MiloImgTapClass() alloc] init];
-                      objc_setAssociatedObject(iv, &kUnkImgURLKey, u, OBJC_ASSOCIATION_COPY_NONATOMIC);
-                      objc_setAssociatedObject(iv, &kUnkTapKey, itgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                      UITapGestureRecognizer *itg = [[UITapGestureRecognizer alloc] initWithTarget:itgt action:sel_registerName("tap:")];
-                      [iv addGestureRecognizer:itg];
                       y += 310;
                   }
               }
@@ -1548,6 +1542,18 @@ jobs:
                               }
                           }
                           r = [r nextResponder];
+                      }
+                      id pl = nil;
+                      @try { pl = [self valueForKey:@"textLbl"]; } @catch (NSException *e) {}
+                      if (!pl) pl = IvarOf(self, "_textLbl");
+                      LOGE([NSString stringWithFormat:@"SUBV cell=%@ f=%@", NSStringFromClass([self class]), NSStringFromCGRect([(UIView *)self frame])]);
+                      for (UIView *a in [(UIView *)self subviews]) {
+                          LOGE([NSString stringWithFormat:@"SUBV  %@ f=%@", NSStringFromClass([a class]), NSStringFromCGRect(a.frame)]);
+                          for (UIView *b in a.subviews) LOGE([NSString stringWithFormat:@"SUBV    %@ f=%@", NSStringFromClass([b class]), NSStringFromCGRect(b.frame)]);
+                      }
+                      if ([pl isKindOfClass:[UILabel class]]) {
+                          UIView *spl = [(UIView *)pl superview];
+                          LOGE([NSString stringWithFormat:@"LBL super=%@ f=%@", spl ? NSStringFromClass([spl class]) : @"nil", NSStringFromCGRect([(UIView *)pl frame])]);
                       }
                   }
                   static int g_unkProbe = 0;
@@ -1642,8 +1648,9 @@ jobs:
                       lbl.lineBreakMode = NSLineBreakByTruncatingTail;
                       lbl.text = s;
                   }
-                  UIView *hostView = (UIView *)MiloKVC(self, @"contentView");
-                  if (!hostView) hostView = (UIView *)self;
+                  UIView *hostView = [lbl superview];
+                  if (![hostView isKindOfClass:[UIView class]]) hostView = (UIView *)MiloKVC(self, @"contentView");
+                  if (![hostView isKindOfClass:[UIView class]]) hostView = (UIView *)self;
                   NSString *firstImg = imgs.count ? [imgs objectAtIndex:0] : imgURL;
                   UIImageView *thumb = objc_getAssociatedObject(self, &kUnkThumbKey);
                   if ([firstImg isKindOfClass:[NSString class]] && firstImg.length) {
@@ -1654,6 +1661,9 @@ jobs:
                           thumb.layer.cornerRadius = 6;
                           [hostView addSubview:thumb];
                           objc_setAssociatedObject(self, &kUnkThumbKey, thumb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                      } else if ([thumb superview] != hostView) {
+                          [thumb removeFromSuperview];
+                          [hostView addSubview:thumb];
                       }
                       CGFloat ty = 0, tx = 8;
                       if ([lbl isKindOfClass:[UILabel class]]) { ty = CGRectGetMaxY(lbl.frame) + 6; tx = lbl.frame.origin.x; }
