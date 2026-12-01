@@ -1360,24 +1360,71 @@ jobs:
               return c;
           }
           static void h_unkTap(id self, SEL _cmd, id gr) {
-              NSString *u = objc_getAssociatedObject(self, &kUnkURLKey);
-              if (![u isKindOfClass:[NSString class]] || !u.length) return;
+              NSDictionary *p = objc_getAssociatedObject(self, &kUnkURLKey);
+              if (![p isKindOfClass:[NSDictionary class]] || !p.count) return;
               UIViewController *top = MiloTopVC();
               if (!top) return;
               UIViewController *vc = [[UIViewController alloc] init];
-              vc.view.backgroundColor = [UIColor blackColor];
-              UIImageView *iv = [[UIImageView alloc] initWithFrame:vc.view.bounds];
-              iv.contentMode = UIViewContentModeScaleAspectFit;
-              iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-              [vc.view addSubview:iv];
-              ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:u]);
+              vc.view.backgroundColor = [UIColor whiteColor];
+              CGFloat W = vc.view.bounds.size.width - 40;
+              UIScrollView *sv = [[UIScrollView alloc] initWithFrame:vc.view.bounds];
+              sv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+              [vc.view addSubview:sv];
+              CGFloat y = 64;
+              NSString *tt = p[@"t"];
+              if ([tt isKindOfClass:[NSString class]] && tt.length) {
+                  UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(20, y, W, 0)];
+                  lb.numberOfLines = 0;
+                  lb.font = [UIFont boldSystemFontOfSize:18];
+                  lb.text = tt;
+                  [lb sizeToFit];
+                  lb.frame = CGRectMake(20, y, W, lb.frame.size.height);
+                  [sv addSubview:lb];
+                  y += lb.frame.size.height + 8;
+              }
+              NSString *ss = p[@"s"];
+              if ([ss isKindOfClass:[NSString class]] && ss.length) {
+                  UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(20, y, W, 0)];
+                  lb.numberOfLines = 0;
+                  lb.font = [UIFont systemFontOfSize:13];
+                  lb.textColor = [UIColor grayColor];
+                  lb.text = ss;
+                  [lb sizeToFit];
+                  lb.frame = CGRectMake(20, y, W, lb.frame.size.height);
+                  [sv addSubview:lb];
+                  y += lb.frame.size.height + 12;
+              }
+              NSString *img = p[@"i"];
+              if ([img isKindOfClass:[NSString class]] && img.length) {
+                  UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, y, W, 220)];
+                  iv.contentMode = UIViewContentModeScaleAspectFit;
+                  [sv addSubview:iv];
+                  ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:img]);
+                  y += 230;
+              }
+              NSArray *bs = p[@"b"];
+              if ([bs isKindOfClass:[NSArray class]] && bs.count) {
+                  UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(20, y, W, 0)];
+                  lb.numberOfLines = 0;
+                  lb.font = [UIFont systemFontOfSize:15];
+                  lb.text = [bs componentsJoinedByString:@"\n"];
+                  [lb sizeToFit];
+                  lb.frame = CGRectMake(20, y, W, lb.frame.size.height);
+                  [sv addSubview:lb];
+                  y += lb.frame.size.height + 20;
+              }
+              sv.contentSize = CGSizeMake(vc.view.bounds.size.width, y + 40);
+              UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+              close.frame = CGRectMake(vc.view.bounds.size.width - 76, 24, 60, 34);
+              close.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+              [close setTitle:@"关闭" forState:UIControlStateNormal];
               id tgt = [[MiloDismissTargetClass() alloc] init];
               objc_setAssociatedObject(tgt, &kUnkVCKey, vc, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
               objc_setAssociatedObject(vc, &kUnkTapKey, tgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-              UITapGestureRecognizer *g = [[UITapGestureRecognizer alloc] initWithTarget:tgt action:sel_registerName("tap:")];
-              [vc.view addGestureRecognizer:g];
+              [close addTarget:tgt action:sel_registerName("tap:") forControlEvents:UIControlEventTouchUpInside];
+              [vc.view addSubview:close];
               [top presentViewController:vc animated:YES completion:nil];
-              LOGE([NSString stringWithFormat:@"unk img open %@", u]);
+              LOGE([NSString stringWithFormat:@"unk open t=%@ i=%@", tt, img]);
           }
           static void h_unkRefresh(id self, SEL _cmd, id msg) {
               o_unkRefresh(self, _cmd, msg);
@@ -1420,50 +1467,60 @@ jobs:
                   long long lct = [ct isKindOfClass:[NSNumber class]] ? [(NSNumber *)ct longLongValue] : -1;
                   NSString *imgURL = nil;
                   NSString *title = nil, *sub = nil;
+                  NSMutableArray *blocks = [NSMutableArray array];
+                  if (info) {
+                      id t = [info objectForKey:@"noteTitle"];
+                      if (!t) t = [info objectForKey:@"title"];
+                      if ([t isKindOfClass:[NSString class]] && [(NSString *)t length]) title = t;
+                      id nt = [info objectForKey:@"noteTime"];
+                      id ng = [info objectForKey:@"noteGroup"];
+                      if ([nt isKindOfClass:[NSString class]] && [(NSString *)nt length]) {
+                          sub = ([ng isKindOfClass:[NSString class]] && [(NSString *)ng length]) ? [NSString stringWithFormat:@"%@ · %@", nt, ng] : (NSString *)nt;
+                      } else {
+                          id sm = [info objectForKey:@"summary"];
+                          if ([sm isKindOfClass:[NSString class]] && [(NSString *)sm length] <= 120) sub = sm;
+                      }
+                      id cv = [info objectForKey:@"coverUrl"];
+                      if (!cv) cv = [info objectForKey:@"resource"];
+                      if ([cv isKindOfClass:[NSString class]] && [(NSString *)cv hasPrefix:@"http"]) imgURL = cv;
+                      id bl = MiloJson([info objectForKey:@"blockListJson"]);
+                      if ([bl isKindOfClass:[NSArray class]]) {
+                          for (id b in (NSArray *)bl) {
+                              if (![b isKindOfClass:[NSDictionary class]]) continue;
+                              if ([[b objectForKey:@"type"] intValue] != 1) continue;
+                              id c = [b objectForKey:@"content"];
+                              if ([c isKindOfClass:[NSString class]] && [(NSString *)c length]) [blocks addObject:c];
+                          }
+                      }
+                  }
                   UILabel *lbl = nil;
                   @try { lbl = [self valueForKey:@"textLbl"]; } @catch (NSException *e) {}
                   if (![lbl isKindOfClass:[UILabel class]]) lbl = IvarOf(self, "_textLbl");
                   if ([lbl isKindOfClass:[UILabel class]]) {
-                      NSMutableString *s = [NSMutableString string];
-                      if (info) {
-                          id t = [info objectForKey:@"noteTitle"];
-                          if (!t) t = [info objectForKey:@"title"];
-                          if ([t isKindOfClass:[NSString class]] && [(NSString *)t length]) title = t;
-                          id nt = [info objectForKey:@"noteTime"];
-                          id ng = [info objectForKey:@"noteGroup"];
-                          if ([nt isKindOfClass:[NSString class]] && [(NSString *)nt length]) {
-                              sub = ([ng isKindOfClass:[NSString class]] && [(NSString *)ng length]) ? [NSString stringWithFormat:@"%@ · %@", nt, ng] : (NSString *)nt;
-                          } else {
-                              id sm = [info objectForKey:@"summary"];
-                              if ([sm isKindOfClass:[NSString class]] && [(NSString *)sm length] <= 120) sub = sm;
-                          }
-                          id cv = [info objectForKey:@"coverUrl"];
-                          if (!cv) cv = [info objectForKey:@"resource"];
-                          if ([cv isKindOfClass:[NSString class]] && [(NSString *)cv hasPrefix:@"http"]) imgURL = cv;
-                      }
-                      if (title.length) {
-                          [s appendFormat:@"【笔记】%@", title];
-                          if (sub.length) [s appendFormat:@"\n%@", sub];
-                      } else {
+                      NSString *s = nil;
+                      if (title.length) s = [NSString stringWithFormat:@"【笔记】%@", title];
+                      else if (lct == 19 || lct == 100) s = @"【笔记】";
+                      else {
                           NSMutableArray *parts = [NSMutableArray array];
                           for (id v in srcs) MiloWalkJson(v, parts, 0);
-                          NSUInteger added = 0;
-                          if (lct == 19 || lct == 100) [s appendString:@"【笔记】"];
-                          BOOL hasPrefix = s.length > 0;
                           for (NSString *p in parts) {
-                              if (p.length > 60 || [p hasPrefix:@"http"]) continue;
-                              if (added || hasPrefix) [s appendString:@"\n"];
-                              [s appendString:p];
-                              added++;
-                              if (added >= 2) break;
+                              if (p.length > 40 || [p hasPrefix:@"http"]) continue;
+                              s = p;
+                              break;
                           }
-                          if (!added && !hasPrefix) [s appendFormat:@"[消息类型 %@]", ct];
+                          if (!s.length) s = [NSString stringWithFormat:@"[消息类型 %@]", ct];
                       }
-                      lbl.numberOfLines = 0;
+                      lbl.numberOfLines = 1;
+                      lbl.lineBreakMode = NSLineBreakByTruncatingTail;
                       lbl.text = s;
                   }
-                  if (imgURL) {
-                      objc_setAssociatedObject(self, &kUnkURLKey, imgURL, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                  NSMutableDictionary *payload = [NSMutableDictionary dictionary];
+                  if (title) payload[@"t"] = title;
+                  if (sub) payload[@"s"] = sub;
+                  if (imgURL) payload[@"i"] = imgURL;
+                  if (blocks.count) payload[@"b"] = blocks;
+                  if (payload.count) {
+                      objc_setAssociatedObject(self, &kUnkURLKey, payload, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                       if (!objc_getAssociatedObject(self, &kUnkTapKey)) {
                           class_addMethod([self class], sel_registerName("miloUnkTap:"), (IMP)h_unkTap, "v@:@");
                           UITapGestureRecognizer *tg = [[UITapGestureRecognizer alloc] initWithTarget:self action:sel_registerName("miloUnkTap:")];
@@ -1471,7 +1528,7 @@ jobs:
                           objc_setAssociatedObject(self, &kUnkTapKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                       }
                   }
-                  LOGE([NSString stringWithFormat:@"UNK ct=%lld title=%@ img=%@", lct, PDesc(title), PDesc(imgURL)]);
+                  LOGE([NSString stringWithFormat:@"UNK ct=%lld title=%@ img=%@ blocks=%lu", lct, PDesc(title), PDesc(imgURL), (unsigned long)blocks.count]);
               } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"unk-refresh ERR %@", e.reason]); }
           }
           static void MiloHookUnknownCell(void) {
