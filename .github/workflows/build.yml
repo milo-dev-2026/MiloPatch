@@ -1347,9 +1347,24 @@ jobs:
           static CGFloat h_unkCellH(id self, SEL _cmd) {
               return o_unkCellH(self, _cmd);
           }
-          static void (*o_asyncRH)(id, SEL, id, id);
+          static BOOL MiloModelIsNote(id model);
+          static NSMutableDictionary *g_rhOrig = nil;
+          static void (*MiloRHOrig(id self))(id, SEL, id, id) {
+              Class c = [self class];
+              while (c) {
+                  NSValue *v = g_rhOrig[NSStringFromClass(c)];
+                  if (v) return (void (*)(id, SEL, id, id))[v pointerValue];
+                  c = class_getSuperclass(c);
+              }
+              return NULL;
+          }
           static void h_asyncRH(id self, SEL _cmd, id model, id completion) {
-              o_asyncRH(self, _cmd, model, completion);
+              void (*orig)(id, SEL, id, id) = MiloRHOrig(self);
+              if (!orig) return;
+              if (!MiloModelIsNote(model) || ![completion isKindOfClass:NSClassFromString(@"NSBlock")]) { orig(self, _cmd, model, completion); return; }
+              void (^ob)(double) = (void (^)(double))completion;
+              void (^wb)(double) = ^(double h) { ob(h + 76.0); };
+              orig(self, _cmd, model, wb);
           }
           static void MiloShowPage(UIViewController *top, UIViewController *vc) {
               UINavigationController *nav = top.navigationController;
@@ -1441,28 +1456,6 @@ jobs:
               if (![p isKindOfClass:[NSDictionary class]] || !p.count) return;
               UIViewController *top = MiloTopVC();
               if (!top) return;
-              NSString *nid = p[@"n"];
-              if ([nid isKindOfClass:[NSString class]] && nid.length) {
-                  @try {
-                      Class dvc = objc_getClass("FANoteDetailViewController");
-                      if (dvc) {
-                          id detail = [[dvc alloc] init];
-                          ((void (*)(id, SEL, id))objc_msgSend)(detail, sel_registerName("setNoteId:"), nid);
-                          Class wkapp = objc_getClass("WKApp");
-                          id app = wkapp ? ((id (*)(id, SEL))objc_msgSend)(wkapp, sel_registerName("shared")) : nil;
-                          id li = app ? ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("loginInfo")) : nil;
-                          id uidV = li ? [li valueForKey:@"uid"] : nil;
-                          if (uidV) ((void (*)(id, SEL, id))objc_msgSend)(detail, sel_registerName("setUid:"), uidV);
-                          UINavigationController *nav = top.navigationController;
-                          if (nav) {
-                              [nav pushViewController:detail animated:YES];
-                              LOGE([NSString stringWithFormat:@"native note open ok nid=%@ uid=%@", nid, uidV ? uidV : @"nil"]);
-                              return;
-                          }
-                          LOGE(@"native note: no nav, fallback custom");
-                      } else { LOGE(@"native note: FANoteDetailViewController absent, fallback"); }
-                  } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"native note ERR %@, fallback", e.reason]); }
-              }
               UIViewController *vc = [[UIViewController alloc] init];
               vc.view.backgroundColor = [UIColor whiteColor];
               CGFloat W = vc.view.bounds.size.width - 40;
@@ -1554,12 +1547,6 @@ jobs:
                                   for (unsigned i = 0; i < n2; i++) { const char *nm = sel_getName(method_getName(ms2[i])); if (strstr(nm, "eight")) [sb2 appendFormat:@" %s", nm]; }
                                   if (ms2) free(ms2);
                                   if (sb2.length) LOGE([NSString stringWithFormat:@"CHAIN %@ height:%@", NSStringFromClass([obj class]), sb2]);
-                                  SEL rs = sel_registerName("asyncHittingRowHeightWithMessageModel:completion:");
-                                  if (!g_rhDone && [[obj class] instancesRespondToSelector:rs]) {
-                                      patch([obj class], rs, (void *)h_asyncRH, (void **)&o_asyncRH);
-                                      g_rhDone = 1;
-                                      LOGE([NSString stringWithFormat:@"RH hooked async on %@", NSStringFromClass([obj class])]);
-                                  }
                               }
                           }
                           r = [r nextResponder];
@@ -1751,16 +1738,27 @@ jobs:
           static void MiloHookModelCellHeight(void) {
               static int done = 0;
               if (done) return;
-              Class c = objc_getClass("WKMessageModel");
-              if (!c) { LOGE(@"model-cellheight: WKMessageModel absent"); return; }
-              if ([c instancesRespondToSelector:@selector(cellHeight)]) {
-                  patch(c, @selector(cellHeight), (void *)h_modelCellH, (void **)&o_modelCellH);
-                  LOGE(@"model-cellheight: hooked cellHeight");
+              if (!g_rhOrig) g_rhOrig = [NSMutableDictionary dictionary];
+              SEL rs = sel_registerName("asyncHittingRowHeightWithMessageModel:completion:");
+              int nc = objc_getClassList(NULL, 0);
+              Class *list = (Class *)malloc(sizeof(Class) * (nc > 0 ? nc : 1));
+              objc_getClassList(list, nc);
+              int hooked = 0;
+              for (int i = 0; i < nc; i++) {
+                  Class c = list[i];
+                  unsigned mn = 0; Method *ms = class_copyMethodList(c, &mn);
+                  BOOL own = NO;
+                  for (unsigned j = 0; j < mn; j++) { if (method_getName(ms[j]) == rs) { own = YES; break; } }
+                  if (ms) free(ms);
+                  if (!own) continue;
+                  NSString *k = NSStringFromClass(c);
+                  if (g_rhOrig[k]) continue;
+                  void *saved = NULL;
+                  patch(c, rs, (void *)h_asyncRH, (void **)&saved);
+                  if (saved) { g_rhOrig[k] = [NSValue valueWithPointer:saved]; hooked++; }
               }
-              if ([c instancesRespondToSelector:@selector(preCellHeight)]) {
-                  patch(c, @selector(preCellHeight), (void *)h_modelPreCellH, (void **)&o_modelPreCellH);
-                  LOGE(@"model-cellheight: hooked preCellHeight");
-              }
+              free(list);
+              LOGE([NSString stringWithFormat:@"RH hooked async on %d classes", hooked]);
               done = 1;
           }
           static void MiloHookUnknownCell(void) {
