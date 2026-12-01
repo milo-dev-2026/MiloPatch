@@ -1528,11 +1528,13 @@ jobs:
                       objc_setAssociatedObject(self, &kUnkURLKey, payload, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                       if (!objc_getAssociatedObject(self, &kUnkTapKey)) {
                           class_addMethod([self class], sel_registerName("miloUnkTap:"), (IMP)h_unkTap, "v@:@");
-                          self.userInteractionEnabled = YES;
-                          self.contentView.userInteractionEnabled = YES;
+                          ((UIView *)self).userInteractionEnabled = YES;
+                          UIView *cv = (UIView *)MiloKVC(self, @"contentView");
+                          if (!cv) cv = (UIView *)self;
+                          cv.userInteractionEnabled = YES;
                           UITapGestureRecognizer *tg = [[UITapGestureRecognizer alloc] initWithTarget:self action:sel_registerName("miloUnkTap:")];
                           tg.cancelsTouchesInView = NO;
-                          [self.contentView addGestureRecognizer:tg];
+                          [cv addGestureRecognizer:tg];
                           objc_setAssociatedObject(self, &kUnkTapKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                           LOGE(@"unk tap installed");
                       }
