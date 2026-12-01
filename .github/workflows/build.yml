@@ -1360,6 +1360,7 @@ jobs:
               return c;
           }
           static void h_unkTap(id self, SEL _cmd, id gr) {
+              LOGE(@"unk tap fired");
               NSDictionary *p = objc_getAssociatedObject(self, &kUnkURLKey);
               if (![p isKindOfClass:[NSDictionary class]] || !p.count) return;
               UIViewController *top = MiloTopVC();
@@ -1425,6 +1426,10 @@ jobs:
               [vc.view addSubview:close];
               [top presentViewController:vc animated:YES completion:nil];
               LOGE([NSString stringWithFormat:@"unk open t=%@ i=%@", tt, img]);
+          }
+          static void h_unkTouches(id self, SEL _cmd, id touches, id ev) {
+              LOGE(@"unk touches ended");
+              h_unkTap(self, _cmd, nil);
           }
           static void h_unkRefresh(id self, SEL _cmd, id msg) {
               o_unkRefresh(self, _cmd, msg);
@@ -1523,9 +1528,13 @@ jobs:
                       objc_setAssociatedObject(self, &kUnkURLKey, payload, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                       if (!objc_getAssociatedObject(self, &kUnkTapKey)) {
                           class_addMethod([self class], sel_registerName("miloUnkTap:"), (IMP)h_unkTap, "v@:@");
+                          self.userInteractionEnabled = YES;
+                          self.contentView.userInteractionEnabled = YES;
                           UITapGestureRecognizer *tg = [[UITapGestureRecognizer alloc] initWithTarget:self action:sel_registerName("miloUnkTap:")];
-                          [self addGestureRecognizer:tg];
+                          tg.cancelsTouchesInView = NO;
+                          [self.contentView addGestureRecognizer:tg];
                           objc_setAssociatedObject(self, &kUnkTapKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                          LOGE(@"unk tap installed");
                       }
                   }
                   LOGE([NSString stringWithFormat:@"UNK ct=%lld title=%@ img=%@ blocks=%lu", lct, PDesc(title), PDesc(imgURL), (unsigned long)blocks.count]);
@@ -1537,6 +1546,7 @@ jobs:
               Class c = objc_getClass("WKUnkownMessageCell");
               if (!c) return;
               patch(c, sel_registerName("refresh:"), (void *)h_unkRefresh, (void **)&o_unkRefresh);
+              class_addMethod(c, sel_registerName("touchesEnded:withEvent:"), (IMP)h_unkTouches, "v@:@@");
               done = 1;
               LOGE(@"unk-cell hooked");
           }
