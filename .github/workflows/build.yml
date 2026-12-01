@@ -1351,6 +1351,21 @@ jobs:
               } @catch (NSException *e) {}
               return b;
           }
+          static CGFloat (*o_unkCellH)(id, SEL);
+          static CGFloat h_unkCellH(id self, SEL _cmd) {
+              CGFloat b = o_unkCellH(self, _cmd);
+              @try {
+                  id m = MiloKVC(self, @"messageModel");
+                  if (!m) m = MiloKVC(self, @"model");
+                  if (!m) m = MiloKVC(self, @"message");
+                  id ct = m ? MiloKVC(m, @"contentType") : nil;
+                  if ([ct isKindOfClass:[NSNumber class]]) {
+                      long long v = [(NSNumber *)ct longLongValue];
+                      if (v == 19 || v == 100) return b + 76;
+                  }
+              } @catch (NSException *e) {}
+              return b;
+          }
           static UIViewController *MiloTopVC(void) {
               UIWindow *w = nil;
               for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
@@ -1520,8 +1535,10 @@ jobs:
                       while (r) {
                           if ([r isKindOfClass:[UIScrollView class]]) {
                               UIScrollView *sv2 = (UIScrollView *)r;
-                              LOGE([NSString stringWithFormat:@"CHAIN scroll %@ ds=%@ del=%@", NSStringFromClass([sv2 class]), sv2.dataSource ? NSStringFromClass([sv2.dataSource class]) : @"nil", sv2.delegate ? NSStringFromClass([sv2.delegate class]) : @"nil"]);
-                              for (id obj in @[sv2.dataSource, sv2.delegate]) {
+                              id ds = MiloKVC(sv2, @"dataSource");
+                              id dl = MiloKVC(sv2, @"delegate");
+                              LOGE([NSString stringWithFormat:@"CHAIN scroll %@ ds=%@ del=%@", NSStringFromClass([sv2 class]), ds ? NSStringFromClass([ds class]) : @"nil", dl ? NSStringFromClass([dl class]) : @"nil"]);
+                              for (id obj in @[ds, dl]) {
                                   if (![obj isKindOfClass:[NSObject class]]) continue;
                                   unsigned n2 = 0; Method *ms2 = class_copyMethodList([obj class], &n2);
                                   NSMutableString *sb2 = [NSMutableString string];
@@ -1690,13 +1707,7 @@ jobs:
                   if ([c instancesRespondToSelector:hs]) { patch(c, hs, (void *)h_unkContentH, (void **)&o_unkContentH); LOGE(@"UNK hooked contentHeightForModel:maxWidth:"); }
                   SEL hs2 = sel_registerName("cellHeight");
                   if ([c instancesRespondToSelector:hs2]) {
-                      static CGFloat (*oCH)(id, SEL);
-                      CGFloat (*nCH)(id, SEL) = ^CGFloat(id self, SEL _cmd) {
-                          CGFloat b = oCH(self, _cmd);
-                          @try { id m = MiloKVC(self, @"messageModel"); if (!m) m = MiloKVC(self, @"model"); if (!m) m = MiloKVC(self, @"message"); id ct = m ? MiloKVC(m, @"contentType") : nil; if ([ct isKindOfClass:[NSNumber class]] && ([(NSNumber *)ct longLongValue] == 19 || [(NSNumber *)ct longLongValue] == 100)) return b + 76; } @catch (NSException *e) {}
-                          return b;
-                      };
-                      patch(c, hs2, (void *)nCH, (void **)&oCH);
+                      patch(c, hs2, (void *)h_unkCellH, (void **)&o_unkCellH);
                       LOGE(@"UNK hooked cellHeight");
                   }
               } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"UNK-height probe ERR %@", e.reason]); }
