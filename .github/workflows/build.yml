@@ -1360,6 +1360,10 @@ jobs:
               return c;
           }
           static void h_unkTap(id self, SEL _cmd, id gr) {
+              static NSTimeInterval lastOpen = 0;
+              NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+              if (now - lastOpen < 0.8) return;
+              lastOpen = now;
               LOGE(@"unk tap fired");
               NSDictionary *p = objc_getAssociatedObject(self, &kUnkURLKey);
               if (![p isKindOfClass:[NSDictionary class]] || !p.count) return;
@@ -1395,13 +1399,20 @@ jobs:
                   [sv addSubview:lb];
                   y += lb.frame.size.height + 12;
               }
-              NSString *img = p[@"i"];
-              if ([img isKindOfClass:[NSString class]] && img.length) {
-                  UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, y, W, 220)];
-                  iv.contentMode = UIViewContentModeScaleAspectFit;
-                  [sv addSubview:iv];
-                  ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:img]);
-                  y += 230;
+              NSArray *imgs = p[@"g"];
+              if (![imgs isKindOfClass:[NSArray class]] || !imgs.count) {
+                  NSString *one = p[@"i"];
+                  if ([one isKindOfClass:[NSString class]] && one.length) imgs = @[one];
+              }
+              if ([imgs isKindOfClass:[NSArray class]]) {
+                  for (NSString *u in imgs) {
+                      if (![u isKindOfClass:[NSString class]] || !u.length) continue;
+                      UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, y, W, 220)];
+                      iv.contentMode = UIViewContentModeScaleAspectFit;
+                      [sv addSubview:iv];
+                      ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:u]);
+                      y += 230;
+                  }
               }
               NSArray *bs = p[@"b"];
               if ([bs isKindOfClass:[NSArray class]] && bs.count) {
@@ -1473,6 +1484,7 @@ jobs:
                   NSString *imgURL = nil;
                   NSString *title = nil, *sub = nil;
                   NSMutableArray *blocks = [NSMutableArray array];
+                  NSMutableArray *imgs = [NSMutableArray array];
                   if (info) {
                       id t = [info objectForKey:@"noteTitle"];
                       if (!t) t = [info objectForKey:@"title"];
@@ -1492,9 +1504,15 @@ jobs:
                       if ([bl isKindOfClass:[NSArray class]]) {
                           for (id b in (NSArray *)bl) {
                               if (![b isKindOfClass:[NSDictionary class]]) continue;
-                              if ([[b objectForKey:@"type"] intValue] != 1) continue;
-                              id c = [b objectForKey:@"content"];
-                              if ([c isKindOfClass:[NSString class]] && [(NSString *)c length]) [blocks addObject:c];
+                              int bt = [[b objectForKey:@"type"] intValue];
+                              if (bt == 1) {
+                                  id c = [b objectForKey:@"content"];
+                                  if ([c isKindOfClass:[NSString class]] && [(NSString *)c length]) [blocks addObject:c];
+                              } else if (bt == 3) {
+                                  id u = [b objectForKey:@"imagePath"];
+                                  if (!u) u = [b objectForKey:@"path"];
+                                  if ([u isKindOfClass:[NSString class]] && [(NSString *)u hasPrefix:@"http"] && ![imgs containsObject:u]) [imgs addObject:u];
+                              }
                           }
                       }
                   }
@@ -1524,6 +1542,7 @@ jobs:
                   if (sub) payload[@"s"] = sub;
                   if (imgURL) payload[@"i"] = imgURL;
                   if (blocks.count) payload[@"b"] = blocks;
+                  if (imgs.count) payload[@"g"] = imgs;
                   if (payload.count) {
                       objc_setAssociatedObject(self, &kUnkURLKey, payload, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                       if (!objc_getAssociatedObject(self, &kUnkTapKey)) {
