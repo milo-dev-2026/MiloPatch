@@ -1338,6 +1338,47 @@ jobs:
               }
               return v;
           }
+          static char kUnkURLKey, kUnkTapKey, kUnkVCKey;
+          static UIViewController *MiloTopVC(void) {
+              UIWindow *w = nil;
+              for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
+              if (!w) w = [UIApplication sharedApplication].windows.firstObject;
+              UIViewController *vc = w.rootViewController;
+              while (vc.presentedViewController) vc = vc.presentedViewController;
+              return vc;
+          }
+          static void h_unkDismiss(id self, SEL _cmd, id gr) {
+              UIViewController *vc = objc_getAssociatedObject(self, &kUnkVCKey);
+              if (vc) [vc dismissViewControllerAnimated:YES completion:nil];
+          }
+          static Class MiloDismissTargetClass(void) {
+              static Class c = nil;
+              if (c) return c;
+              c = objc_allocateClassPair([NSObject class], "MiloDismissTarget", 0);
+              class_addMethod(c, sel_registerName("tap:"), (IMP)h_unkDismiss, "v@:@");
+              objc_registerClassPair(c);
+              return c;
+          }
+          static void h_unkTap(id self, SEL _cmd, id gr) {
+              NSString *u = objc_getAssociatedObject(self, &kUnkURLKey);
+              if (![u isKindOfClass:[NSString class]] || !u.length) return;
+              UIViewController *top = MiloTopVC();
+              if (!top) return;
+              UIViewController *vc = [[UIViewController alloc] init];
+              vc.view.backgroundColor = [UIColor blackColor];
+              UIImageView *iv = [[UIImageView alloc] initWithFrame:vc.view.bounds];
+              iv.contentMode = UIViewContentModeScaleAspectFit;
+              iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+              [vc.view addSubview:iv];
+              ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:u]);
+              id tgt = [[MiloDismissTargetClass() alloc] init];
+              objc_setAssociatedObject(tgt, &kUnkVCKey, vc, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+              objc_setAssociatedObject(vc, &kUnkTapKey, tgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+              UITapGestureRecognizer *g = [[UITapGestureRecognizer alloc] initWithTarget:tgt action:sel_registerName("tap:")];
+              [vc.view addGestureRecognizer:g];
+              [top presentViewController:vc animated:YES completion:nil];
+              LOGE([NSString stringWithFormat:@"unk img open %@", u]);
+          }
           static void h_unkRefresh(id self, SEL _cmd, id msg) {
               o_unkRefresh(self, _cmd, msg);
               @try {
@@ -1369,30 +1410,68 @@ jobs:
                           if (v) [srcs addObject:MiloJson(v)];
                       }
                   }
-                  id content = MiloKVC(msg, @"content");
-                  if (content && [content respondsToSelector:sel_registerName("encodeWithJSON")]) {
-                      id j = ((id(*)(id, SEL))objc_msgSend)(content, sel_registerName("encodeWithJSON"));
-                      if (j) [srcs addObject:MiloJson(j)];
+                  NSDictionary *info = nil;
+                  for (id v in srcs) {
+                      if ([v isKindOfClass:[NSDictionary class]]) {
+                          NSDictionary *dd = (NSDictionary *)v;
+                          if ([dd objectForKey:@"noteTitle"] || [dd objectForKey:@"noteId"] || [dd objectForKey:@"memo_no"] || [dd objectForKey:@"noteTime"]) { info = dd; break; }
+                      }
                   }
-                  NSMutableArray *parts = [NSMutableArray array];
-                  for (id v in srcs) MiloWalkJson(v, parts, 0);
-                  NSMutableString *logline = [NSMutableString stringWithFormat:@"UNK ct=%@", ct];
-                  for (id v in srcs) { [logline appendString:@" | "]; [logline appendString:PDesc(v)]; }
-                  LOGE(logline);
+                  long long lct = [ct isKindOfClass:[NSNumber class]] ? [(NSNumber *)ct longLongValue] : -1;
+                  NSString *imgURL = nil;
                   UILabel *lbl = nil;
                   @try { lbl = [self valueForKey:@"textLbl"]; } @catch (NSException *e) {}
                   if (![lbl isKindOfClass:[UILabel class]]) lbl = IvarOf(self, "_textLbl");
                   if ([lbl isKindOfClass:[UILabel class]]) {
                       NSMutableString *s = [NSMutableString string];
-                      if ([ct isKindOfClass:[NSNumber class]] && ([(NSNumber *)ct longLongValue] == 19 || [(NSNumber *)ct longLongValue] == 100)) [s appendString:@"【笔记】"];
-                      if (!parts.count) [s appendFormat:@"[消息类型 %@]", ct];
-                      for (NSUInteger i = 0; i < MIN(parts.count, (NSUInteger)6); i++) {
-                          if (i || s.length) [s appendString:@"\n"];
-                          [s appendString:parts[i]];
+                      NSString *title = nil, *sub = nil;
+                      if (info) {
+                          id t = [info objectForKey:@"noteTitle"];
+                          if (!t) t = [info objectForKey:@"title"];
+                          if ([t isKindOfClass:[NSString class]] && [(NSString *)t length]) title = t;
+                          id nt = [info objectForKey:@"noteTime"];
+                          id ng = [info objectForKey:@"noteGroup"];
+                          if ([nt isKindOfClass:[NSString class]] && [(NSString *)nt length]) {
+                              sub = ([ng isKindOfClass:[NSString class]] && [(NSString *)ng length]) ? [NSString stringWithFormat:@"%@ · %@", nt, ng] : (NSString *)nt;
+                          } else {
+                              id sm = [info objectForKey:@"summary"];
+                              if ([sm isKindOfClass:[NSString class]] && [(NSString *)sm length] <= 120) sub = sm;
+                          }
+                          id cv = [info objectForKey:@"coverUrl"];
+                          if (!cv) cv = [info objectForKey:@"resource"];
+                          if ([cv isKindOfClass:[NSString class]] && [(NSString *)cv hasPrefix:@"http"]) imgURL = cv;
+                      }
+                      if (title.length) {
+                          [s appendFormat:@"【笔记】%@", title];
+                          if (sub.length) [s appendFormat:@"\n%@", sub];
+                      } else {
+                          NSMutableArray *parts = [NSMutableArray array];
+                          for (id v in srcs) MiloWalkJson(v, parts, 0);
+                          NSUInteger added = 0;
+                          if (lct == 19 || lct == 100) [s appendString:@"【笔记】"];
+                          BOOL hasPrefix = s.length > 0;
+                          for (NSString *p in parts) {
+                              if (p.length > 60 || [p hasPrefix:@"http"]) continue;
+                              if (added || hasPrefix) [s appendString:@"\n"];
+                              [s appendString:p];
+                              added++;
+                              if (added >= 2) break;
+                          }
+                          if (!added && !hasPrefix) [s appendFormat:@"[消息类型 %@]", ct];
                       }
                       lbl.numberOfLines = 0;
                       lbl.text = s;
                   }
+                  if (imgURL) {
+                      objc_setAssociatedObject(self, &kUnkURLKey, imgURL, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                      if (!objc_getAssociatedObject(self, &kUnkTapKey)) {
+                          class_addMethod([self class], sel_registerName("miloUnkTap:"), (IMP)h_unkTap, "v@:@");
+                          UITapGestureRecognizer *tg = [[UITapGestureRecognizer alloc] initWithTarget:self action:sel_registerName("miloUnkTap:")];
+                          [self addGestureRecognizer:tg];
+                          objc_setAssociatedObject(self, &kUnkTapKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                      }
+                  }
+                  LOGE([NSString stringWithFormat:@"UNK ct=%lld title=%@ img=%@", lct, PDesc(title), PDesc(imgURL)]);
               } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"unk-refresh ERR %@", e.reason]); }
           }
           static void MiloHookUnknownCell(void) {
