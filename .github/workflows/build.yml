@@ -1366,6 +1366,28 @@ jobs:
               } @catch (NSException *e) {}
               return b;
           }
+          static void (*o_asyncRH)(id, SEL, id, id);
+          static void h_asyncRH(id self, SEL _cmd, id model, id completion) {
+              BOOL isNote = NO;
+              @try {
+                  id ct = model ? MiloKVC(model, @"contentType") : nil;
+                  if ([ct isKindOfClass:[NSNumber class]]) {
+                      long long v = [(NSNumber *)ct longLongValue];
+                      if (v == 19 || v == 100) isNote = YES;
+                  }
+              } @catch (NSException *e) {}
+              if (!isNote || ![completion isKindOfClass:[NSBlock class]]) { o_asyncRH(self, _cmd, model, completion); return; }
+              void (^orig)(double) = (void (^)(double))completion;
+              void (^wrapped)(double) = ^(double h) { orig(h + 76.0); };
+              o_asyncRH(self, _cmd, model, wrapped);
+          }
+          static void MiloShowPage(UIViewController *top, UIViewController *vc) {
+              UINavigationController *nav = top.navigationController;
+              if (nav && nav.topViewController == top) { [nav pushViewController:vc animated:YES]; return; }
+              UINavigationController *wrap = [[UINavigationController alloc] initWithRootViewController:vc];
+              wrap.modalPresentationStyle = UIModalPresentationFullScreen;
+              [top presentViewController:wrap animated:YES completion:nil];
+          }
           static UIViewController *MiloTopVC(void) {
               UIWindow *w = nil;
               for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
@@ -1376,7 +1398,10 @@ jobs:
           }
           static void h_unkDismiss(id self, SEL _cmd, id gr) {
               UIViewController *vc = objc_getAssociatedObject(self, &kUnkVCKey);
-              if (vc) [vc dismissViewControllerAnimated:YES completion:nil];
+              if (!vc) return;
+              UINavigationController *nav = vc.navigationController;
+              if (nav && nav.topViewController == vc && nav.viewControllers.count > 1) { [nav popViewControllerAnimated:YES]; return; }
+              [vc dismissViewControllerAnimated:YES completion:nil];
           }
           static Class MiloDismissTargetClass(void) {
               static Class c = nil;
@@ -1451,8 +1476,9 @@ jobs:
               CGFloat W = vc.view.bounds.size.width - 40;
               UIScrollView *sv = [[UIScrollView alloc] initWithFrame:vc.view.bounds];
               sv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+              if (@available(iOS 11.0, *)) sv.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
               [vc.view addSubview:sv];
-              CGFloat y = 64;
+              CGFloat y = 12;
               NSString *tt = p[@"t"];
               if ([tt isKindOfClass:[NSString class]] && tt.length) {
                   UILabel *lb = [[UILabel alloc] initWithFrame:CGRectMake(20, y, W, 0)];
@@ -1503,16 +1529,13 @@ jobs:
                   y += lb.frame.size.height + 20;
               }
               sv.contentSize = CGSizeMake(vc.view.bounds.size.width, y + 40);
-              UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-              close.frame = CGRectMake(vc.view.bounds.size.width - 76, 24, 60, 34);
-              close.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-              [close setTitle:@"关闭" forState:UIControlStateNormal];
+              vc.title = @"笔记详情";
               id tgt = [[MiloDismissTargetClass() alloc] init];
               objc_setAssociatedObject(tgt, &kUnkVCKey, vc, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
               objc_setAssociatedObject(vc, &kUnkTapKey, tgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-              [close addTarget:tgt action:sel_registerName("tap:") forControlEvents:UIControlEventTouchUpInside];
-              [vc.view addSubview:close];
-              [top presentViewController:vc animated:YES completion:nil];
+              UIBarButtonItem *bbi = [[UIBarButtonItem alloc] initWithTitle:@"关闭" style:UIBarButtonItemStylePlain target:tgt action:sel_registerName("tap:")];
+              vc.navigationItem.rightBarButtonItem = bbi;
+              MiloShowPage(top, vc);
               LOGE([NSString stringWithFormat:@"unk open t=%@ imgs=%lu", tt, (unsigned long)([imgs isKindOfClass:[NSArray class]] ? imgs.count : 0)]);
           }
           static void h_unkTouches(id self, SEL _cmd, id touches, id ev) {
@@ -1522,7 +1545,7 @@ jobs:
           static void h_unkRefresh(id self, SEL _cmd, id msg) {
               o_unkRefresh(self, _cmd, msg);
               @try {
-                  static int g_chain = 0;
+                  static int g_chain = 0, g_rhDone = 0;
                   if (!g_chain) {
                       g_chain = 1;
                       UIResponder *r = (UIResponder *)self;
@@ -1539,6 +1562,12 @@ jobs:
                                   for (unsigned i = 0; i < n2; i++) { const char *nm = sel_getName(method_getName(ms2[i])); if (strstr(nm, "eight")) [sb2 appendFormat:@" %s", nm]; }
                                   if (ms2) free(ms2);
                                   if (sb2.length) LOGE([NSString stringWithFormat:@"CHAIN %@ height:%@", NSStringFromClass([obj class]), sb2]);
+                                  SEL rs = sel_registerName("asyncHittingRowHeightWithMessageModel:completion:");
+                                  if (!g_rhDone && [[obj class] instancesRespondToSelector:rs]) {
+                                      patch([obj class], rs, (void *)h_asyncRH, (void **)&o_asyncRH);
+                                      g_rhDone = 1;
+                                      LOGE([NSString stringWithFormat:@"RH hooked async on %@", NSStringFromClass([obj class])]);
+                                  }
                               }
                           }
                           r = [r nextResponder];
