@@ -1341,12 +1341,30 @@ jobs:
           static void h_unkRefresh(id self, SEL _cmd, id msg) {
               o_unkRefresh(self, _cmd, msg);
               @try {
+                  static int g_unkProbe = 0;
+                  if (!g_unkProbe) {
+                      g_unkProbe = 1;
+                      Class mc = [msg class];
+                      unsigned n = 0;
+                      Ivar *ivs = class_copyIvarList(mc, &n);
+                      NSMutableString *ivsLine = [NSMutableString string];
+                      for (unsigned i = 0; i < n; i++) [ivsLine appendFormat:@" %s:%s", ivar_getName(ivs[i]), ivar_getTypeEncoding(ivs[i])];
+                      if (ivs) free(ivs);
+                      LOGE([NSString stringWithFormat:@"UNKVAR %@ ivars=%@", NSStringFromClass(mc), ivsLine]);
+                      LOGE([NSString stringWithFormat:@"UNKDESC %@", PDesc(msg)]);
+                      for (NSString *k in @[@"content", @"payload", @"extra", @"remoteExtra", @"message", @"tmpObject", @"contentDict", @"contentData"]) {
+                          id v = MiloKVC(msg, k);
+                          NSUInteger len = 0;
+                          if ([v respondsToSelector:@selector(length)]) len = (NSUInteger)[v length];
+                          LOGE([NSString stringWithFormat:@"UNKKEY msg.%@ = %@ len=%lu", k, v ? NSStringFromClass([v class]) : @"nil", (unsigned long)len]);
+                      }
+                  }
                   id ct = MiloKVC(msg, @"contentType");
                   id inner = MiloKVC(msg, @"message");
                   NSMutableArray *srcs = [NSMutableArray array];
                   for (id o in @[msg, inner ? inner : [NSNull null]]) {
                       if ([o isKindOfClass:[NSNull class]]) continue;
-                      for (NSString *k in @[@"extra", @"content", @"payload", @"contentDict", @"rawContent", @"tmpObject"]) {
+                      for (NSString *k in @[@"extra", @"content", @"payload", @"contentDict", @"rawContent", @"tmpObject", @"contentData", @"remoteExtra"]) {
                           id v = MiloKVC(o, k);
                           if (v) [srcs addObject:MiloJson(v)];
                       }
