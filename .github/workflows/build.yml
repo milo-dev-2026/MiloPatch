@@ -1338,7 +1338,19 @@ jobs:
               }
               return v;
           }
-          static char kUnkURLKey, kUnkTapKey, kUnkVCKey;
+          static char kUnkURLKey, kUnkTapKey, kUnkVCKey, kUnkThumbKey, kUnkZoomImgKey, kUnkZoomVCKey;
+          static CGFloat (*o_unkContentH)(id, SEL, id, CGFloat);
+          static CGFloat h_unkContentH(id self, SEL _cmd, id model, CGFloat mw) {
+              CGFloat b = o_unkContentH(self, _cmd, model, mw);
+              @try {
+                  id ct = MiloKVC(model, @"contentType");
+                  if ([ct isKindOfClass:[NSNumber class]]) {
+                      long long v = [(NSNumber *)ct longLongValue];
+                      if (v == 19 || v == 100) return b + 76;
+                  }
+              } @catch (NSException *e) {}
+              return b;
+          }
           static UIViewController *MiloTopVC(void) {
               UIWindow *w = nil;
               for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
@@ -1358,6 +1370,56 @@ jobs:
               class_addMethod(c, sel_registerName("tap:"), (IMP)h_unkDismiss, "v@:@");
               objc_registerClassPair(c);
               return c;
+          }
+          static char kUnkImgURLKey;
+          static void MiloShowImageZoom(NSString *url);
+          static void h_imgTap(id self, SEL _cmd, id gr) {
+              UIView *v = [gr view];
+              NSString *u = objc_getAssociatedObject(v, &kUnkImgURLKey);
+              MiloShowImageZoom(u);
+          }
+          static Class MiloImgTapClass(void) {
+              static Class c = nil;
+              if (c) return c;
+              c = objc_allocateClassPair([NSObject class], "MiloImgTap", 0);
+              class_addMethod(c, sel_registerName("tap:"), (IMP)h_imgTap, "v@:@");
+              objc_registerClassPair(c);
+              return c;
+          }
+          static UIView *h_zoomVFW(id self, SEL _cmd, id sv) {
+              return objc_getAssociatedObject(self, &kUnkZoomImgKey);
+          }
+          static Class MiloZoomScrollClass(void) {
+              static Class c = nil;
+              if (c) return c;
+              c = objc_allocateClassPair([UIScrollView class], "MiloZoomScroll", 0);
+              class_addMethod(c, @selector(viewForZoomingInScrollView:), (IMP)h_zoomVFW, "@@:@");
+              objc_registerClassPair(c);
+              return c;
+          }
+          static void MiloShowImageZoom(NSString *url) {
+              if (![url isKindOfClass:[NSString class]] || !url.length) return;
+              UIViewController *top = MiloTopVC();
+              if (!top) return;
+              UIViewController *vc = [[UIViewController alloc] init];
+              vc.view.backgroundColor = [UIColor blackColor];
+              UIScrollView *z = [[MiloZoomScrollClass() alloc] initWithFrame:vc.view.bounds];
+              z.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+              z.minimumZoomScale = 1.0; z.maximumZoomScale = 3.0;
+              z.delegate = (id<UIScrollViewDelegate>)z;
+              [vc.view addSubview:z];
+              UIImageView *iv = [[UIImageView alloc] initWithFrame:z.bounds];
+              iv.contentMode = UIViewContentModeScaleAspectFit;
+              iv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+              [z addSubview:iv];
+              objc_setAssociatedObject(z, &kUnkZoomImgKey, iv, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+              ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:url]);
+              id tgt = [[MiloDismissTargetClass() alloc] init];
+              objc_setAssociatedObject(tgt, &kUnkVCKey, vc, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+              objc_setAssociatedObject(vc, &kUnkTapKey, tgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+              UITapGestureRecognizer *tg = [[UITapGestureRecognizer alloc] initWithTarget:tgt action:sel_registerName("tap:")];
+              [vc.view addGestureRecognizer:tg];
+              [top presentViewController:vc animated:YES completion:nil];
           }
           static void h_unkTap(id self, SEL _cmd, id gr) {
               static NSTimeInterval lastOpen = 0;
@@ -1407,11 +1469,17 @@ jobs:
               if ([imgs isKindOfClass:[NSArray class]]) {
                   for (NSString *u in imgs) {
                       if (![u isKindOfClass:[NSString class]] || !u.length) continue;
-                      UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, y, W, 220)];
+                      UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(20, y, W, 300)];
                       iv.contentMode = UIViewContentModeScaleAspectFit;
+                      iv.userInteractionEnabled = YES;
                       [sv addSubview:iv];
                       ((void (*)(id, SEL, id))objc_msgSend)(iv, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:u]);
-                      y += 230;
+                      id itgt = [[MiloImgTapClass() alloc] init];
+                      objc_setAssociatedObject(iv, &kUnkImgURLKey, u, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                      objc_setAssociatedObject(iv, &kUnkTapKey, itgt, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                      UITapGestureRecognizer *itg = [[UITapGestureRecognizer alloc] initWithTarget:itgt action:sel_registerName("tap:")];
+                      [iv addGestureRecognizer:itg];
+                      y += 310;
                   }
               }
               NSArray *bs = p[@"b"];
@@ -1445,6 +1513,26 @@ jobs:
           static void h_unkRefresh(id self, SEL _cmd, id msg) {
               o_unkRefresh(self, _cmd, msg);
               @try {
+                  static int g_chain = 0;
+                  if (!g_chain) {
+                      g_chain = 1;
+                      UIResponder *r = (UIResponder *)self;
+                      while (r) {
+                          if ([r isKindOfClass:[UIScrollView class]]) {
+                              UIScrollView *sv2 = (UIScrollView *)r;
+                              LOGE([NSString stringWithFormat:@"CHAIN scroll %@ ds=%@ del=%@", NSStringFromClass([sv2 class]), sv2.dataSource ? NSStringFromClass([sv2.dataSource class]) : @"nil", sv2.delegate ? NSStringFromClass([sv2.delegate class]) : @"nil"]);
+                              for (id obj in @[sv2.dataSource, sv2.delegate]) {
+                                  if (![obj isKindOfClass:[NSObject class]]) continue;
+                                  unsigned n2 = 0; Method *ms2 = class_copyMethodList([obj class], &n2);
+                                  NSMutableString *sb2 = [NSMutableString string];
+                                  for (unsigned i = 0; i < n2; i++) { const char *nm = sel_getName(method_getName(ms2[i])); if (strstr(nm, "eight")) [sb2 appendFormat:@" %s", nm]; }
+                                  if (ms2) free(ms2);
+                                  if (sb2.length) LOGE([NSString stringWithFormat:@"CHAIN %@ height:%@", NSStringFromClass([obj class]), sb2]);
+                              }
+                          }
+                          r = [r nextResponder];
+                      }
+                  }
                   static int g_unkProbe = 0;
                   if (!g_unkProbe) {
                       g_unkProbe = 1;
@@ -1537,6 +1625,27 @@ jobs:
                       lbl.lineBreakMode = NSLineBreakByTruncatingTail;
                       lbl.text = s;
                   }
+                  UIView *hostView = (UIView *)MiloKVC(self, @"contentView");
+                  if (!hostView) hostView = (UIView *)self;
+                  NSString *firstImg = imgs.count ? [imgs objectAtIndex:0] : imgURL;
+                  UIImageView *thumb = objc_getAssociatedObject(self, &kUnkThumbKey);
+                  if ([firstImg isKindOfClass:[NSString class]] && firstImg.length) {
+                      if (!thumb) {
+                          thumb = [[UIImageView alloc] initWithFrame:CGRectZero];
+                          thumb.contentMode = UIViewContentModeScaleAspectFill;
+                          thumb.clipsToBounds = YES;
+                          thumb.layer.cornerRadius = 6;
+                          [hostView addSubview:thumb];
+                          objc_setAssociatedObject(self, &kUnkThumbKey, thumb, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                      }
+                      CGFloat ty = 0, tx = 8;
+                      if ([lbl isKindOfClass:[UILabel class]]) { ty = CGRectGetMaxY(lbl.frame) + 6; tx = lbl.frame.origin.x; }
+                      thumb.frame = CGRectMake(tx, ty, 64, 64);
+                      ((void (*)(id, SEL, id))objc_msgSend)(thumb, sel_registerName("sd_setImageWithURL:"), [NSURL URLWithString:firstImg]);
+                      thumb.hidden = NO;
+                  } else if (thumb) {
+                      thumb.hidden = YES;
+                  }
                   NSMutableDictionary *payload = [NSMutableDictionary dictionary];
                   if (title) payload[@"t"] = title;
                   if (sub) payload[@"s"] = sub;
@@ -1568,6 +1677,29 @@ jobs:
               if (!c) return;
               patch(c, sel_registerName("refresh:"), (void *)h_unkRefresh, (void **)&o_unkRefresh);
               class_addMethod(c, sel_registerName("touchesEnded:withEvent:"), (IMP)h_unkTouches, "v@:@@");
+              @try {
+                  unsigned n = 0; Method *ms = class_copyMethodList(c, &n);
+                  NSMutableString *sb = [NSMutableString string];
+                  for (unsigned i = 0; i < n; i++) { const char *nm = sel_getName(method_getName(ms[i])); if (strstr(nm, "eight")) [sb appendFormat:@" %s", nm]; }
+                  if (ms) free(ms);
+                  Class meta = object_getClass(c); ms = class_copyMethodList(meta, &n);
+                  for (unsigned i = 0; i < n; i++) { const char *nm = sel_getName(method_getName(ms[i])); if (strstr(nm, "eight")) [sb appendFormat:@" +%s", nm]; }
+                  if (ms) free(ms);
+                  LOGE([NSString stringWithFormat:@"UNK-HEIGHT cell methods:%@", sb]);
+                  SEL hs = sel_registerName("contentHeightForModel:maxWidth:");
+                  if ([c instancesRespondToSelector:hs]) { patch(c, hs, (void *)h_unkContentH, (void **)&o_unkContentH); LOGE(@"UNK hooked contentHeightForModel:maxWidth:"); }
+                  SEL hs2 = sel_registerName("cellHeight");
+                  if ([c instancesRespondToSelector:hs2]) {
+                      static CGFloat (*oCH)(id, SEL);
+                      CGFloat (*nCH)(id, SEL) = ^CGFloat(id self, SEL _cmd) {
+                          CGFloat b = oCH(self, _cmd);
+                          @try { id m = MiloKVC(self, @"messageModel"); if (!m) m = MiloKVC(self, @"model"); if (!m) m = MiloKVC(self, @"message"); id ct = m ? MiloKVC(m, @"contentType") : nil; if ([ct isKindOfClass:[NSNumber class]] && ([(NSNumber *)ct longLongValue] == 19 || [(NSNumber *)ct longLongValue] == 100)) return b + 76; } @catch (NSException *e) {}
+                          return b;
+                      };
+                      patch(c, hs2, (void *)nCH, (void **)&oCH);
+                      LOGE(@"UNK hooked cellHeight");
+                  }
+              } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"UNK-height probe ERR %@", e.reason]); }
               done = 1;
               LOGE(@"unk-cell hooked");
           }
