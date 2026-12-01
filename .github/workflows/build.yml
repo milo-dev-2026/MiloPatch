@@ -127,7 +127,7 @@ jobs:
               Method m = class_getInstanceMethod(c, sel);
               if (!m) return;
               IMP cur = method_getImplementation(m);
-              if (cur == (IMP)newImp) return;
+              if (cur == (IMP)newImp) { if (origImp) *origImp = (void *)cur; return; }
 
               Method own = NULL;
               unsigned int n = 0;
@@ -754,6 +754,11 @@ jobs:
           static void RunLogWrite(NSString *s) {
               @try {
                   NSString *p = RunLogPath();
+                  // 日志上限 2MB, 超了直接清空, 避免长期占用磁盘
+                  NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:p error:NULL];
+                  if (attr && [attr fileSize] > 2 * 1024 * 1024) {
+                      [[NSFileManager defaultManager] removeItemAtPath:p error:NULL];
+                  }
                   NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:p];
                   NSData *d = [[s stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
                   if (!fh) { [d writeToFile:p atomically:NO]; }
@@ -766,7 +771,10 @@ jobs:
               for (NSString *k in kws) if ([s rangeOfString:k].location != NSNotFound) return YES;
               return NO;
           }
+          static volatile sig_atomic_t g_inSigH = 0;
           static void MiloSigH(int sig) {
+              if (g_inSigH) { signal(sig, SIG_DFL); raise(sig); return; }
+              g_inSigH = 1;
               @try {
                   NSString *st = [[NSThread callStackSymbols] componentsJoinedByString:@" | "];
                   RunLogWrite([NSString stringWithFormat:@"CRASH sig=%d stack: %@", sig, st]);
@@ -5026,6 +5034,7 @@ jobs:
             -undefined dynamic_lookup \
             -fuse-ld="$LINKER" \
             -Wl,-platform_version,ios,14.0,14.0 \
+            -Wl,-install_name,MiloProbe.dylib \
             -o MiloPatch.dylib hook.m 2>&1 | tail -60
           ls -la MiloPatch.dylib
 
