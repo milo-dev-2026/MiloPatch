@@ -1314,28 +1314,52 @@ jobs:
                   }
               }
           }
+          static id MiloKVC(id o, NSString *k) {
+              @try { if (o) return [o valueForKey:k]; } @catch (NSException *e) {}
+              return nil;
+          }
+          static id MiloJson(id v) {
+              if ([v isKindOfClass:[NSString class]]) {
+                  NSString *s = (NSString *)v;
+                  if (s.length > 1 && ([s hasPrefix:@"{"] || [s hasPrefix:@"["])) {
+                      id j = [NSJSONSerialization JSONObjectWithData:[s dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+                      if (j) return j;
+                  }
+              }
+              return v;
+          }
           static void h_unkRefresh(id self, SEL _cmd, id msg) {
               o_unkRefresh(self, _cmd, msg);
               @try {
-                  id ct = [msg valueForKey:@"contentType"];
-                  id extra = [msg valueForKey:@"extra"];
-                  id content = [msg valueForKey:@"content"];
-                  id json = nil;
-                  if (content && [content respondsToSelector:sel_registerName("encodeWithJSON")]) {
-                      json = ((id(*)(id, SEL))objc_msgSend)(content, sel_registerName("encodeWithJSON"));
+                  id ct = MiloKVC(msg, @"contentType");
+                  id inner = MiloKVC(msg, @"message");
+                  NSMutableArray *srcs = [NSMutableArray array];
+                  for (id o in @[msg, inner ? inner : [NSNull null]]) {
+                      if ([o isKindOfClass:[NSNull class]]) continue;
+                      for (NSString *k in @[@"extra", @"content", @"payload", @"contentDict", @"rawContent", @"tmpObject"]) {
+                          id v = MiloKVC(o, k);
+                          if (v) [srcs addObject:MiloJson(v)];
+                      }
                   }
-                  LOGE([NSString stringWithFormat:@"UNK ct=%@ extra=%@ json=%@", ct, PDesc(extra), PDesc(json ? json : content)]);
+                  id content = MiloKVC(msg, @"content");
+                  if (content && [content respondsToSelector:sel_registerName("encodeWithJSON")]) {
+                      id j = ((id(*)(id, SEL))objc_msgSend)(content, sel_registerName("encodeWithJSON"));
+                      if (j) [srcs addObject:MiloJson(j)];
+                  }
                   NSMutableArray *parts = [NSMutableArray array];
-                  MiloWalkJson(extra, parts, 0);
-                  MiloWalkJson(json ? json : content, parts, 0);
+                  for (id v in srcs) MiloWalkJson(v, parts, 0);
+                  NSMutableString *logline = [NSMutableString stringWithFormat:@"UNK ct=%@", ct];
+                  for (id v in srcs) { [logline appendString:@" | "]; [logline appendString:PDesc(v)]; }
+                  LOGE(logline);
                   UILabel *lbl = nil;
                   @try { lbl = [self valueForKey:@"textLbl"]; } @catch (NSException *e) {}
                   if (![lbl isKindOfClass:[UILabel class]]) lbl = IvarOf(self, "_textLbl");
                   if ([lbl isKindOfClass:[UILabel class]]) {
                       NSMutableString *s = [NSMutableString string];
+                      if ([ct isKindOfClass:[NSNumber class]] && [(NSNumber *)ct longLongValue] == 19) [s appendString:@"【笔记】"];
                       if (!parts.count) [s appendFormat:@"[消息类型 %@]", ct];
                       for (NSUInteger i = 0; i < MIN(parts.count, (NSUInteger)6); i++) {
-                          if (i) [s appendString:@"\n"];
+                          if (i || s.length) [s appendString:@"\n"];
                           [s appendString:parts[i]];
                       }
                       lbl.numberOfLines = 0;
