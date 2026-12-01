@@ -1341,45 +1341,15 @@ jobs:
           static char kUnkURLKey, kUnkTapKey, kUnkVCKey, kUnkThumbKey, kUnkZoomImgKey, kUnkZoomVCKey;
           static CGFloat (*o_unkContentH)(id, SEL, id, CGFloat);
           static CGFloat h_unkContentH(id self, SEL _cmd, id model, CGFloat mw) {
-              CGFloat b = o_unkContentH(self, _cmd, model, mw);
-              @try {
-                  id ct = MiloKVC(model, @"contentType");
-                  if ([ct isKindOfClass:[NSNumber class]]) {
-                      long long v = [(NSNumber *)ct longLongValue];
-                      if (v == 19 || v == 100) return b + 76;
-                  }
-              } @catch (NSException *e) {}
-              return b;
+              return o_unkContentH(self, _cmd, model, mw);
           }
           static CGFloat (*o_unkCellH)(id, SEL);
           static CGFloat h_unkCellH(id self, SEL _cmd) {
-              CGFloat b = o_unkCellH(self, _cmd);
-              @try {
-                  id m = MiloKVC(self, @"messageModel");
-                  if (!m) m = MiloKVC(self, @"model");
-                  if (!m) m = MiloKVC(self, @"message");
-                  id ct = m ? MiloKVC(m, @"contentType") : nil;
-                  if ([ct isKindOfClass:[NSNumber class]]) {
-                      long long v = [(NSNumber *)ct longLongValue];
-                      if (v == 19 || v == 100) return b + 76;
-                  }
-              } @catch (NSException *e) {}
-              return b;
+              return o_unkCellH(self, _cmd);
           }
           static void (*o_asyncRH)(id, SEL, id, id);
           static void h_asyncRH(id self, SEL _cmd, id model, id completion) {
-              BOOL isNote = NO;
-              @try {
-                  id ct = model ? MiloKVC(model, @"contentType") : nil;
-                  if ([ct isKindOfClass:[NSNumber class]]) {
-                      long long v = [(NSNumber *)ct longLongValue];
-                      if (v == 19 || v == 100) isNote = YES;
-                  }
-              } @catch (NSException *e) {}
-              if (!isNote || ![completion isKindOfClass:NSClassFromString(@"NSBlock")]) { o_asyncRH(self, _cmd, model, completion); return; }
-              void (^orig)(double) = (void (^)(double))completion;
-              void (^wrapped)(double) = ^(double h) { orig(h + 76.0); };
-              o_asyncRH(self, _cmd, model, wrapped);
+              o_asyncRH(self, _cmd, model, completion);
           }
           static void MiloShowPage(UIViewController *top, UIViewController *vc) {
               UINavigationController *nav = top.navigationController;
@@ -1725,6 +1695,45 @@ jobs:
                   }
                   LOGE([NSString stringWithFormat:@"UNK ct=%lld title=%@ img=%@ blocks=%lu", lct, PDesc(title), PDesc(imgURL), (unsigned long)blocks.count]);
               } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"unk-refresh ERR %@", e.reason]); }
+          }
+          static CGFloat (*o_modelCellH)(id, SEL);
+          static CGFloat (*o_modelPreCellH)(id, SEL);
+          static BOOL MiloModelIsNote(id model) {
+              @try {
+                  id ct = MiloKVC(model, @"contentType");
+                  if (![ct isKindOfClass:[NSNumber class]]) {
+                      id msg = MiloKVC(model, @"message");
+                      ct = msg ? MiloKVC(msg, @"contentType") : nil;
+                  }
+                  if ([ct isKindOfClass:[NSNumber class]]) {
+                      long long v = [(NSNumber *)ct longLongValue];
+                      return (v == 19 || v == 100);
+                  }
+              } @catch (NSException *e) {}
+              return NO;
+          }
+          static CGFloat h_modelCellH(id self, SEL _cmd) {
+              CGFloat b = o_modelCellH(self, _cmd);
+              return MiloModelIsNote(self) ? b + 76 : b;
+          }
+          static CGFloat h_modelPreCellH(id self, SEL _cmd) {
+              CGFloat b = o_modelPreCellH(self, _cmd);
+              return MiloModelIsNote(self) ? b + 76 : b;
+          }
+          static void MiloHookModelCellHeight(void) {
+              static int done = 0;
+              if (done) return;
+              Class c = objc_getClass("WKMessageModel");
+              if (!c) { LOGE(@"model-cellheight: WKMessageModel absent"); return; }
+              if ([c instancesRespondToSelector:@selector(cellHeight)]) {
+                  patch(c, @selector(cellHeight), (void *)h_modelCellH, (void **)&o_modelCellH);
+                  LOGE(@"model-cellheight: hooked cellHeight");
+              }
+              if ([c instancesRespondToSelector:@selector(preCellHeight)]) {
+                  patch(c, @selector(preCellHeight), (void *)h_modelPreCellH, (void **)&o_modelPreCellH);
+                  LOGE(@"model-cellheight: hooked preCellHeight");
+              }
+              done = 1;
           }
           static void MiloHookUnknownCell(void) {
               static int done = 0;
@@ -4234,6 +4243,7 @@ jobs:
                   NSString *cls = NSStringFromClass([self class]);
                   // brand10: 所有业务页面统一 dump 一次(类名/层级/ivar/输入框)
                   if (VC10Interesting(cls)) MaybeDumpVC10(self, cls);
+                  MiloHookModelCellHeight();
                   MiloHookUnknownCell();
                   if ([cls containsString:@"Login"]) {
                       // 登录类页面: 立即 + 0.5s + 1.5s 三次压制(防被 reset)
