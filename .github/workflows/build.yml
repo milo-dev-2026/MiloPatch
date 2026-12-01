@@ -1436,7 +1436,7 @@ jobs:
               [close addTarget:tgt action:sel_registerName("tap:") forControlEvents:UIControlEventTouchUpInside];
               [vc.view addSubview:close];
               [top presentViewController:vc animated:YES completion:nil];
-              LOGE([NSString stringWithFormat:@"unk open t=%@ i=%@", tt, img]);
+              LOGE([NSString stringWithFormat:@"unk open t=%@ imgs=%lu", tt, (unsigned long)([imgs isKindOfClass:[NSArray class]] ? imgs.count : 0)]);
           }
           static void h_unkTouches(id self, SEL _cmd, id touches, id ev) {
               LOGE(@"unk touches ended");
