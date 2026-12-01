@@ -1286,6 +1286,72 @@ jobs:
               LOGE([NSString stringWithFormat:@"sdiv-setimg url=%@ ph=%@", url, ph ? @"y" : @"n"]);
               return o_sdiv_setimg(self, _cmd, url, ph, opt, ctx, prog);
           }
+          // ===== brand38: 未知内容类型(笔记/卡片)兜底渲染 =====
+          static void (*o_unkRefresh)(id, SEL, id);
+          static void MiloWalkJson(id v, NSMutableArray *out, int depth) {
+              if (!v || depth > 4) return;
+              if ([v isKindOfClass:[NSString class]]) {
+                  NSString *s = (NSString *)v;
+                  if (s.length && s.length <= 300 && ![out containsObject:s]) [out addObject:s];
+                  return;
+              }
+              if ([v isKindOfClass:[NSNumber class]]) return;
+              if ([v isKindOfClass:[NSArray class]]) {
+                  for (id x in (NSArray *)v) MiloWalkJson(x, out, depth + 1);
+                  return;
+              }
+              if ([v isKindOfClass:[NSDictionary class]]) {
+                  NSArray *hot = @[@"title", @"name", @"desc", @"description", @"summary", @"text", @"content", @"url", @"link", @"jumpUrl", @"cover"];
+                  for (NSString *k in hot) {
+                      id x = [(NSDictionary *)v objectForKey:k];
+                      if ([x isKindOfClass:[NSString class]] && [(NSString *)x length] && ![(NSString *)x isEqualToString:@"0"]) {
+                          if (![out containsObject:x]) [out addObject:x];
+                      }
+                  }
+                  for (id k in (NSDictionary *)v) {
+                      if ([hot containsObject:[k description]]) continue;
+                      MiloWalkJson([(NSDictionary *)v objectForKey:k], out, depth + 1);
+                  }
+              }
+          }
+          static void h_unkRefresh(id self, SEL _cmd, id msg) {
+              o_unkRefresh(self, _cmd, msg);
+              @try {
+                  id ct = [msg valueForKey:@"contentType"];
+                  id extra = [msg valueForKey:@"extra"];
+                  id content = [msg valueForKey:@"content"];
+                  id json = nil;
+                  if (content && [content respondsToSelector:sel_registerName("encodeWithJSON")]) {
+                      json = ((id(*)(id, SEL))objc_msgSend)(content, sel_registerName("encodeWithJSON"));
+                  }
+                  LOGE([NSString stringWithFormat:@"UNK ct=%@ extra=%@ json=%@", ct, PDesc(extra), PDesc(json ? json : content)]);
+                  NSMutableArray *parts = [NSMutableArray array];
+                  MiloWalkJson(extra, parts, 0);
+                  MiloWalkJson(json ? json : content, parts, 0);
+                  UILabel *lbl = nil;
+                  @try { lbl = [self valueForKey:@"textLbl"]; } @catch (NSException *e) {}
+                  if (![lbl isKindOfClass:[UILabel class]]) lbl = IvarOf(self, "_textLbl");
+                  if ([lbl isKindOfClass:[UILabel class]]) {
+                      NSMutableString *s = [NSMutableString string];
+                      if (!parts.count) [s appendFormat:@"[消息类型 %@]", ct];
+                      for (NSUInteger i = 0; i < MIN(parts.count, (NSUInteger)6); i++) {
+                          if (i) [s appendString:@"\n"];
+                          [s appendString:parts[i]];
+                      }
+                      lbl.numberOfLines = 0;
+                      lbl.text = s;
+                  }
+              } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"unk-refresh ERR %@", e.reason]); }
+          }
+          static void MiloHookUnknownCell(void) {
+              static int done = 0;
+              if (done) return;
+              Class c = objc_getClass("WKUnkownMessageCell");
+              if (!c) return;
+              patch(c, sel_registerName("refresh:"), (void *)h_unkRefresh, (void **)&o_unkRefresh);
+              done = 1;
+              LOGE(@"unk-cell hooked");
+          }
           static void HookMediaDownload(void) {
               patch(objc_getClass("UILabel"), @selector(setText:), (void *)h_lbl_settext, (void **)&o_lbl_settext);
               Class sdm = objc_getClass("SDWebImageManager");
@@ -3767,6 +3833,7 @@ jobs:
                   NSString *cls = NSStringFromClass([self class]);
                   // brand10: 所有业务页面统一 dump 一次(类名/层级/ivar/输入框)
                   if (VC10Interesting(cls)) MaybeDumpVC10(self, cls);
+                  MiloHookUnknownCell();
                   if ([cls containsString:@"Login"]) {
                       // 登录类页面: 立即 + 0.5s + 1.5s 三次压制(防被 reset)
                       for (int d = 0; d < 3; d++) {
