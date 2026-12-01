@@ -1419,12 +1419,12 @@ jobs:
                   }
                   long long lct = [ct isKindOfClass:[NSNumber class]] ? [(NSNumber *)ct longLongValue] : -1;
                   NSString *imgURL = nil;
+                  NSString *title = nil, *sub = nil;
                   UILabel *lbl = nil;
                   @try { lbl = [self valueForKey:@"textLbl"]; } @catch (NSException *e) {}
                   if (![lbl isKindOfClass:[UILabel class]]) lbl = IvarOf(self, "_textLbl");
                   if ([lbl isKindOfClass:[UILabel class]]) {
                       NSMutableString *s = [NSMutableString string];
-                      NSString *title = nil, *sub = nil;
                       if (info) {
                           id t = [info objectForKey:@"noteTitle"];
                           if (!t) t = [info objectForKey:@"title"];
