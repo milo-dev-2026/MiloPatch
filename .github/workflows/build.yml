@@ -1441,6 +1441,28 @@ jobs:
               if (![p isKindOfClass:[NSDictionary class]] || !p.count) return;
               UIViewController *top = MiloTopVC();
               if (!top) return;
+              NSString *nid = p[@"n"];
+              if ([nid isKindOfClass:[NSString class]] && nid.length) {
+                  @try {
+                      Class dvc = objc_getClass("FANoteDetailViewController");
+                      if (dvc) {
+                          id detail = [[dvc alloc] init];
+                          ((void (*)(id, SEL, id))objc_msgSend)(detail, sel_registerName("setNoteId:"), nid);
+                          Class wkapp = objc_getClass("WKApp");
+                          id app = wkapp ? ((id (*)(id, SEL))objc_msgSend)(wkapp, sel_registerName("shared")) : nil;
+                          id li = app ? ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("loginInfo")) : nil;
+                          id uidV = li ? [li valueForKey:@"uid"] : nil;
+                          if (uidV) ((void (*)(id, SEL, id))objc_msgSend)(detail, sel_registerName("setUid:"), uidV);
+                          UINavigationController *nav = top.navigationController;
+                          if (nav) {
+                              [nav pushViewController:detail animated:YES];
+                              LOGE([NSString stringWithFormat:@"native note open ok nid=%@ uid=%@", nid, uidV ? uidV : @"nil"]);
+                              return;
+                          }
+                          LOGE(@"native note: no nav, fallback custom");
+                      } else { LOGE(@"native note: FANoteDetailViewController absent, fallback"); }
+                  } @catch (NSException *e) { LOGE([NSString stringWithFormat:@"native note ERR %@, fallback", e.reason]); }
+              }
               UIViewController *vc = [[UIViewController alloc] init];
               vc.view.backgroundColor = [UIColor whiteColor];
               CGFloat W = vc.view.bounds.size.width - 40;
@@ -1592,7 +1614,7 @@ jobs:
                   }
                   long long lct = [ct isKindOfClass:[NSNumber class]] ? [(NSNumber *)ct longLongValue] : -1;
                   NSString *imgURL = nil;
-                  NSString *title = nil, *sub = nil;
+                  NSString *title = nil, *sub = nil, *noteId = nil;
                   NSMutableArray *blocks = [NSMutableArray array];
                   NSMutableArray *imgs = [NSMutableArray array];
                   if (info) {
@@ -1625,6 +1647,11 @@ jobs:
                               }
                           }
                       }
+                      id nid = [info objectForKey:@"noteId"];
+                      if (!nid) nid = [info objectForKey:@"note_no"];
+                      if (!nid) nid = [info objectForKey:@"memo_no"];
+                      if ([nid isKindOfClass:[NSString class]] && [(NSString *)nid length]) noteId = nid;
+                      else if ([nid isKindOfClass:[NSNumber class]]) noteId = [(NSNumber *)nid stringValue];
                   }
                   UILabel *lbl = nil;
                   @try { lbl = [self valueForKey:@"textLbl"]; } @catch (NSException *e) {}
@@ -1678,6 +1705,7 @@ jobs:
                   if (imgURL) payload[@"i"] = imgURL;
                   if (blocks.count) payload[@"b"] = blocks;
                   if (imgs.count) payload[@"g"] = imgs;
+                  if (noteId) payload[@"n"] = noteId;
                   if (payload.count) {
                       objc_setAssociatedObject(self, &kUnkURLKey, payload, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                       if (!objc_getAssociatedObject(self, &kUnkTapKey)) {
