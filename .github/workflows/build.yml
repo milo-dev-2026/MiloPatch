@@ -3866,17 +3866,27 @@ jobs:
                   }
                   // v74k2: 跨分段: 删掉头部区「系统账号」, 把通讯录里的系统账号移到「加入群聊」正下方
                   {
-                      NSInteger hdrSec = -1, joinIdx = -1, hdrSys = -1;
+                      NSInteger hdrSec = -1, joinIdx = -1, hdrSys = -1, firstHdr = -1;
                       for (NSUInteger si = 0; si < out.count; si++) {
                           NSArray *sec = out[si];
                           for (NSUInteger ri = 0; ri < sec.count; ri++) {
                               id it = sec[ri];
                               if ([NSStringFromClass([it class]) containsString:@"HeaderItem"]) {
-                                  if (hdrSec < 0) hdrSec = (NSInteger)si;
+                                  if (firstHdr < 0) firstHdr = (NSInteger)si;
                                   NSString *tt = MiloItemTitle(it) ?: @"";
-                                  if ([tt containsString:@"加入群聊"] && joinIdx < 0) joinIdx = (NSInteger)ri;
-                                  if ([tt containsString:@"系统账号"]) hdrSys = (NSInteger)ri;
+                                  if ([tt containsString:@"加入群聊"]) { hdrSec = (NSInteger)si; joinIdx = (NSInteger)ri; }
                               }
+                          }
+                      }
+                      // 「加入群聊」可能在单独分段里, 以它所在分段为基准
+                      if (hdrSec < 0) hdrSec = firstHdr;
+                      if (hdrSec >= 0) {
+                          NSArray *hs0 = out[(NSUInteger)hdrSec];
+                          for (NSUInteger ri = 0; ri < hs0.count; ri++) {
+                              id it = hs0[ri];
+                              if (![NSStringFromClass([it class]) containsString:@"HeaderItem"]) continue;
+                              NSString *tt = MiloItemTitle(it) ?: @"";
+                              if ([tt containsString:@"系统账号"]) hdrSys = (NSInteger)ri;
                           }
                       }
                       id sysContact = nil;
@@ -5473,9 +5483,11 @@ jobs:
               } @catch (NSException *e) {}
           }
           static void MiloV74HideVideoUI(UIView *v, NSMutableArray *names);
+          static UIView *g_v74ScanRoot = nil;
           static void MiloV74ScanWindowsForVideo(void) {
               @try {
                   for (UIWindow *w in [UIApplication sharedApplication].windows) {
+                      g_v74ScanRoot = w;
                       MiloV74HideVideoUI(w, nil);
                   }
               } @catch (NSException *e) {}
@@ -5504,12 +5516,15 @@ jobs:
               if (t.length && names && names.count < 40) [names addObject:[NSString stringWithFormat:@"%@:%@", NSStringFromClass([v class]), t]];
               if (t.length && [t containsString:@"视频"]) {
                   v.hidden = YES;
-                  // 若文字在子 label 上, 连同最近的 UIControl 容器一起隐藏
-                  UIView *p = v.superview;
-                  int up = 0;
-                  while (p && up < 3) {
-                      if ([p isKindOfClass:[UIControl class]]) { p.hidden = YES; break; }
-                      p = p.superview; up++;
+                  // 连同"行容器"一起隐藏: 逐级向上, 高度 <= 70 的矮容器(按钮行)一并隐藏, 避免留空白格
+                  UIView *p = v;
+                  for (int up = 0; up < 3 && p.superview && p.superview != g_v74ScanRoot; up++) {
+                      UIView *par = p.superview;
+                      if ([par isKindOfClass:[UIControl class]] || (par.bounds.size.height > 0 && par.bounds.size.height <= 70)) {
+                          par.hidden = YES;
+                          par.alpha = 0;
+                      }
+                      p = par;
                   }
                   LOGE([NSString stringWithFormat:@"V74 hide video alert view %@", NSStringFromClass([v class])]);
               }
@@ -5913,7 +5928,11 @@ jobs:
           static IMP o_v74ctWill = NULL;
           static void h_v74ctWill(id self, SEL _cmd, BOOL a) {
               if (o_v74ctWill) ((void(*)(id, SEL, BOOL))o_v74ctWill)(self, _cmd, a);
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
+              // 通讯录数据会被 requestData/sortAndGroup 多次重建, 多次补过滤保证最后一次生效
+              double delays[5] = {0.3, 0.8, 1.5, 2.5, 4.0};
+              for (int i = 0; i < 5; i++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
+              }
           }
           static IMP o_v74ctSort = NULL;
           static void h_v74ctSort(id self, SEL _cmd, id a) {
@@ -6169,10 +6188,29 @@ jobs:
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                   MiloV74SyncPinsNow();
               });
-              // 数据可能比页面晚到, 再补一次
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  MiloV74SyncPinsNow();
-              });
+              // 数据可能比页面晚到, 再补几次(冷启动首次同步最容易漏)
+              for (int i = 0; i < 3; i++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((2.2 + i * 2.0) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      MiloV74SyncPinsNow();
+                  });
+              }
+          }
+          // #1 置顶图标: 本 fork 的 cell 没有现成置顶标记, 直接给 statusImgView 画一个系统图钉
+          static IMP o_v74cellRefreshM = NULL;
+          static void h_v74cellRefreshM(id self, SEL _cmd, id model) {
+              if (o_v74cellRefreshM) ((void(*)(id, SEL, id))o_v74cellRefreshM)(self, _cmd, model);
+              @try {
+                  if (!MiloV74IsPinned(model)) return;
+                  id sv = MiloKVC(self, @"statusImgView");
+                  if (![sv isKindOfClass:[UIImageView class]]) return;
+                  UIImageView *img = (UIImageView *)sv;
+                  UIImage *pin = [UIImage systemImageNamed:@"pin.fill"];
+                  if (!pin) return;
+                  img.image = pin;
+                  img.tintColor = [UIColor colorWithWhite:0.55 alpha:1.0];
+                  img.hidden = NO;
+                  LOGE([NSString stringWithFormat:@"V74 cell pin icon %@", MiloV74ChanId(model) ?: @"?"]);
+              } @catch (NSException *e) {}
           }
           // #2 会话红点: 只隐藏 badge 视图, 不写模型
           // 注意: refreshUnread: 带一个参数(v24@0:8@16), 必须原样透传, 否则原实现拿到野指针会闪退
@@ -6240,6 +6278,7 @@ jobs:
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
                   Class lcell = objc_getClass("WKConversationListCell");
                   if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
+                  if (lcell && !o_v74cellRefreshM) patch(lcell, sel_registerName("refreshWithModel:"), (void *)h_v74cellRefreshM, (void **)&o_v74cellRefreshM);
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
