@@ -3807,6 +3807,8 @@ jobs:
               } @catch (NSException *e) { LOGE(@"RE14 ucoin ERR"); }
           }
           // brand15: 登录完成后立刻刷会话列表/好友列表, 让 VIP 角标和昵称不用点进去才出现
+          // 前置声明: MiloForceReloadTables 在后面定义, MiloKickRefresh15 里会调用
+          static void MiloForceReloadTables(id vc);
           static void MiloKickRefresh15(void) {
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                   @try {
