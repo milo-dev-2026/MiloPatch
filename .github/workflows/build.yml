@@ -5357,7 +5357,6 @@ jobs:
                   NSMutableArray *out = [NSMutableArray arrayWithCapacity:a.count];
                   for (NSNumber *n in idx) {
                       id m = a[n.unsignedIntegerValue];
-                      MiloV74ApplyPin(m);
                       [out addObject:m];
                   }
                   static int s_log = 0;
@@ -5439,6 +5438,7 @@ jobs:
           static void h_v74convAppear(id self, SEL _cmd, BOOL a) {
               if (o_v74convAppear) ((void(*)(id, SEL, BOOL))o_v74convAppear)(self, _cmd, a);
               MiloV74MarkRead(self);
+              LOGE([NSString stringWithFormat:@"V74 enter conv %@", MiloV74ChanId(self) ?: @""]);
           }
           static IMP o_v74convDisappear = NULL;
           static void h_v74convDisappear(id self, SEL _cmd, BOOL a) {
@@ -5559,7 +5559,6 @@ jobs:
                   if (model) objc_setAssociatedObject(self, &k_v74ModelKey, model, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                   if (model && MiloV74IsPinned(model)) { /* 顺带记录置顶 */ }
                   if (model && MiloV74WasRead(model)) {
-                      if ([model respondsToSelector:@selector(setUnreadCount:)]) ((void(*)(id, SEL, long long))objc_msgSend)(model, @selector(setUnreadCount:), (long long)0);
                       id badge = MiloKVC(self, @"badgeView");
                       if ([badge isKindOfClass:[UIView class]]) ((UIView *)badge).hidden = YES;
                   }
@@ -5702,8 +5701,7 @@ jobs:
                   }
                   Class fgv = objc_getClass("WKFuncGroupView");
                   if (fgv) {
-                      if (!o_v74setFuncItems) patch(fgv, sel_registerName("setFuncItems:"), (void *)h_v74setFuncItems, (void **)&o_v74setFuncItems);
-                      if (!o_v74loadFunc) patch(fgv, sel_registerName("loadAndSortFuncItems"), (void *)h_v74loadFunc, (void **)&o_v74loadFunc);
+                      // v74c: 面板 items 过滤会导致按钮数组下标错位而闪退, 暂时禁用
                   }
                   Class sc = objc_getClass("WKSystemMessageCell");
                   if (sc) {
