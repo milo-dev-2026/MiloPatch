@@ -781,7 +781,7 @@ jobs:
           }
           static BOOL RunLogWorthy(NSString *s) {
               static NSArray *kws = nil;
-              if (!kws) kws = @[@"vtrace", @"vinvalid", @"vloaddata", @"vdatasrc", @"hookok", @"hookmiss", @"traceclass", @"methods ", @"ybfixed", @"CRASH", @"presentVC", @"pushVC", @"svm-", @"nsurl-"];
+              if (!kws) kws = @[@"vtrace", @"vinvalid", @"vloaddata", @"vdatasrc", @"hookok", @"hookmiss", @"traceclass", @"methods ", @"ybfixed", @"CRASH", @"presentVC", @"pushVC", @"svm-", @"nsurl-", @"V74 ", @"RE13 "];
               for (NSString *k in kws) if ([s rangeOfString:k].location != NSNotFound) return YES;
               return NO;
           }
@@ -5344,6 +5344,43 @@ jobs:
               } @catch (NSException *e) {}
               if (o_v74addAction) ((void(*)(id, SEL, id))o_v74addAction)(self, _cmd, action);
           }
+          // #5 群聊不允许发起通话: 隐藏聊天页头部的电话按钮(好友聊天保留)
+          static IMP o_v74chSetInfo = NULL;
+          static void h_v74chSetInfo(id self, SEL _cmd, id info) {
+              if (o_v74chSetInfo) ((void(*)(id, SEL, id))o_v74chSetInfo)(self, _cmd, info);
+              @try {
+                  id ct = MiloKVC(info, @"channelType");
+                  if ([ct isKindOfClass:[NSNumber class]] && [(NSNumber *)ct integerValue] == 2) {
+                      id btn = MiloKVC(self, @"callBtn");
+                      if ([btn isKindOfClass:[UIView class]]) { ((UIView *)btn).hidden = YES; }
+                      LOGE(@"V74 group callBtn hidden");
+                  }
+              } @catch (NSException *e) {}
+          }
+          // #5 好友聊天: RTC 用的是 Swift 自定义弹窗(不是 UIAlertController), 遍历视图隐藏"视频聊天"
+          static void MiloV74HideVideoUI(UIView *v) {
+              if (!v) return;
+              for (UIView *sub in v.subviews) {
+                  if ([sub isKindOfClass:[UIButton class]]) {
+                      NSString *t = [(UIButton *)sub currentTitle];
+                      if (t.length && [t containsString:@"视频聊天"]) { sub.hidden = YES; LOGE(@"V74 hide video alert btn"); continue; }
+                  } else if ([sub isKindOfClass:[UILabel class]]) {
+                      NSString *t = [(UILabel *)sub text];
+                      if (t.length && [t containsString:@"视频聊天"]) { sub.hidden = YES; continue; }
+                  }
+                  MiloV74HideVideoUI(sub);
+              }
+          }
+          static IMP o_v74rtcAlertLoad = NULL;
+          static void h_v74rtcAlertLoad(id self, SEL _cmd) {
+              if (o_v74rtcAlertLoad) ((void(*)(id, SEL))o_v74rtcAlertLoad)(self, _cmd);
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  @try {
+                      id v = MiloKVC(self, @"view");
+                      if ([v isKindOfClass:[UIView class]]) MiloV74HideVideoUI((UIView *)v);
+                  } @catch (NSException *e) {}
+              });
+          }
           // #1 置顶持久化: 本地记住置顶会话, 冷启动/回后台都能恢复
           static NSMutableSet *g_v74Pins = nil;
           static void MiloV74LoadPins(void) {
@@ -5449,20 +5486,32 @@ jobs:
           // #2 已读状态在回前台后不被重置
           static NSMutableDictionary *g_v74Read = nil;
           static double MiloV74NormTs(double t) { return (t > 1e12) ? (t / 1000.0) : t; }
+          // v74j: 已读时间持久化, 冷启动后依然生效(解决重启后红点回退)
+          static void MiloV74LoadRead(void) {
+              if (g_v74Read) return;
+              NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"milo_read_ts"];
+              g_v74Read = d ? [d mutableCopy] : [NSMutableDictionary dictionary];
+          }
+          static void MiloV74SaveRead(void) {
+              if (!g_v74Read) return;
+              [[NSUserDefaults standardUserDefaults] setObject:g_v74Read forKey:@"milo_read_ts"];
+          }
           static void MiloV74MarkRead(id vc) {
               @try {
                   NSString *cid = MiloV74ChanId(vc);
                   if (!cid.length) return;
-                  if (!g_v74Read) g_v74Read = [NSMutableDictionary dictionary];
+                  MiloV74LoadRead();
                   g_v74Read[cid] = @([[NSDate date] timeIntervalSince1970]);
                   g_v74CurChat = cid;
                   if (g_v74Read.count > 300) [g_v74Read removeAllObjects];
+                  MiloV74SaveRead();
               } @catch (NSException *e) {}
           }
           static BOOL MiloV74WasRead(id model) {
               @try {
                   NSString *cid = MiloV74ChanId(model);
                   if (!cid.length) return NO;
+                  MiloV74LoadRead();
                   if ([cid isEqualToString:MiloV74CurrentChat() ?: @""]) return YES;
                   NSNumber *rd = g_v74Read[cid];
                   if (!rd) return NO;
@@ -5682,6 +5731,16 @@ jobs:
               Milo13FilterContacts(self);
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
           }
+          static IMP o_v74ctWill = NULL;
+          static void h_v74ctWill(id self, SEL _cmd, BOOL a) {
+              if (o_v74ctWill) ((void(*)(id, SEL, BOOL))o_v74ctWill)(self, _cmd, a);
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
+          }
+          static IMP o_v74ctSort = NULL;
+          static void h_v74ctSort(id self, SEL _cmd, id a) {
+              if (o_v74ctSort) ((void(*)(id, SEL, id))o_v74ctSort)(self, _cmd, a);
+              Milo13FilterContacts(self);
+          }
           static IMP o_v74ctHeader = NULL;
           static void h_v74ctHeader(id self, SEL _cmd) {
               MiloV74Mark("ctHeader");
@@ -5848,20 +5907,36 @@ jobs:
               } @catch (NSException *e) {}
           }
           // #1 置顶安全同步: 列表出现/回前台后延迟执行, 避免在列表更新中写模型
+          // 递归查找会话列表VC: 首启动时容器层级较深(自定义TabBar/多级Nav), 不能只看一层
+          static id MiloV74FindListVCIn(UIViewController *vc, int depth) {
+              if (!vc || depth > 6) return nil;
+              if ([NSStringFromClass([vc class]) isEqualToString:@"WKConversationListVC"]) return vc;
+              id r = MiloV74FindListVCIn(vc.presentedViewController, depth + 1);
+              if (r) return r;
+              if ([vc isKindOfClass:[UITabBarController class]]) {
+                  r = MiloV74FindListVCIn(((UITabBarController *)vc).selectedViewController, depth + 1);
+                  if (r) return r;
+              }
+              if ([vc isKindOfClass:[UINavigationController class]]) {
+                  r = MiloV74FindListVCIn(((UINavigationController *)vc).topViewController, depth + 1);
+                  if (r) return r;
+              }
+              for (UIViewController *c in vc.childViewControllers) {
+                  r = MiloV74FindListVCIn(c, depth + 1);
+                  if (r) return r;
+              }
+              return nil;
+          }
           static id MiloV74FindListVC(void) {
               @try {
                   UIWindow *w = nil;
                   for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
                   if (!w) w = [UIApplication sharedApplication].windows.firstObject;
-                  UIViewController *vc = w.rootViewController;
-                  if ([vc isKindOfClass:[UITabBarController class]]) {
-                      vc = ((UITabBarController *)vc).selectedViewController;
-                  }
-                  if ([vc isKindOfClass:[UINavigationController class]]) vc = ((UINavigationController *)vc).topViewController;
-                  if ([NSStringFromClass([vc class]) isEqualToString:@"WKConversationListVC"]) return vc;
-                  if ([NSStringFromClass([vc class]) isEqualToString:@"UINavigationController"]) {
-                      vc = ((UINavigationController *)vc).topViewController;
-                      if ([NSStringFromClass([vc class]) isEqualToString:@"WKConversationListVC"]) return vc;
+                  id r = MiloV74FindListVCIn(w.rootViewController, 0);
+                  if (r) return r;
+                  for (UIWindow *x in [UIApplication sharedApplication].windows) {
+                      r = MiloV74FindListVCIn(x.rootViewController, 0);
+                      if (r) return r;
                   }
               } @catch (NSException *e) {}
               return nil;
@@ -5904,6 +5979,10 @@ jobs:
               MiloV74Mark("listAppear");
               if (o_v74listAppear) ((void(*)(id, SEL, BOOL))o_v74listAppear)(self, _cmd, a);
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  MiloV74SyncPinsNow();
+              });
+              // 数据可能比页面晚到, 再补一次
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                   MiloV74SyncPinsNow();
               });
           }
@@ -5961,7 +6040,7 @@ jobs:
                       if (!o_v74fetchCurF) patch(lvm, sel_registerName("fetchCurrentConverationListWithFilterIndex:"), (void *)h_v74fetchCurF, (void **)&o_v74fetchCurF);
                       if (!o_v74wrapModels) patch(lvm, sel_registerName("conversationWrapModels"), (void *)h_v74wrapModels, (void **)&o_v74wrapModels);
                       if (!o_v74convList) patch(lvm, sel_registerName("conversationList"), (void *)h_v74convList, (void **)&o_v74convList);
-                      if (!o_v74sortList) patch(lvm, sel_registerName("sortConversationList"), (void *)h_v74sortList, (void **)&o_v74sortList);
+                      // v74j: 不再 hook sortConversationList(内部写模型会干扰列表加载, 表现为一直"收取中")
                   }
                   Class wc = objc_getClass("WKConversationWrapModel");
                   if (wc && !o_v74wrapUnread) patch(wc, sel_registerName("setUnreadCount:"), (void *)h_v74wrapUnread, (void **)&o_v74wrapUnread);
@@ -5977,10 +6056,16 @@ jobs:
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
                       if (!o_v74ctHeader) patch(ctvc, sel_registerName("refreshContactsHeader"), (void *)h_v74ctHeader, (void **)&o_v74ctHeader);
+                      if (!o_v74ctWill) patch(ctvc, sel_registerName("viewWillAppear:"), (void *)h_v74ctWill, (void **)&o_v74ctWill);
+                      if (!o_v74ctSort) patch(ctvc, sel_registerName("sortAndGroup:"), (void *)h_v74ctSort, (void **)&o_v74ctSort);
                   }
                   Class fgv = objc_getClass("WKFuncGroupView");
                   if (fgv && !o_v74loadFunc) patch(fgv, sel_registerName("loadAndSortFuncItems"), (void *)h_v74loadFunc, (void **)&o_v74loadFunc);
                   if (fgv && !o_v74setFuncItems) patch(fgv, sel_registerName("setFuncItems:"), (void *)h_v74setFuncItems, (void **)&o_v74setFuncItems);
+                  Class chh = objc_getClass("WKConversationChannelHeader");
+                  if (chh && !o_v74chSetInfo) patch(chh, sel_registerName("setChannelInfo:"), (void *)h_v74chSetInfo, (void **)&o_v74chSetInfo);
+                  Class rtcAlert = objc_getClass("_TtC9WuKongRTC21CustomAlertContoller_");
+                  if (rtcAlert && !o_v74rtcAlertLoad) patch(rtcAlert, sel_registerName("viewDidLoad"), (void *)h_v74rtcAlertLoad, (void **)&o_v74rtcAlertLoad);
                   static int onceObs74 = 0;
                   if (!onceObs74) {
                       onceObs74 = 1;
