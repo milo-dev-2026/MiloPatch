@@ -5562,8 +5562,9 @@ jobs:
               LOGE(@"V74 callPressed");
               if (o_v74callPressed) ((void(*)(id, SEL))o_v74callPressed)(self, _cmd);
               MiloV74LatePatchRTC();
+              MiloV74ScanWindowsForVideo();
               for (int i = 0; i < 3; i++) {
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.15 + i * 0.35) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.02 + i * 0.12) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       MiloV74ScanWindowsForVideo();
                   });
               }
@@ -5929,7 +5930,7 @@ jobs:
           static void h_v74ctWill(id self, SEL _cmd, BOOL a) {
               if (o_v74ctWill) ((void(*)(id, SEL, BOOL))o_v74ctWill)(self, _cmd, a);
               // 通讯录数据会被 requestData/sortAndGroup 多次重建, 多次补过滤保证最后一次生效
-              double delays[5] = {0.3, 0.8, 1.5, 2.5, 4.0};
+              double delays[5] = {0.02, 0.15, 0.35, 0.7, 1.2};
               for (int i = 0; i < 5; i++) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[i] * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
               }
@@ -6195,23 +6196,7 @@ jobs:
                   });
               }
           }
-          // #1 置顶图标: 本 fork 的 cell 没有现成置顶标记, 直接给 statusImgView 画一个系统图钉
-          static IMP o_v74cellRefreshM = NULL;
-          static void h_v74cellRefreshM(id self, SEL _cmd, id model) {
-              if (o_v74cellRefreshM) ((void(*)(id, SEL, id))o_v74cellRefreshM)(self, _cmd, model);
-              @try {
-                  if (!MiloV74IsPinned(model)) return;
-                  id sv = MiloKVC(self, @"statusImgView");
-                  if (![sv isKindOfClass:[UIImageView class]]) return;
-                  UIImageView *img = (UIImageView *)sv;
-                  UIImage *pin = [UIImage systemImageNamed:@"pin.fill"];
-                  if (!pin) return;
-                  img.image = pin;
-                  img.tintColor = [UIColor colorWithWhite:0.55 alpha:1.0];
-                  img.hidden = NO;
-                  LOGE([NSString stringWithFormat:@"V74 cell pin icon %@", MiloV74ChanId(model) ?: @"?"]);
-              } @catch (NSException *e) {}
-          }
+
           // #2 会话红点: 只隐藏 badge 视图, 不写模型
           // 注意: refreshUnread: 带一个参数(v24@0:8@16), 必须原样透传, 否则原实现拿到野指针会闪退
           static IMP o_v74cellUnread = NULL;
@@ -6278,7 +6263,7 @@ jobs:
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
                   Class lcell = objc_getClass("WKConversationListCell");
                   if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
-                  if (lcell && !o_v74cellRefreshM) patch(lcell, sel_registerName("refreshWithModel:"), (void *)h_v74cellRefreshM, (void **)&o_v74cellRefreshM);
+
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
@@ -6396,12 +6381,7 @@ jobs:
               for (int i74 = 1; i74 <= 20; i74++) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i74 * 3 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloInstallV74(); });
               }
-              // v74: 上次崩溃记录在启动后弹窗展示(只弹未读增量), 便于截图定位
-              static int onceShowCrash74 = 0;
-              if (!onceShowCrash74) {
-                  onceShowCrash74 = 1;
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ MiloV74ShowCrashReport(); });
-              }
+              // v74: 崩溃弹窗已按需求移除(崩溃信息仍静默写入 Documents/milo_v74_crash.log)
               // 品牌化: 本地化字符串 utalk->milo
               @try {
                   Method ml = class_getInstanceMethod([NSBundle class], @selector(localizedStringForKey:value:table:));
