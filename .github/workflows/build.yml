@@ -40,6 +40,10 @@ jobs:
           #include <mach/mach.h>
           #include <sys/mman.h>
           #include <unistd.h>
+          #include <fcntl.h>
+          #include <execinfo.h>
+          #include <stdio.h>
+          #include <time.h>
 
           static NSArray *BlockTitles(void) {
               static NSArray *a;
@@ -5244,6 +5248,26 @@ jobs:
           }
           // 崩溃诊断: 记录当前正在执行的 V74 hook 阶段, 信号处理时写入崩溃日志
           static volatile const char *g_v74Stage = "init";
+          static const char *g_v74LastStage = "init";
+          static char g_v74BreadPath[512] = {0};
+          // 阶段面包屑: 即使进程被看门狗/系统强杀(收不到信号)也能留下最后执行位置
+          static void MiloV74Mark(const char *stage) {
+              g_v74Stage = stage;
+              if (stage == g_v74LastStage) return;
+              g_v74LastStage = stage;
+              if (!g_v74BreadPath[0]) return;
+              static time_t lastT = 0;
+              time_t now = time(NULL);
+              if (now == lastT) return;
+              lastT = now;
+              int fd = open(g_v74BreadPath, O_WRONLY | O_APPEND | O_CREAT, 0644);
+              if (fd >= 0) {
+                  char b[96];
+                  int n = snprintf(b, sizeof(b), "%s\n", stage);
+                  if (n > 0) write(fd, b, n);
+                  close(fd);
+              }
+          }
           static NSString *MiloV74ChanId(id o) {
               @try {
                   if (!o) return nil;
@@ -5395,7 +5419,7 @@ jobs:
           // sortConversationList 返回 q16(long long), 必须原样返回, 否则调用方拿到野值会数组越界闪退
           static long long h_v74sortList(id self, SEL _cmd) {
               long long r = 0;
-              g_v74Stage = "sortList";
+              MiloV74Mark("sortList");
               if (o_v74sortList) r = ((long long(*)(id, SEL))o_v74sortList)(self, _cmd);
               @try {
                   id arr = MiloKVC(self, @"conversationWrapModels");
@@ -5435,16 +5459,27 @@ jobs:
               } @catch (NSException *e) {}
               return NO;
           }
+          // 进聊天流程检查点: 用于区分崩溃发生在哪一段(初始化/出现/渲染)
+          static IMP o_v74convLoad = NULL;
+          static void h_v74convLoad(id self, SEL _cmd) {
+              MiloV74Mark("convDidLoad");
+              if (o_v74convLoad) ((void(*)(id, SEL))o_v74convLoad)(self, _cmd);
+          }
+          static IMP o_v74convWill = NULL;
+          static void h_v74convWill(id self, SEL _cmd, BOOL a) {
+              MiloV74Mark("convWillAppear");
+              if (o_v74convWill) ((void(*)(id, SEL, BOOL))o_v74convWill)(self, _cmd, a);
+          }
           static IMP o_v74convAppear = NULL;
           static void h_v74convAppear(id self, SEL _cmd, BOOL a) {
-              g_v74Stage = "convAppear";
+              MiloV74Mark("convAppear");
               if (o_v74convAppear) ((void(*)(id, SEL, BOOL))o_v74convAppear)(self, _cmd, a);
               MiloV74MarkRead(self);
               LOGE([NSString stringWithFormat:@"V74 enter conv %@", MiloV74ChanId(self) ?: @""]);
           }
           static IMP o_v74convDisappear = NULL;
           static void h_v74convDisappear(id self, SEL _cmd, BOOL a) {
-              g_v74Stage = "convDisappear";
+              MiloV74Mark("convDisappear");
               MiloV74MarkRead(self);
               NSString *cid = MiloV74ChanId(self);
               if (cid && [cid isEqualToString:g_v74CurChat ?: @""]) g_v74CurChat = nil;
@@ -5452,21 +5487,21 @@ jobs:
           }
           static IMP o_v74wrapUnread = NULL;
           static void h_v74wrapUnread(id self, SEL _cmd, long long v) {
-              g_v74Stage = "wrapUnread";
+              MiloV74Mark("wrapUnread");
               long long nv = v;
               @try { if (v > 0 && MiloV74WasRead(self)) { nv = 0; LOGE([NSString stringWithFormat:@"V74 unread->0 %@", MiloV74ChanId(self) ?: @""]); } } @catch (NSException *e) {}
               if (o_v74wrapUnread) ((void(*)(id, SEL, long long))o_v74wrapUnread)(self, _cmd, nv);
           }
           static IMP o_v74convUnread = NULL;
           static void h_v74convUnread(id self, SEL _cmd, long long v) {
-              g_v74Stage = "convUnread";
+              MiloV74Mark("convUnread");
               long long nv = v;
               @try { if (v > 0 && MiloV74WasRead(self)) nv = 0; } @catch (NSException *e) {}
               if (o_v74convUnread) ((void(*)(id, SEL, long long))o_v74convUnread)(self, _cmd, nv);
           }
           static IMP o_v74onUnread = NULL;
           static void h_v74onUnread(id self, SEL _cmd, id ch, long long v) {
-              g_v74Stage = "onUnread";
+              MiloV74Mark("onUnread");
               long long nv = v;
               @try { if (v > 0 && MiloV74WasRead(ch)) nv = 0; } @catch (NSException *e) {}
               if (o_v74onUnread) ((void(*)(id, SEL, id, long long))o_v74onUnread)(self, _cmd, ch, nv);
@@ -5474,7 +5509,7 @@ jobs:
           // #3 群系统消息兜底显示
           static IMP o_v74sysDisp = NULL;
           static id h_v74sysDisp(id self, SEL _cmd, id msg) {
-              g_v74Stage = "sysDisp";
+              MiloV74Mark("sysDisp");
               id r = nil;
               @try { if (o_v74sysDisp) r = ((id(*)(id, SEL, id))o_v74sysDisp)(self, _cmd, msg); } @catch (NSException *e) {}
               if ([r isKindOfClass:[NSString class]] && [(NSString *)r length]) return r;
@@ -5503,7 +5538,7 @@ jobs:
           }
           static IMP o_v74sysRef = NULL;
           static void h_v74sysRef(id self, SEL _cmd, id msg) {
-              g_v74Stage = "sysRef";
+              MiloV74Mark("sysRef");
               @try { if (o_v74sysRef) ((void(*)(id, SEL, id))o_v74sysRef)(self, _cmd, msg); } @catch (NSException *e) {}
               @try {
                   if ([self isKindOfClass:[UIView class]]) ((UIView *)self).hidden = NO;
@@ -5521,7 +5556,7 @@ jobs:
           }
           static IMP o_v74sysRecv = NULL;
           static void h_v74sysRecv(id self, SEL _cmd, id msgs, long long left) {
-              g_v74Stage = "sysRecv";
+              MiloV74Mark("sysRecv");
               @try {
                   if ([msgs isKindOfClass:[NSArray class]] && [(NSArray *)msgs count]) {
                       NSMutableString *sb = [NSMutableString string];
@@ -5545,13 +5580,13 @@ jobs:
               } @catch (NSException *e) {}
           }
           static void h_v74aboutReload(id self, SEL _cmd) {
-              g_v74Stage = "aboutReload";
+              MiloV74Mark("aboutReload");
               @try { if (o_v74aboutReload) ((void(*)(id, SEL))o_v74aboutReload)(self, _cmd); } @catch (NSException *e) {}
               MiloV74FilterAbout(self);
           }
           static IMP o_v74aboutMaps = NULL;
           static id h_v74aboutMaps(id self, SEL _cmd) {
-              g_v74Stage = "aboutMaps";
+              MiloV74Mark("aboutMaps");
               id r = o_v74aboutMaps ? ((id(*)(id, SEL))o_v74aboutMaps)(self, _cmd) : nil;
               @try {
                   if ([r isKindOfClass:[NSArray class]]) {
@@ -5594,7 +5629,7 @@ jobs:
           // #4 前台新消息横幅(会话列表收到消息回调)
           static IMP o_v74onMsgUpdate = NULL;
           static void h_v74onMsgUpdate(id self, SEL _cmd, id msg, long long left) {
-              g_v74Stage = "onMsgUpdate";
+              MiloV74Mark("onMsgUpdate");
               if (o_v74onMsgUpdate) ((void(*)(id, SEL, id, long long))o_v74onMsgUpdate)(self, _cmd, msg, left);
               @try {
                   if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
@@ -5620,14 +5655,14 @@ jobs:
           // #9 通讯录 union 项变更后重新过滤
           static IMP o_v74ctUnion = NULL;
           static void h_v74ctUnion(id self, SEL _cmd, id a) {
-              g_v74Stage = "ctUnion";
+              MiloV74Mark("ctUnion");
               if (o_v74ctUnion) ((void(*)(id, SEL, id))o_v74ctUnion)(self, _cmd, a);
               Milo13FilterContacts(self);
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
           }
           static IMP o_v74ctHeader = NULL;
           static void h_v74ctHeader(id self, SEL _cmd) {
-              g_v74Stage = "ctHeader";
+              MiloV74Mark("ctHeader");
               if (o_v74ctHeader) ((void(*)(id, SEL))o_v74ctHeader)(self, _cmd);
               Milo13FilterContacts(self);
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
@@ -5670,7 +5705,7 @@ jobs:
           }
           static IMP o_v74loadFunc = NULL;
           static id h_v74loadFunc(id self, SEL _cmd) {
-              g_v74Stage = "loadFunc";
+              MiloV74Mark("loadFunc");
               id r = o_v74loadFunc ? ((id(*)(id, SEL))o_v74loadFunc)(self, _cmd) : nil;
               @try {
                   id items = MiloKVC(self, @"funcItems");
@@ -5705,6 +5740,9 @@ jobs:
           #include <execinfo.h>
           #include <stdio.h>
           static char g_v74CrashPath[512] = {0};
+          static void MiloV74Uncaught(NSException *e);
+          // 独立信号栈: 栈溢出类崩溃也能跑进 handler 留下记录
+          static char g_v74AltStack[64 * 1024];
           static void MiloV74Sig(int sig) {
               // 崩溃自诊断: 信号 + 当前 hook 阶段 + 调用栈(镜像名+偏移), 下次启动弹窗展示
               if (g_v74CrashPath[0]) {
@@ -5735,6 +5773,23 @@ jobs:
               signal(sig, SIG_DFL);
               raise(sig);
           }
+          // 用 sigaction 安装: 覆盖 SIGTRAP(Swift 运行时 trap)/SIGFPE/SIGSYS, 并支持独立栈
+          static void MiloV74InstallHandlers(void) {
+              stack_t ss;
+              memset(&ss, 0, sizeof(ss));
+              ss.ss_sp = g_v74AltStack;
+              ss.ss_size = sizeof(g_v74AltStack);
+              ss.ss_flags = 0;
+              sigaltstack(&ss, NULL);
+              struct sigaction sa;
+              memset(&sa, 0, sizeof(sa));
+              sa.sa_handler = MiloV74Sig;
+              sigemptyset(&sa.sa_mask);
+              sa.sa_flags = SA_ONSTACK | SA_RESTART;
+              int sigs[7] = {SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGTRAP, SIGFPE, SIGSYS};
+              for (int i = 0; i < 7; i++) sigaction(sigs[i], &sa, NULL);
+              NSSetUncaughtExceptionHandler(&MiloV74Uncaught);
+          }
           static void MiloV74Uncaught(NSException *e) {
               @try {
                   LOGE([NSString stringWithFormat:@"V74 CRASH %@ | %@", e.name, e.reason]);
@@ -5755,28 +5810,40 @@ jobs:
           // 下次启动时弹窗展示上次崩溃记录(只展示未读过的增量), 便于截图定位
           static void MiloV74ShowCrashReport(void) {
               @try {
-                  NSString *lp = g_v74CrashPath[0] ? [NSString stringWithUTF8String:g_v74CrashPath] : nil;
-                  if (!lp.length) return;
-                  NSDictionary *attr = [[NSFileManager defaultManager] attributesOfItemAtPath:lp error:NULL];
-                  if (!attr) return;
-                  unsigned long long sz = [attr fileSize];
-                  if (!sz) return;
+                  NSString *crash = g_v74CrashPath[0] ? [NSString stringWithUTF8String:g_v74CrashPath] : nil;
+                  NSString *bread = g_v74BreadPath[0] ? [NSString stringWithUTF8String:g_v74BreadPath] : nil;
                   NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-                  unsigned long long shown = [[ud objectForKey:@"milo_v74_crash_shown"] unsignedLongLongValue];
-                  if (sz <= shown) return;
-                  NSString *all = [NSString stringWithContentsOfFile:lp encoding:NSUTF8StringEncoding error:NULL];
-                  if (!all.length) return;
-                  NSString *tail = all.length > 1800 ? [all substringFromIndex:all.length - 1800] : all;
+                  unsigned long long cs = 0, bs = 0;
+                  NSDictionary *a1 = crash.length ? [[NSFileManager defaultManager] attributesOfItemAtPath:crash error:NULL] : nil;
+                  NSDictionary *a2 = bread.length ? [[NSFileManager defaultManager] attributesOfItemAtPath:bread error:NULL] : nil;
+                  if (a1) cs = [a1 fileSize];
+                  if (a2) bs = [a2 fileSize];
+                  unsigned long long cshown = [[ud objectForKey:@"milo_v74_crash_shown"] unsignedLongLongValue];
+                  unsigned long long bshown = [[ud objectForKey:@"milo_v74_bre_shown"] unsignedLongLongValue];
+                  NSMutableString *msg = [NSMutableString string];
+                  if (cs > cshown) {
+                      NSString *all = [NSString stringWithContentsOfFile:crash encoding:NSUTF8StringEncoding error:NULL];
+                      if (all.length) [msg appendString:(all.length > 1500 ? [all substringFromIndex:all.length - 1500] : all)];
+                  }
+                  if (bs > bshown) {
+                      NSString *all = [NSString stringWithContentsOfFile:bread encoding:NSUTF8StringEncoding error:NULL];
+                      if (all.length) {
+                          [msg appendString:@"\n--- 最后阶段 ---\n"];
+                          [msg appendString:(all.length > 400 ? [all substringFromIndex:all.length - 400] : all)];
+                      }
+                  }
+                  if (!msg.length) return;
                   UIWindow *w = nil;
                   for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
                   if (!w) w = [UIApplication sharedApplication].windows.firstObject;
                   UIViewController *top = w.rootViewController;
                   while (top.presentedViewController) top = top.presentedViewController;
                   if (!top) return;
-                  UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Milo 崩溃记录(请截图)" message:tail preferredStyle:UIAlertControllerStyleAlert];
+                  UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"Milo 崩溃记录(请截图)" message:msg preferredStyle:UIAlertControllerStyleAlert];
                   [ac addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
                   [top presentViewController:ac animated:YES completion:^{
-                      [ud setObject:@(sz) forKey:@"milo_v74_crash_shown"];
+                      [ud setObject:@(cs) forKey:@"milo_v74_crash_shown"];
+                      [ud setObject:@(bs) forKey:@"milo_v74_bre_shown"];
                       [ud synchronize];
                   }];
               } @catch (NSException *e) {}
@@ -5802,6 +5869,7 @@ jobs:
           }
           static void MiloV74SyncPinsNow(void) {
               @try {
+                  MiloV74Mark("syncPins");
                   id vc = MiloV74FindListVC();
                   if (!vc) return;
                   id vm = MiloKVC(vc, @"conversationListVM");
@@ -5834,7 +5902,7 @@ jobs:
           }
           static IMP o_v74listAppear = NULL;
           static void h_v74listAppear(id self, SEL _cmd, BOOL a) {
-              g_v74Stage = "listAppear";
+              MiloV74Mark("listAppear");
               if (o_v74listAppear) ((void(*)(id, SEL, BOOL))o_v74listAppear)(self, _cmd, a);
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                   MiloV74SyncPinsNow();
@@ -5844,7 +5912,7 @@ jobs:
           // 注意: refreshUnread: 带一个参数(v24@0:8@16), 必须原样透传, 否则原实现拿到野指针会闪退
           static IMP o_v74cellUnread = NULL;
           static void h_v74cellUnread(id self, SEL _cmd, id arg) {
-              g_v74Stage = "cellUnread";
+              MiloV74Mark("cellUnread");
               if (o_v74cellUnread) ((void(*)(id, SEL, id))o_v74cellUnread)(self, _cmd, arg);
               @try {
                   id model = MiloKVC(self, @"model");
@@ -5859,14 +5927,17 @@ jobs:
                   static int onceCrash = 0;
                   if (!onceCrash) {
                       onceCrash = 1;
-                      NSSetUncaughtExceptionHandler(&MiloV74Uncaught);
                       NSString *lp = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/milo_v74_crash.log"];
                       strncpy(g_v74CrashPath, lp.UTF8String ?: "", sizeof(g_v74CrashPath) - 1);
-                      signal(SIGSEGV, MiloV74Sig);
-                      signal(SIGABRT, MiloV74Sig);
-                      signal(SIGBUS, MiloV74Sig);
-                      signal(SIGILL, MiloV74Sig);
+                      NSString *bp = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/milo_v74_stage.log"];
+                      strncpy(g_v74BreadPath, bp.UTF8String ?: "", sizeof(g_v74BreadPath) - 1);
+                      // 面包屑文件超过 16KB 直接清空, 避免长期占用
+                      NSDictionary *ba = [[NSFileManager defaultManager] attributesOfItemAtPath:bp error:NULL];
+                      if (ba && [ba fileSize] > 16 * 1024) [[NSFileManager defaultManager] removeItemAtPath:bp error:NULL];
+                      MiloV74Mark("install");
                   }
+                  // 每次补挂都重装信号处理, 防止被宿主 App 的崩溃SDK覆盖
+                  MiloV74InstallHandlers();
               } @catch (NSException *e) {}
               @try {
                   Class app = objc_getClass("UIApplication");
@@ -5876,6 +5947,8 @@ jobs:
                   }
                   Class cvc = objc_getClass("WKConversationVC");
                   if (cvc) {
+                      if (!o_v74convLoad) patch(cvc, sel_registerName("viewDidLoad"), (void *)h_v74convLoad, (void **)&o_v74convLoad);
+                      if (!o_v74convWill) patch(cvc, sel_registerName("viewWillAppear:"), (void *)h_v74convWill, (void **)&o_v74convWill);
                       if (!o_v74convAppear) patch(cvc, sel_registerName("viewDidAppear:"), (void *)h_v74convAppear, (void **)&o_v74convAppear);
                       if (!o_v74convDisappear) patch(cvc, sel_registerName("viewWillDisappear:"), (void *)h_v74convDisappear, (void **)&o_v74convDisappear);
                   }
