@@ -5272,7 +5272,8 @@ jobs:
           static void h_v74addAction(id self, SEL _cmd, id action) {
               @try {
                   id t = [action valueForKey:@"title"];
-                  if ([t isKindOfClass:[NSString class]] && ([(NSString *)t containsString:@"视频"])) {
+                  if ([t isKindOfClass:[NSString class]] &&
+                      ([(NSString *)t containsString:@"视频通话"] || [(NSString *)t containsString:@"视频聊天"] || [(NSString *)t containsString:@"视频会议"])) {
                       LOGE([NSString stringWithFormat:@"V74 drop alert action \"%@\"", t]);
                       return;
                   }
@@ -5367,7 +5368,7 @@ jobs:
                   id ts = MiloKVC(model, @"lastMsgTimestamp");
                   if ([ts isKindOfClass:[NSNumber class]]) lts = MiloV74NormTs([(NSNumber *)ts doubleValue]);
                   if (lts <= 0) return YES;
-                  return lts <= rts + 1.0;
+                  return lts <= rts + 5.0;
               } @catch (NSException *e) {}
               return NO;
           }
