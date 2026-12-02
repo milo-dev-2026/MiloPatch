@@ -5493,12 +5493,18 @@ jobs:
           static void h_v74convAppear(id self, SEL _cmd, BOOL a) {
               MiloV74Mark("convAppear");
               if (o_v74convAppear) ((void(*)(id, SEL, BOOL))o_v74convAppear)(self, _cmd, a);
+              MiloV74MarkRead(self);
               MiloV74Mark("convAppearEnd");
           }
           static IMP o_v74convDisappear = NULL;
           static void h_v74convDisappear(id self, SEL _cmd, BOOL a) {
               MiloV74Mark("convDisappear");
               if (o_v74convDisappear) ((void(*)(id, SEL, BOOL))o_v74convDisappear)(self, _cmd, a);
+              @try {
+                  MiloV74MarkRead(self);
+                  NSString *cid = MiloV74ChanId(self);
+                  if (cid && [cid isEqualToString:g_v74CurChat ?: @""]) g_v74CurChat = nil;
+              } @catch (NSException *e) {}
               MiloV74Mark("convDisappearEnd");
           }
           static IMP o_v74wrapUnread = NULL;
@@ -5717,39 +5723,16 @@ jobs:
           }
           static IMP o_v74setFuncItems = NULL;
           static void h_v74setFuncItems(id self, SEL _cmd, id items) {
-              if (o_v74setFuncItems) ((void(*)(id, SEL, id))o_v74setFuncItems)(self, _cmd, items);
+              // 只过滤数据, 绝不调用 UI 移除接口(会导致主线程卡死)
+              g_v74Stage = "setFuncItems";
+              id f = MiloV74FilterFuncItems(items);
+              if (o_v74setFuncItems) ((void(*)(id, SEL, id))o_v74setFuncItems)(self, _cmd, f);
           }
           static IMP o_v74loadFunc = NULL;
           static id h_v74loadFunc(id self, SEL _cmd) {
-              MiloV74Mark("loadFunc");
+              // 只过滤返回的数据, 不调用任何 UI 移除接口(removeFuncItemFromScrollView... 会卡死主线程)
               id r = o_v74loadFunc ? ((id(*)(id, SEL))o_v74loadFunc)(self, _cmd) : nil;
-              @try {
-                  id items = MiloKVC(self, @"funcItems");
-                  if ([items isKindOfClass:[NSArray class]]) {
-                      NSMutableSet *ids = [NSMutableSet set];
-                      for (id it in (NSArray *)items) {
-                          NSString *t = MiloItemTitle(it);
-                          if (!t.length) {
-                              @try { if ([it respondsToSelector:@selector(title)]) t = [it performSelector:@selector(title)]; } @catch (NSException *e) {}
-                          }
-                          if (![t isKindOfClass:[NSString class]]) t = @"";
-                          BOOL isVideo = ([t containsString:@"视频通话"] || [t containsString:@"视频聊天"] || [t containsString:@"视频会议"]);
-                          NSString *ident = MiloStrProp(it, @"identifier");
-                          if (![ident isKindOfClass:[NSString class]]) ident = @"";
-                          if (!isVideo && [ident.lowercaseString containsString:@"video"]) isVideo = YES;
-                          if (isVideo && ident.length) [ids addObject:ident];
-                      }
-                      SEL rm = sel_registerName("removeFuncItemFromScrollViewWithIdentifiers:");
-                      if (ids.count && [self respondsToSelector:rm]) {
-                          LOGE([NSString stringWithFormat:@"V74 remove funcItems %@", ids]);
-                          dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                              @try {
-                                  if ([self respondsToSelector:rm]) ((void(*)(id, SEL, id))objc_msgSend)(self, rm, ids);
-                              } @catch (NSException *e) {}
-                          });
-                      }
-                  }
-              } @catch (NSException *e) {}
+              @try { return MiloV74FilterFuncItems(r); } @catch (NSException *e) {}
               return r;
           }
           #include <fcntl.h>
@@ -5971,7 +5954,6 @@ jobs:
                   }
                   Class ac = objc_getClass("UIAlertController");
                   if (ac && !o_v74addAction) patch(ac, sel_registerName("addAction:"), (void *)h_v74addAction, (void **)&o_v74addAction);
-          #if 0
                   // v74h 隔离排查: 暂时全部停用会话/未读/列表排序相关 hook, 只保留进聊天流程的阶段记录
                   Class lvm = objc_getClass("WKConversationListVM");
                   if (lvm) {
@@ -5991,7 +5973,6 @@ jobs:
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
                   Class lcell = objc_getClass("WKConversationListCell");
                   if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
-          #endif
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
@@ -5999,7 +5980,7 @@ jobs:
                   }
                   Class fgv = objc_getClass("WKFuncGroupView");
                   if (fgv && !o_v74loadFunc) patch(fgv, sel_registerName("loadAndSortFuncItems"), (void *)h_v74loadFunc, (void **)&o_v74loadFunc);
-          #if 0
+                  if (fgv && !o_v74setFuncItems) patch(fgv, sel_registerName("setFuncItems:"), (void *)h_v74setFuncItems, (void **)&o_v74setFuncItems);
                   static int onceObs74 = 0;
                   if (!onceObs74) {
                       onceObs74 = 1;
@@ -6014,7 +5995,6 @@ jobs:
                   }
                   Class sh = objc_getClass("WKSystemMessageHandler");
                   if (sh && !o_v74sysRecv) patch(sh, sel_registerName("onRecvMessages:left:"), (void *)h_v74sysRecv, (void **)&o_v74sysRecv);
-          #endif
                   Class avm = objc_getClass("FAAboutAppVM");
                   if (avm) {
                       if (!o_v74aboutReload) patch(avm, sel_registerName("reloadTableSectionMaps"), (void *)h_v74aboutReload, (void **)&o_v74aboutReload);
