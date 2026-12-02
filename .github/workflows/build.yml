@@ -3864,6 +3864,57 @@ jobs:
                       }
                       [out addObject:rows];
                   }
+                  // v74k2: 跨分段: 删掉头部区「系统账号」, 把通讯录里的系统账号移到「加入群聊」正下方
+                  {
+                      NSInteger hdrSec = -1, joinIdx = -1, hdrSys = -1;
+                      for (NSUInteger si = 0; si < out.count; si++) {
+                          NSArray *sec = out[si];
+                          for (NSUInteger ri = 0; ri < sec.count; ri++) {
+                              id it = sec[ri];
+                              if ([NSStringFromClass([it class]) containsString:@"HeaderItem"]) {
+                                  if (hdrSec < 0) hdrSec = (NSInteger)si;
+                                  NSString *tt = MiloItemTitle(it) ?: @"";
+                                  if ([tt containsString:@"加入群聊"] && joinIdx < 0) joinIdx = (NSInteger)ri;
+                                  if ([tt containsString:@"系统账号"]) hdrSys = (NSInteger)ri;
+                              }
+                          }
+                      }
+                      id sysContact = nil;
+                      NSInteger sysContactSec = -1;
+                      for (NSUInteger si = 0; si < out.count && !sysContact; si++) {
+                          NSArray *sec = out[si];
+                          for (NSUInteger ri = 0; ri < sec.count; ri++) {
+                              id it = sec[ri];
+                              if ([NSStringFromClass([it class]) containsString:@"HeaderItem"]) continue;
+                              NSString *tt = MiloItemTitle(it) ?: @"";
+                              if ([tt isEqualToString:@"系统账号"]) { sysContact = it; sysContactSec = (NSInteger)si; break; }
+                          }
+                      }
+                      if (hdrSec >= 0) {
+                          NSMutableArray *hs = out[(NSUInteger)hdrSec];
+                          if (hdrSys >= 0) {
+                              id old = hs[(NSUInteger)hdrSys];
+                              [hs removeObjectAtIndex:(NSUInteger)hdrSys];
+                              dropped++;
+                              LOGE([NSString stringWithFormat:@"V74 remove header sys row \"%@\"", MiloItemTitle(old) ?: @""]);
+                              if (hdrSys < joinIdx) joinIdx--;
+                          }
+                          if (sysContact && sysContactSec != hdrSec) {
+                              NSMutableArray *cs = out[(NSUInteger)sysContactSec];
+                              [cs removeObject:sysContact];
+                              NSUInteger ins = (joinIdx >= 0) ? MIN((NSUInteger)joinIdx + 1, hs.count) : 0;
+                              [hs insertObject:sysContact atIndex:ins];
+                              moved++;
+                              LOGE([NSString stringWithFormat:@"V74 move sys contact -> header idx %lu", (unsigned long)ins]);
+                          }
+                      }
+                      NSMutableArray *clean = [NSMutableArray array];
+                      for (id sec in out) {
+                          if ([sec isKindOfClass:[NSArray class]] && [(NSArray *)sec count] == 0) continue;
+                          [clean addObject:sec];
+                      }
+                      if (clean.count != out.count) { [out setArray:clean]; moved++; }
+                  }
                   if (dropped || renamed || moved) {
                       id finalItems = flat ? (id)out.firstObject : (id)out;
                       [vc setValue:finalItems forKey:@"items"];
@@ -5391,25 +5442,42 @@ jobs:
                   }
               } @catch (NSException *e) {}
           }
-          // 从 VC 的成员变量直接读渠道类型, 避免 channel getter 触发同步请求
-          static NSInteger MiloV74ChannelTypeOf(id o) {
-              @try {
-                  Ivar iv = class_getInstanceVariable([o class], "_channelInfo");
-                  id ci = iv ? object_getIvar(o, iv) : nil;
-                  if (!ci) { iv = class_getInstanceVariable([o class], "_channel"); id ch = iv ? object_getIvar(o, iv) : nil; ci = ch; }
-                  if (!ci) return -1;
-                  if ([ci respondsToSelector:@selector(channelType)]) return (NSInteger)[ci channelType];
-              } @catch (NSException *e) {}
-              return -1;
+          // 8/23 位直接读 _channelType 字节, 不触发任何 getter
+          static int MiloV74RawType(id o) {
+              if (!o) return -1;
+              Ivar iv = class_getInstanceVariable([o class], "_channelType");
+              if (!iv) return -1;
+              return (int)((unsigned char *)(__bridge void *)o)[ivar_getOffset(iv)];
+          }
+          static id MiloV74IvarObj(id o, const char *name) {
+              if (!o) return nil;
+              Ivar iv = class_getInstanceVariable([o class], name);
+              return iv ? object_getIvar(o, iv) : nil;
+          }
+          static BOOL MiloV74IsGroupChat(id vc) {
+              int t = MiloV74RawType(vc);
+              if (t < 0) t = MiloV74RawType(MiloV74IvarObj(vc, "_channel"));
+              if (t < 0) t = MiloV74RawType(MiloV74IvarObj(vc, "_channelInfo"));
+              id hd = MiloKVC(vc, @"channelHeader");
+              long long mc = [(NSNumber *)MiloKVC(hd, @"memberCount") longLongValue];
+              LOGE([NSString stringWithFormat:@"V74 conv chType=%d member=%lld", t, mc]);
+              return (t == 2 || mc > 2);
           }
           static void MiloV74HideGroupCallBtn(id vc) {
               @try {
-                  NSInteger ct = MiloV74ChannelTypeOf(vc);
-                  LOGE([NSString stringWithFormat:@"V74 conv chType=%ld", (long)ct]);
-                  if (ct != 2) return;
+                  if (!MiloV74IsGroupChat(vc)) return;
                   id hd = MiloKVC(vc, @"channelHeader");
                   id btn = MiloKVC(hd, @"callBtn");
                   if ([btn isKindOfClass:[UIView class]]) { ((UIView *)btn).hidden = YES; LOGE(@"V74 group callBtn hidden(vc)"); }
+                  else LOGE(@"V74 group callBtn nil(vc)");
+              } @catch (NSException *e) {}
+          }
+          static void MiloV74HideVideoUI(UIView *v, NSMutableArray *names);
+          static void MiloV74ScanWindowsForVideo(void) {
+              @try {
+                  for (UIWindow *w in [UIApplication sharedApplication].windows) {
+                      MiloV74HideVideoUI(w, nil);
+                  }
               } @catch (NSException *e) {}
           }
           // #5 好友聊天: RTC 用的是 Swift 自定义弹窗(不是 UIAlertController), 遍历视图隐藏"视频聊天"
@@ -5461,6 +5529,27 @@ jobs:
                               LOGE([NSString stringWithFormat:@"V74 rtc alert texts %@", names]);
                           }
                       } @catch (NSException *e) {}
+                  });
+              }
+          }
+          // #5 好友聊天点电话按钮: 弹窗出现后立刻扫描所有窗口隐藏"视频"入口, 并补挂 RTC 弹窗类(框架可能延迟加载)
+          static void MiloV74LatePatchRTC(void) {
+              static int done = 0;
+              if (done) return;
+              Class c = objc_getClass("_TtC9WuKongRTC21CustomAlertContoller_");
+              if (!c) { LOGE(@"V74 rtc alert class nil"); return; }
+              done = 1;
+              if (!o_v74rtcAlertLoad) patch(c, sel_registerName("viewDidLoad"), (void *)h_v74rtcAlertLoad, (void **)&o_v74rtcAlertLoad);
+              LOGE(@"V74 rtc alert class patched");
+          }
+          static IMP o_v74callPressed = NULL;
+          static void h_v74callPressed(id self, SEL _cmd) {
+              LOGE(@"V74 callPressed");
+              if (o_v74callPressed) ((void(*)(id, SEL))o_v74callPressed)(self, _cmd);
+              MiloV74LatePatchRTC();
+              for (int i = 0; i < 3; i++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.15 + i * 0.35) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      MiloV74ScanWindowsForVideo();
                   });
               }
           }
@@ -5627,6 +5716,11 @@ jobs:
               MiloV74Mark("convAppear");
               if (o_v74convAppear) ((void(*)(id, SEL, BOOL))o_v74convAppear)(self, _cmd, a);
               MiloV74HideGroupCallBtn(self);
+              for (int i = 1; i <= 3; i++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i * 1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      MiloV74HideGroupCallBtn(self);
+                  });
+              }
               MiloV74MarkRead(self);
               MiloV74Mark("convAppearEnd");
           }
@@ -6051,8 +6145,11 @@ jobs:
                           id conv = MiloKVC(m, @"getConversation");
                           if (conv && [conv respondsToSelector:@selector(setStick:)]) {
                               ((void(*)(id, SEL, BOOL))objc_msgSend)(conv, @selector(setStick:), YES);
+                              // 有的实现 setter 只发同步请求不回写本地字段, 这里强制把 _stick 置 1, 保证列表立即画出置顶标识
+                              Ivar ivs = class_getInstanceVariable([conv class], "_stick");
+                              if (ivs) ((unsigned char *)(__bridge void *)conv)[ivar_getOffset(ivs)] = 1;
                               changed = YES;
-                              LOGE([NSString stringWithFormat:@"V74 pin restore %@", cid]);
+                              LOGE([NSString stringWithFormat:@"V74 pin restore %@ stick=%@", cid, MiloKVC(conv, @"stick")]);
                           } else {
                               LOGE([NSString stringWithFormat:@"V74 pin restore FAIL %@ conv=%@", cid, conv ? NSStringFromClass([conv class]) : @"nil"]);
                           }
@@ -6157,6 +6254,7 @@ jobs:
                   if (chh && !o_v74chSetInfo) patch(chh, sel_registerName("setChannelInfo:"), (void *)h_v74chSetInfo, (void **)&o_v74chSetInfo);
                   Class rtcAlert = objc_getClass("_TtC9WuKongRTC21CustomAlertContoller_");
                   if (rtcAlert && !o_v74rtcAlertLoad) patch(rtcAlert, sel_registerName("viewDidLoad"), (void *)h_v74rtcAlertLoad, (void **)&o_v74rtcAlertLoad);
+                  if (chh && !o_v74callPressed) patch(chh, sel_registerName("callPressed"), (void *)h_v74callPressed, (void **)&o_v74callPressed);
                   static int onceObs74 = 0;
                   if (!onceObs74) {
                       onceObs74 = 1;
