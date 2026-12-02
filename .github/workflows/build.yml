@@ -5662,7 +5662,16 @@ jobs:
               } @catch (NSException *e) {}
               return r;
           }
+          static void MiloV74Uncaught(NSException *e) {
+              @try {
+                  LOGE([NSString stringWithFormat:@"V74 CRASH %@ | %@ | %@", e.name, e.reason, [e callStackSymbols]]);
+              } @catch (NSException *x) {}
+          }
           static void MiloInstallV74(void) {
+              @try {
+                  static int onceCrash = 0;
+                  if (!onceCrash) { onceCrash = 1; NSSetUncaughtExceptionHandler(&MiloV74Uncaught); }
+              } @catch (NSException *e) {}
               @try {
                   Class app = objc_getClass("UIApplication");
                   if (app) {
