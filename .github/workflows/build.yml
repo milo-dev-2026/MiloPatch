@@ -5971,7 +5971,7 @@ jobs:
                   }
                   Class ac = objc_getClass("UIAlertController");
                   if (ac && !o_v74addAction) patch(ac, sel_registerName("addAction:"), (void *)h_v74addAction, (void **)&o_v74addAction);
-#if 0
+          #if 0
                   // v74h 隔离排查: 暂时全部停用会话/未读/列表排序相关 hook, 只保留进聊天流程的阶段记录
                   Class lvm = objc_getClass("WKConversationListVM");
                   if (lvm) {
@@ -5991,7 +5991,7 @@ jobs:
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
                   Class lcell = objc_getClass("WKConversationListCell");
                   if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
-#endif
+          #endif
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
@@ -5999,7 +5999,7 @@ jobs:
                   }
                   Class fgv = objc_getClass("WKFuncGroupView");
                   if (fgv && !o_v74loadFunc) patch(fgv, sel_registerName("loadAndSortFuncItems"), (void *)h_v74loadFunc, (void **)&o_v74loadFunc);
-#if 0
+          #if 0
                   static int onceObs74 = 0;
                   if (!onceObs74) {
                       onceObs74 = 1;
@@ -6014,7 +6014,7 @@ jobs:
                   }
                   Class sh = objc_getClass("WKSystemMessageHandler");
                   if (sh && !o_v74sysRecv) patch(sh, sel_registerName("onRecvMessages:left:"), (void *)h_v74sysRecv, (void **)&o_v74sysRecv);
-#endif
+          #endif
                   Class avm = objc_getClass("FAAboutAppVM");
                   if (avm) {
                       if (!o_v74aboutReload) patch(avm, sel_registerName("reloadTableSectionMaps"), (void *)h_v74aboutReload, (void **)&o_v74aboutReload);
