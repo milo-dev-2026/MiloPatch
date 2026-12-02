@@ -44,6 +44,7 @@ jobs:
           #include <execinfo.h>
           #include <stdio.h>
           #include <time.h>
+          #include <sys/time.h>
 
           static NSArray *BlockTitles(void) {
               static NSArray *a;
@@ -5256,17 +5257,32 @@ jobs:
               if (stage == g_v74LastStage) return;
               g_v74LastStage = stage;
               if (!g_v74BreadPath[0]) return;
-              static time_t lastT = 0;
-              time_t now = time(NULL);
-              if (now == lastT) return;
-              lastT = now;
+              struct timeval tv;
+              gettimeofday(&tv, NULL);
               int fd = open(g_v74BreadPath, O_WRONLY | O_APPEND | O_CREAT, 0644);
               if (fd >= 0) {
-                  char b[96];
-                  int n = snprintf(b, sizeof(b), "%s\n", stage);
+                  char b[128];
+                  int n = snprintf(b, sizeof(b), "%ld.%03d %s\n", (long)tv.tv_sec, (int)(tv.tv_usec / 1000), stage);
                   if (n > 0) write(fd, b, n);
                   close(fd);
               }
+          }
+          // 主线程心跳: 卡死/被系统强杀时最后一条心跳与阶段的时间差可判断死因(不改变当前阶段)
+          static void MiloV74Hb(void) {
+              if (!g_v74BreadPath[0]) return;
+              struct timeval tv;
+              gettimeofday(&tv, NULL);
+              int fd = open(g_v74BreadPath, O_WRONLY | O_APPEND | O_CREAT, 0644);
+              if (fd >= 0) {
+                  char b[64];
+                  int n = snprintf(b, sizeof(b), "%ld.%03d hb\n", (long)tv.tv_sec, (int)(tv.tv_usec / 1000));
+                  if (n > 0) write(fd, b, n);
+                  close(fd);
+              }
+          }
+          static void MiloV74Heartbeat(void) {
+              MiloV74Hb();
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ MiloV74Heartbeat(); });
           }
           static NSString *MiloV74ChanId(id o) {
               @try {
@@ -5460,30 +5476,30 @@ jobs:
               return NO;
           }
           // 进聊天流程检查点: 用于区分崩溃发生在哪一段(初始化/出现/渲染)
+          // v74h 诊断版: 这几个 hook 只记录阶段, 不调用任何 KVC/模型接口, 纯观察进聊天流程是否走完
           static IMP o_v74convLoad = NULL;
           static void h_v74convLoad(id self, SEL _cmd) {
               MiloV74Mark("convDidLoad");
               if (o_v74convLoad) ((void(*)(id, SEL))o_v74convLoad)(self, _cmd);
+              MiloV74Mark("convDidLoadEnd");
           }
           static IMP o_v74convWill = NULL;
           static void h_v74convWill(id self, SEL _cmd, BOOL a) {
               MiloV74Mark("convWillAppear");
               if (o_v74convWill) ((void(*)(id, SEL, BOOL))o_v74convWill)(self, _cmd, a);
+              MiloV74Mark("convWillAppearEnd");
           }
           static IMP o_v74convAppear = NULL;
           static void h_v74convAppear(id self, SEL _cmd, BOOL a) {
               MiloV74Mark("convAppear");
               if (o_v74convAppear) ((void(*)(id, SEL, BOOL))o_v74convAppear)(self, _cmd, a);
-              MiloV74MarkRead(self);
-              LOGE([NSString stringWithFormat:@"V74 enter conv %@", MiloV74ChanId(self) ?: @""]);
+              MiloV74Mark("convAppearEnd");
           }
           static IMP o_v74convDisappear = NULL;
           static void h_v74convDisappear(id self, SEL _cmd, BOOL a) {
               MiloV74Mark("convDisappear");
-              MiloV74MarkRead(self);
-              NSString *cid = MiloV74ChanId(self);
-              if (cid && [cid isEqualToString:g_v74CurChat ?: @""]) g_v74CurChat = nil;
               if (o_v74convDisappear) ((void(*)(id, SEL, BOOL))o_v74convDisappear)(self, _cmd, a);
+              MiloV74Mark("convDisappearEnd");
           }
           static IMP o_v74wrapUnread = NULL;
           static void h_v74wrapUnread(id self, SEL _cmd, long long v) {
@@ -5935,6 +5951,7 @@ jobs:
                       NSDictionary *ba = [[NSFileManager defaultManager] attributesOfItemAtPath:bp error:NULL];
                       if (ba && [ba fileSize] > 16 * 1024) [[NSFileManager defaultManager] removeItemAtPath:bp error:NULL];
                       MiloV74Mark("install");
+                      MiloV74Heartbeat();
                   }
                   // 每次补挂都重装信号处理, 防止被宿主 App 的崩溃SDK覆盖
                   MiloV74InstallHandlers();
@@ -5954,6 +5971,8 @@ jobs:
                   }
                   Class ac = objc_getClass("UIAlertController");
                   if (ac && !o_v74addAction) patch(ac, sel_registerName("addAction:"), (void *)h_v74addAction, (void **)&o_v74addAction);
+#if 0
+                  // v74h 隔离排查: 暂时全部停用会话/未读/列表排序相关 hook, 只保留进聊天流程的阶段记录
                   Class lvm = objc_getClass("WKConversationListVM");
                   if (lvm) {
                       if (!o_v74fetchCur) patch(lvm, sel_registerName("fetchCurrentConverationList"), (void *)h_v74fetchCur, (void **)&o_v74fetchCur);
@@ -5972,6 +5991,7 @@ jobs:
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
                   Class lcell = objc_getClass("WKConversationListCell");
                   if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
+#endif
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
@@ -5979,6 +5999,7 @@ jobs:
                   }
                   Class fgv = objc_getClass("WKFuncGroupView");
                   if (fgv && !o_v74loadFunc) patch(fgv, sel_registerName("loadAndSortFuncItems"), (void *)h_v74loadFunc, (void **)&o_v74loadFunc);
+#if 0
                   static int onceObs74 = 0;
                   if (!onceObs74) {
                       onceObs74 = 1;
@@ -5993,6 +6014,7 @@ jobs:
                   }
                   Class sh = objc_getClass("WKSystemMessageHandler");
                   if (sh && !o_v74sysRecv) patch(sh, sel_registerName("onRecvMessages:left:"), (void *)h_v74sysRecv, (void **)&o_v74sysRecv);
+#endif
                   Class avm = objc_getClass("FAAboutAppVM");
                   if (avm) {
                       if (!o_v74aboutReload) patch(avm, sel_registerName("reloadTableSectionMaps"), (void *)h_v74aboutReload, (void **)&o_v74aboutReload);
