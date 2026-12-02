@@ -5287,6 +5287,11 @@ jobs:
           }
           // v74k: 直读 _channel 成员变量取 channelId, 不再调用 channel getter
           // (getter 可能触发同步拉取, 在 sync 回调里会与内部锁互等, 表现为一直"收取中")
+          // 声明所用到的宿主类 selector, 避免 -Werror 下 unknown selector 编译失败
+          @interface NSObject (MiloV74ProbeSel)
+          - (NSString *)channelId;
+          - (unsigned char)channelType;
+          @end
           static NSString *MiloV74ChanIdDepth(id o, int d) {
               if (!o || d > 2) return nil;
               @try {
