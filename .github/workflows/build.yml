@@ -3542,6 +3542,119 @@ jobs:
               } @catch (NSException *e) {}
               return nil;
           }
+          // ===== brand14v: 强制 channel/contact/conversation 的 vip getter 对白名单返回 1 =====
+          // 根因: 登录刚完 App 从本地缓存读 channel.vip = 0(服务端同步未返回), 导致头像和昵称颜色都按非 VIP 渲染
+          // 修复: 在 getter 层劫持, 白名单 uid 强制返回 1, 与同步状态解耦
+          static Class  g_vipCls14v[20];
+          static IMP    g_vipImp14v[20];
+          static int    g_vipN14v = 0;
+          static BOOL   g_vipTried14v = NO;
+          static long long h_vipForce14v(id self, SEL _cmd) {
+              IMP o = NULL; Class k = object_getClass(self);
+              for (int i = 0; i < g_vipN14v; i++) if (g_vipCls14v[i] == k) { o = g_vipImp14v[i]; break; }
+              if (!o) return 0;
+              long long v = ((long long(*)(id, SEL))o)(self, _cmd);
+              // 兜底: 返回值可能是 NSNumber 对象(指针落在堆地址区间), 二次调用尝试转
+              if ((uintptr_t)v > 0x100000000ULL && (uintptr_t)v < (uintptr_t)0x7fffffffffffULL) {
+                  @try {
+                      id obj = ((id(*)(id, SEL))o)(self, _cmd);
+                      if ([obj respondsToSelector:@selector(longLongValue)]) {
+                          v = [obj longLongValue];
+                      }
+                  } @catch (NSException *e) {}
+              }
+              if (v < 1) {
+                  NSString *u = MiloUidOfObj14(self);
+                  if (MiloVipUid14(u)) {
+                      @try { LOGE([NSString stringWithFormat:@"VIP-FORCE 1 cls=%s uid=%@ (was %lld)",
+                          class_getName(k), u, v]); } @catch (NSException *e) {}
+                      return 1;
+                  }
+              }
+              return v;
+          }
+          static void MiloInstallVipGetter14v(void) {
+              if (g_vipTried14v) return;
+              const char *clsNames[] = {
+                  "WKChannel", "WKChannelInfo", "WKChannelModel",
+                  "WKContact", "WKFriend", "WKConversation",
+                  "WKConversationInfo", "WKConversationModel",
+                  "WKUser", "WKUserInfo", "WKUserModel",
+                  "WKFChannel", "WKFContact",
+                  "WKSChannel", "WKSContact", "WKSConversation",
+                  nil
+              };
+              const char *selNames[] = {
+                  "vip", "isVip", "vipStatus", "vipLevel", "vipFlag",
+                  "isVipUser", "vipValue", "vipState", "vipType",
+                  nil
+              };
+              for (int ci = 0; clsNames[ci]; ci++) {
+                  Class c = objc_getClass(clsNames[ci]);
+                  if (!c) continue;
+                  for (int si = 0; selNames[si]; si++) {
+                      SEL s = sel_registerName(selNames[si]);
+                      if (![c instancesRespondToSelector:s]) continue;
+                      // 跳过已 hook 过的同一类(类可能实现多个 vip getter)
+                      BOOL dupCls = NO;
+                      for (int j = 0; j < g_vipN14v; j++) if (g_vipCls14v[j] == c) { dupCls = YES; break; }
+                      if (dupCls) continue;
+                      Method m = class_getInstanceMethod(c, s);
+                      if (!m) continue;
+                      char *rtype = method_copyReturnType(m);
+                      BOOL numeric = (rtype && (rtype[0] == 'q' || rtype[0] == 'l' || rtype[0] == 'i' ||
+                                               rtype[0] == 'c' || rtype[0] == 'B' || rtype[0] == 'b' ||
+                                               rtype[0] == '@'));
+                      free(rtype);
+                      if (!numeric) continue;
+                      if (g_vipN14v >= 20) return;
+                      g_vipCls14v[g_vipN14v] = c;
+                      g_vipImp14v[g_vipN14v] = method_getImplementation(m);
+                      method_setImplementation(m, (IMP)h_vipForce14v);
+                      @try { LOGE([NSString stringWithFormat:@"VIP-GETTER hooked %s.%s",
+                          clsNames[ci], selNames[si]]); } @catch (NSException *e) {}
+                      g_vipN14v++;
+                  }
+              }
+              // 如果一个都没找到(可能类名不对), 遍历所有已注册类, 扫含 vip 的 selector
+              if (g_vipN14v == 0) {
+                  @try {
+                      int total = objc_getClassList(NULL, 0);
+                      Class *all = (Class *)malloc(sizeof(Class) * (unsigned)total);
+                      total = objc_getClassList(all, total);
+                      for (int ci = 0; ci < total && g_vipN14v < 20; ci++) {
+                          Class c = all[ci];
+                          NSString *cn = NSStringFromClass(c);
+                          if (![cn hasPrefix:@"WK"] && ![cn hasPrefix:@"FA"] && ![cn hasPrefix:@"FT"]) continue;
+                          unsigned int nm = 0;
+                          Method *ms = class_copyMethodList(c, &nm);
+                          for (unsigned int mi = 0; mi < nm && g_vipN14v < 20; mi++) {
+                              SEL s = method_getName(ms[mi]);
+                              NSString *sn = NSStringFromSelector(s);
+                              if (([sn isEqualToString:@"vip"] || [sn hasPrefix:@"vip"] ||
+                                   [sn hasPrefix:@"isVip"] || [sn isEqualToString:@"isVip"]) &&
+                                  [sn rangeOfString:@":"].location == NSNotFound) {
+                                  // 无参 getter
+                                  char *rtype = method_copyReturnType(ms[mi]);
+                                  BOOL numeric = (rtype && (rtype[0] == 'q' || rtype[0] == 'l' ||
+                                                           rtype[0] == 'i' || rtype[0] == '@'));
+                                  free(rtype);
+                                  if (!numeric) continue;
+                                  g_vipCls14v[g_vipN14v] = c;
+                                  g_vipImp14v[g_vipN14v] = method_getImplementation(ms[mi]);
+                                  method_setImplementation(ms[mi], (IMP)h_vipForce14v);
+                                  @try { LOGE([NSString stringWithFormat:@"VIP-SCAN hooked %@.%@", cn, sn]); } @catch (NSException *e) {}
+                                  g_vipN14v++;
+                              }
+                          }
+                          free(ms);
+                      }
+                      free(all);
+                  } @catch (NSException *e) {}
+              }
+              g_vipTried14v = YES;
+              @try { LOGE([NSString stringWithFormat:@"VIP-GETTER total hooked=%d", g_vipN14v]); } @catch (NSException *e) {}
+          }
           // ===== brand17: 远程日志 + 本地通知/提示音 =====
           static void MiloNetLog(NSString *k) {
               // 走已验证可用的 LOGE 批量通道(POST /probe/log -> 8093 -> /var/log/milo_probe.log)
@@ -3751,6 +3864,77 @@ jobs:
                       MiloNetLog([NSString stringWithFormat:@"nickRefresh conv=%d vc=%d", n, vcHit]);
                   } @catch (NSException *e) { MiloNetLog(@"nick ERR"); }
               });
+              // 第三轮: 3.5s 兜底, 此时 channel sync 通道已就绪, 强制再刷一遍所有 channelInfo
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  @try {
+                      Class sdkC = objc_getClass("WKSDK");
+                      if (!sdkC) return;
+                      id sdk = ((id(*)(id, SEL))objc_msgSend)(sdkC, NSSelectorFromString(@"shared"));
+                      SEL gl = NSSelectorFromString(@"getConversationList");
+                      SEL fs = NSSelectorFromString(@"fetchChannelInfo:");
+                      id convMgr = [sdk valueForKey:@"conversationManager"];
+                      id chMgr = [sdk valueForKey:@"channelManager"];
+                      id friends = nil;
+                      SEL gf = NSSelectorFromString(@"getFriendList");
+                      SEL cf = NSSelectorFromString(@"fetchFriendInfo:");
+                      if ([convMgr respondsToSelector:gl]) {
+                          id convs = ((id(*)(id, SEL))objc_msgSend)(convMgr, gl);
+                          int nc = 0;
+                          if ([convs isKindOfClass:[NSArray class]] && [chMgr respondsToSelector:fs]) {
+                              for (id cv in (NSArray *)convs) {
+                                  id ch = [cv valueForKey:@"channel"] ?: [cv valueForKey:@"channelInfo"];
+                                  if (!ch) continue;
+                                  ((void(*)(id, SEL, id))objc_msgSend)(chMgr, fs, ch);
+                                  nc++;
+                              }
+                          }
+                          LOGE([NSString stringWithFormat:@"RE15 3.5s kick conv refresh=%d", nc]);
+                      }
+                      // 好友列表也刷一遍
+                      if ([convMgr respondsToSelector:gf] && [convMgr respondsToSelector:cf]) {
+                          friends = ((id(*)(id, SEL))objc_msgSend)(convMgr, gf);
+                          int nf = 0;
+                          if ([friends isKindOfClass:[NSArray class]]) {
+                              for (id f in (NSArray *)friends) {
+                                  ((void(*)(id, SEL, id))objc_msgSend)(convMgr, cf, f);
+                                  nf++;
+                              }
+                          }
+                          LOGE([NSString stringWithFormat:@"RE15 3.5s kick friend refresh=%d", nf]);
+                      }
+                      [[NSNotificationCenter defaultCenter] postNotificationName:@"WKConversationListRefresh" object:nil];
+                      [[NSNotificationCenter defaultCenter] postNotificationName:@"WKContactsRefresh" object:nil];
+                      [[NSNotificationCenter defaultCenter] postNotificationName:@"notify.contacts.update" object:nil];
+                      // 强制重载当前显示的 tableView 数据源
+                      Class AC = NSClassFromString(@"UIApplication");
+                      id app = ((id(*)(id, SEL))objc_msgSend)(AC, sel_registerName("sharedApplication"));
+                      for (id w in ((id(*)(id, SEL))objc_msgSend)(app, sel_registerName("windows"))) {
+                          MiloForceReloadTables((id)((id(*)(id, SEL))objc_msgSend)(w, sel_registerName("rootViewController")));
+                      }
+                  } @catch (NSException *e) { LOGE(@"RE15 3.5s ERR"); }
+              });
+          }
+          // 递归找所有 UITableView / UICollectionView 强制 reloadData(登录后确保列表重绘, 吃到 vip getter 的强制值)
+          static void MiloForceReloadTables(id vc) {
+              if (!vc) return;
+              @try {
+                  UITableView *tv = [vc valueForKey:@"tableView"];
+                  if ([tv isKindOfClass:[UITableView class]]) {
+                      [tv reloadData];
+                      [tv reloadSections:[NSIndexSet indexSetWithIndex:0] withRowAnimation:UITableViewRowAnimationNone];
+                  }
+                  UICollectionView *cv = [vc valueForKey:@"collectionView"];
+                  if ([cv isKindOfClass:[UICollectionView class]]) {
+                      [cv reloadData];
+                  }
+                  SEL cs = sel_registerName("childViewControllers");
+                  if ([vc respondsToSelector:cs]) {
+                      id arr = ((id(*)(id, SEL))objc_msgSend)(vc, cs);
+                      if ([arr isKindOfClass:[NSArray class]]) {
+                          for (id c in (NSArray *)arr) MiloForceReloadTables(c);
+                      }
+                  }
+              } @catch (NSException *e) {}
           }
           // 登录成功后刷新: 用系统通知(notify.login.success)触发, 不再 hook 不存在的 WKLoginVM 方法
           static void MiloWatchLoginNoti15(void) {
@@ -6385,6 +6569,10 @@ jobs:
               for (int i13 = 1; i13 <= 14; i13++) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i13 * 4 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloFix13Hooks(); });
               }
+              // brand14v: channel/contact/conversation 的 vip getter 强制白名单返回 1
+              for (int i14v = 1; i14v <= 14; i14v++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i14v * 3 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloInstallVipGetter14v(); });
+              }
               // 精准 UI: 登录 logo 替换(imageNamed 命中 LaunchIcon)
               @try {
                   Method m = class_getClassMethod([UIImage class], @selector(imageNamed:));
@@ -6802,3 +6990,4 @@ jobs:
         with:
           name: MiloPatch-dylib
           path: MiloPatch.dylib
+
