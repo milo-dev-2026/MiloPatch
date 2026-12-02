@@ -5374,12 +5374,14 @@ jobs:
           static IMP o_v74rtcAlertLoad = NULL;
           static void h_v74rtcAlertLoad(id self, SEL _cmd) {
               if (o_v74rtcAlertLoad) ((void(*)(id, SEL))o_v74rtcAlertLoad)(self, _cmd);
-              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                  @try {
-                      id v = MiloKVC(self, @"view");
-                      if ([v isKindOfClass:[UIView class]]) MiloV74HideVideoUI((UIView *)v);
-                  } @catch (NSException *e) {}
-              });
+              for (int i = 0; i < 2; i++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.05 + i * 0.3) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      @try {
+                          id v = MiloKVC(self, @"view");
+                          if ([v isKindOfClass:[UIView class]]) MiloV74HideVideoUI((UIView *)v);
+                      } @catch (NSException *e) {}
+                  });
+              }
           }
           // #1 置顶持久化: 本地记住置顶会话, 冷启动/回后台都能恢复
           static NSMutableSet *g_v74Pins = nil;
