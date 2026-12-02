@@ -5314,19 +5314,22 @@ jobs:
               [[NSUserDefaults standardUserDefaults] setObject:[g_v74Pins allObjects] forKey:@"milo_pin_ch"];
           }
           static BOOL MiloV74IsPinned(id m) {
-              MiloV74LoadPins();
-              id v = MiloKVC(m, @"stick");
-              if ([v isKindOfClass:[NSNumber class]] && [(NSNumber *)v boolValue]) {
-                  NSString *cid = MiloV74ChanId(m);
-                  if (cid.length && ![g_v74Pins containsObject:cid]) {
-                      [g_v74Pins addObject:cid];
-                      MiloV74SavePins();
-                      LOGE([NSString stringWithFormat:@"V74 pin+ %@", cid]);
+              @try {
+                  MiloV74LoadPins();
+                  id v = MiloKVC(m, @"stick");
+                  if ([v isKindOfClass:[NSNumber class]] && [(NSNumber *)v boolValue]) {
+                      NSString *cid = MiloV74ChanId(m);
+                      if (cid.length && ![g_v74Pins containsObject:cid]) {
+                          [g_v74Pins addObject:cid];
+                          MiloV74SavePins();
+                          LOGE([NSString stringWithFormat:@"V74 pin+ %@", cid]);
+                      }
+                      return YES;
                   }
-                  return YES;
-              }
-              NSString *cid = MiloV74ChanId(m);
-              return (cid.length && [g_v74Pins containsObject:cid]);
+                  NSString *cid = MiloV74ChanId(m);
+                  return (cid.length && [g_v74Pins containsObject:cid]);
+              } @catch (NSException *e) {}
+              return NO;
           }
           static void MiloV74ApplyPin(id m) {
               @try {
@@ -5722,10 +5725,11 @@ jobs:
                   if (fc && !o_v74convUnread) patch(fc, sel_registerName("setUnreadCount:"), (void *)h_v74convUnread, (void **)&o_v74convUnread);
                   Class lvc = objc_getClass("WKConversationListVC");
                   if (lvc && !o_v74onUnread) patch(lvc, sel_registerName("onConversationUnreadCountUpdate:unreadCount:"), (void *)h_v74onUnread, (void **)&o_v74onUnread);
-                  if (lvc && !o_v74didSelect) patch(lvc, sel_registerName("tableView:didSelectRowAtIndexPath:"), (void *)h_v74didSelect, (void **)&o_v74didSelect);
+                  // v74c: 这两处会话列表 hook 暂时禁用, 先排除进聊天闪退
+                  // if (lvc && !o_v74didSelect) patch(lvc, sel_registerName("tableView:didSelectRowAtIndexPath:"), (void *)h_v74didSelect, (void **)&o_v74didSelect);
                   if (lvc && !o_v74onMsgUpdate) patch(lvc, sel_registerName("onMessageUpdate:left:"), (void *)h_v74onMsgUpdate, (void **)&o_v74onMsgUpdate);
                   Class lcell = objc_getClass("WKConversationListCell");
-                  if (lcell && !o_v74cellRefresh) patch(lcell, sel_registerName("refreshWithModel:"), (void *)h_v74cellRefresh, (void **)&o_v74cellRefresh);
+                  if (lcell && !o_v74cellRefresh) { /* v74c: 暂不 hook 会话 cell */ }
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
