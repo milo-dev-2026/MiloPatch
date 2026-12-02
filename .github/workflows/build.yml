@@ -3779,9 +3779,12 @@ jobs:
                   id itemsObj = [vc valueForKey:@"items"];
                   if (![itemsObj isKindOfClass:[NSArray class]]) return;
                   NSArray *secs = (NSArray *)itemsObj;
-                  NSMutableArray *out = [NSMutableArray arrayWithCapacity:secs.count];
+                  // v74: 兼容 items 为扁平数组 或 二维数组
+                  BOOL flat = (secs.count > 0 && ![(id)secs[0] isKindOfClass:[NSArray class]]);
+                  NSArray *work = flat ? @[secs] : secs;
+                  NSMutableArray *out = [NSMutableArray arrayWithCapacity:work.count];
                   int dropped = 0, renamed = 0, moved = 0;
-                  for (id sec in secs) {
+                  for (id sec in work) {
                       if (![sec isKindOfClass:[NSArray class]]) { [out addObject:sec]; continue; }
                       NSMutableArray *rows = [NSMutableArray arrayWithCapacity:[(NSArray *)sec count]];
                       for (id it in (NSArray *)sec) {
@@ -3856,7 +3859,8 @@ jobs:
                       [out addObject:rows];
                   }
                   if (dropped || renamed || moved) {
-                      [vc setValue:out forKey:@"items"];
+                      id finalItems = flat ? (id)out.firstObject : (id)out;
+                      [vc setValue:finalItems forKey:@"items"];
                       id tv = [vc valueForKey:@"tableView"];
                       if ([tv respondsToSelector:@selector(reloadData)]) [tv performSelector:@selector(reloadData)];
                       LOGE([NSString stringWithFormat:@"RE13 contacts dropped=%d renamed=%d moved=%d", dropped, renamed, moved]);
@@ -4120,6 +4124,16 @@ jobs:
               } @catch (NSException *e) {}
           }
           static void h_mlAdd16(id self, SEL _cmd, id m) {
+              @try {
+                  id ct = MiloKVC(m, @"contentType");
+                  static NSMutableSet *seenCt74 = nil;
+                  if (!seenCt74) seenCt74 = [NSMutableSet set];
+                  NSString *k = [NSString stringWithFormat:@"%@", ct ?: @"?"];
+                  if (![seenCt74 containsObject:k] && seenCt74.count < 120) {
+                      [seenCt74 addObject:k];
+                      LOGE([NSString stringWithFormat:@"V74 msgType ct=%@ ch=%@ from=%@", k, MiloStrProp(m, @"channelId") ?: @"", MiloStrProp(m, @"fromUid") ?: @""]);
+                  }
+              } @catch (NSException *e) {}
               if (MiloIsLoginNotice16(m)) return;
               if (g_mlAdd16) ((void(*)(id, SEL, id))g_mlAdd16)(self, _cmd, m);
           }
@@ -5188,8 +5202,12 @@ jobs:
           }
           // 台前应用内横幅提醒
           static void MiloShowBannerV74(NSString *title, NSString *body) {
+              static NSTimeInterval lastBanner74 = 0;
               dispatch_async(dispatch_get_main_queue(), ^{
                   @try {
+                      NSTimeInterval nowB = [[NSDate date] timeIntervalSince1970];
+                      if (nowB - lastBanner74 < 1.2) return;
+                      lastBanner74 = nowB;
                       UIWindow *w = nil;
                       for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
                       if (!w) w = [UIApplication sharedApplication].windows.firstObject;
@@ -5265,8 +5283,12 @@ jobs:
           }
           // #5 去掉视频通话
           static IMP o_v74showVideo = NULL;
-          static void h_v74showVideoCall(id self, SEL _cmd, id arg) {
+          static void h_v74showVideoCall(id self, SEL _cmd, BOOL arg) {
               LOGE(@"V74 video call blocked");
+          }
+          static IMP o_v74videoEvent = NULL;
+          static void h_v74videoEvent(id self, SEL _cmd) {
+              LOGE(@"V74 videocallEvent blocked");
           }
           static IMP o_v74addAction = NULL;
           static void h_v74addAction(id self, SEL _cmd, id action) {
@@ -5280,23 +5302,64 @@ jobs:
               } @catch (NSException *e) {}
               if (o_v74addAction) ((void(*)(id, SEL, id))o_v74addAction)(self, _cmd, action);
           }
+          // #1 置顶持久化: 本地记住置顶会话, 冷启动/回后台都能恢复
+          static NSMutableSet *g_v74Pins = nil;
+          static void MiloV74LoadPins(void) {
+              if (g_v74Pins) return;
+              NSArray *a = [[NSUserDefaults standardUserDefaults] arrayForKey:@"milo_pin_ch"];
+              g_v74Pins = a ? [NSMutableSet setWithArray:a] : [NSMutableSet set];
+          }
+          static void MiloV74SavePins(void) {
+              if (!g_v74Pins) return;
+              [[NSUserDefaults standardUserDefaults] setObject:[g_v74Pins allObjects] forKey:@"milo_pin_ch"];
+          }
+          static BOOL MiloV74IsPinned(id m) {
+              MiloV74LoadPins();
+              id v = MiloKVC(m, @"stick");
+              if ([v isKindOfClass:[NSNumber class]] && [(NSNumber *)v boolValue]) {
+                  NSString *cid = MiloV74ChanId(m);
+                  if (cid.length && ![g_v74Pins containsObject:cid]) {
+                      [g_v74Pins addObject:cid];
+                      MiloV74SavePins();
+                      LOGE([NSString stringWithFormat:@"V74 pin+ %@", cid]);
+                  }
+                  return YES;
+              }
+              NSString *cid = MiloV74ChanId(m);
+              return (cid.length && [g_v74Pins containsObject:cid]);
+          }
+          static void MiloV74ApplyPin(id m) {
+              @try {
+                  if (!MiloV74IsPinned(m)) return;
+                  id conv = MiloKVC(m, @"getConversation");
+                  if (!conv && [m isKindOfClass:NSClassFromString(@"WKConversation")]) conv = m;
+                  if (!conv || ![conv respondsToSelector:@selector(setStick:)]) return;
+                  id st = MiloKVC(conv, @"stick");
+                  if ([st isKindOfClass:[NSNumber class]] && [(NSNumber *)st boolValue]) return;
+                  ((void(*)(id, SEL, BOOL))objc_msgSend)(conv, @selector(setStick:), YES);
+                  LOGE([NSString stringWithFormat:@"V74 pin restore %@", MiloV74ChanId(m) ?: @""]);
+              } @catch (NSException *e) {}
+          }
           // #1 会话列表置顶排序
           static id MiloV74SortConv(id arr) {
               @try {
-                  if (![arr isKindOfClass:[NSArray class]] || [(NSArray *)arr count] < 2) return arr;
+                  if (![arr isKindOfClass:[NSArray class]] || [(NSArray *)arr count] < 1) return arr;
                   NSArray *a = (NSArray *)arr;
                   NSMutableArray *idx = [NSMutableArray arrayWithCapacity:a.count];
                   for (NSUInteger i = 0; i < a.count; i++) [idx addObject:@(i)];
                   [idx sortUsingComparator:^NSComparisonResult(NSNumber *x, NSNumber *y) {
                       id ox = a[x.unsignedIntegerValue], oy = a[y.unsignedIntegerValue];
-                      id vx = MiloKVC(ox, @"stick"), vy = MiloKVC(oy, @"stick");
-                      BOOL sx = [vx isKindOfClass:[NSNumber class]] ? [(NSNumber *)vx boolValue] : NO;
-                      BOOL sy = [vy isKindOfClass:[NSNumber class]] ? [(NSNumber *)vy boolValue] : NO;
+                      BOOL sx = MiloV74IsPinned(ox);
+                      BOOL sy = MiloV74IsPinned(oy);
                       if (sx != sy) return sx ? NSOrderedAscending : NSOrderedDescending;
                       return x.integerValue < y.integerValue ? NSOrderedAscending : (x.integerValue > y.integerValue ? NSOrderedDescending : NSOrderedSame);
                   }];
                   NSMutableArray *out = [NSMutableArray arrayWithCapacity:a.count];
-                  for (NSNumber *n in idx) [out addObject:a[n.unsignedIntegerValue]];
+                  for (NSNumber *n in idx) {
+                      id m = a[n.unsignedIntegerValue];
+                      MiloV74ApplyPin(m);
+                      [out addObject:m];
+                  }
                   static int s_log = 0;
                   if (s_log++ < 3) {
                       NSMutableString *sb = [NSMutableString string];
@@ -5435,6 +5498,9 @@ jobs:
           static void h_v74sysRef(id self, SEL _cmd, id msg) {
               @try { if (o_v74sysRef) ((void(*)(id, SEL, id))o_v74sysRef)(self, _cmd, msg); } @catch (NSException *e) {}
               @try {
+                  if ([self isKindOfClass:[UIView class]]) ((UIView *)self).hidden = NO;
+                  id box = MiloKVC(self, @"tipTextBoxView");
+                  if ([box isKindOfClass:[UIView class]]) ((UIView *)box).hidden = NO;
                   UILabel *l = [self valueForKey:@"tipTextLbl"];
                   if ([l isKindOfClass:[UILabel class]] && l.text.length == 0) {
                       SEL gs = sel_registerName("getDisplayContent:");
@@ -5446,7 +5512,7 @@ jobs:
               } @catch (NSException *e) {}
           }
           static IMP o_v74sysRecv = NULL;
-          static void h_v74sysRecv(id self, SEL _cmd, id msgs, id left) {
+          static void h_v74sysRecv(id self, SEL _cmd, id msgs, long long left) {
               @try {
                   if ([msgs isKindOfClass:[NSArray class]] && [(NSArray *)msgs count]) {
                       NSMutableString *sb = [NSMutableString string];
@@ -5454,7 +5520,7 @@ jobs:
                       LOGE([NSString stringWithFormat:@"V74 sysRecv n=%lu ct=%@", (unsigned long)[(NSArray *)msgs count], sb]);
                   }
               } @catch (NSException *e) {}
-              if (o_v74sysRecv) ((void(*)(id, SEL, id, id))o_v74sysRecv)(self, _cmd, msgs, left);
+              if (o_v74sysRecv) ((void(*)(id, SEL, id, long long))o_v74sysRecv)(self, _cmd, msgs, left);
           }
           // #7 关于我们: 去掉「上传日志」
           static IMP o_v74aboutReload = NULL;
@@ -5484,6 +5550,119 @@ jobs:
               } @catch (NSException *e) {}
               return r;
           }
+          // #2 会话 cell 未读兜底(即使模型被重置也把红点压掉)
+          static char k_v74ModelKey;
+          static IMP o_v74cellRefresh = NULL;
+          static void h_v74cellRefresh(id self, SEL _cmd, id model) {
+              if (o_v74cellRefresh) ((void(*)(id, SEL, id))o_v74cellRefresh)(self, _cmd, model);
+              @try {
+                  if (model) objc_setAssociatedObject(self, &k_v74ModelKey, model, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                  if (model && MiloV74IsPinned(model)) { /* 顺带记录置顶 */ }
+                  if (model && MiloV74WasRead(model)) {
+                      if ([model respondsToSelector:@selector(setUnreadCount:)]) ((void(*)(id, SEL, long long))objc_msgSend)(model, @selector(setUnreadCount:), (long long)0);
+                      id badge = MiloKVC(self, @"badgeView");
+                      if ([badge isKindOfClass:[UIView class]]) ((UIView *)badge).hidden = YES;
+                  }
+              } @catch (NSException *e) {}
+          }
+          static IMP o_v74didSelect = NULL;
+          static void h_v74didSelect(id self, SEL _cmd, id tv, id ip) {
+              if (o_v74didSelect) ((void(*)(id, SEL, id, id))o_v74didSelect)(self, _cmd, tv, ip);
+              @try {
+                  id cell = ((id(*)(id, SEL, id))objc_msgSend)(tv, @selector(cellForRowAtIndexPath:), ip);
+                  id model = objc_getAssociatedObject(cell, &k_v74ModelKey);
+                  NSString *cid = MiloV74ChanId(model);
+                  if (cid.length) {
+                      if (!g_v74Read) g_v74Read = [NSMutableDictionary dictionary];
+                      g_v74Read[cid] = @([[NSDate date] timeIntervalSince1970]);
+                      g_v74CurChat = cid;
+                      id badge = MiloKVC(cell, @"badgeView");
+                      if ([badge isKindOfClass:[UIView class]]) ((UIView *)badge).hidden = YES;
+                  }
+              } @catch (NSException *e) {}
+          }
+          // #4 前台新消息横幅(会话列表收到消息回调)
+          static IMP o_v74onMsgUpdate = NULL;
+          static void h_v74onMsgUpdate(id self, SEL _cmd, id msg, long long left) {
+              if (o_v74onMsgUpdate) ((void(*)(id, SEL, id, long long))o_v74onMsgUpdate)(self, _cmd, msg, left);
+              @try {
+                  if ([UIApplication sharedApplication].applicationState != UIApplicationStateActive) return;
+                  id isSend = MiloKVC(msg, @"isSend");
+                  if ([isSend isKindOfClass:[NSNumber class]] && [(NSNumber *)isSend boolValue]) return;
+                  NSString *cid = MiloV74ChanId(msg);
+                  if (cid.length && [cid isEqualToString:g_v74CurChat ?: @""]) return;
+                  static NSTimeInterval last74 = 0;
+                  NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+                  if (now - last74 < 1.5) return;
+                  NSString *txt = MiloKVC(msg, @"digest");
+                  if (![txt isKindOfClass:[NSString class]] || !txt.length) {
+                      id c = MiloKVC(msg, @"content");
+                      txt = [c isKindOfClass:[NSString class]] ? (NSString *)c : @"收到一条新消息";
+                  }
+                  if (txt.length > 60) txt = [txt substringToIndex:60];
+                  last74 = now;
+                  MiloPlayRecvSound();
+                  MiloShowBannerV74(@"Milo", txt);
+                  LOGE([NSString stringWithFormat:@"V74 msgUpdate banner %@", cid ?: @""]);
+              } @catch (NSException *e) {}
+          }
+          // #9 通讯录 union 项变更后重新过滤
+          static IMP o_v74ctUnion = NULL;
+          static void h_v74ctUnion(id self, SEL _cmd, id a) {
+              if (o_v74ctUnion) ((void(*)(id, SEL, id))o_v74ctUnion)(self, _cmd, a);
+              Milo13FilterContacts(self);
+          }
+          static IMP o_v74ctHeader = NULL;
+          static void h_v74ctHeader(id self, SEL _cmd) {
+              if (o_v74ctHeader) ((void(*)(id, SEL))o_v74ctHeader)(self, _cmd);
+              Milo13FilterContacts(self);
+          }
+          // #5 去掉视频通话: 过滤 "+" 面板的 funcItems
+          static id MiloV74FilterFuncItems(id items) {
+              @try {
+                  if (![items isKindOfClass:[NSArray class]]) return items;
+                  NSMutableArray *out = [NSMutableArray arrayWithCapacity:[(NSArray *)items count]];
+                  int dropped = 0;
+                  for (id it in (NSArray *)items) {
+                      NSString *t = MiloItemTitle(it);
+                      if (!t.length) {
+                          @try { if ([it respondsToSelector:@selector(title)]) t = [it performSelector:@selector(title)]; } @catch (NSException *e) {}
+                      }
+                      if (![t isKindOfClass:[NSString class]]) t = @"";
+                      BOOL isVideo = ([t containsString:@"视频通话"] || [t containsString:@"视频聊天"] || [t containsString:@"视频会议"]);
+                      if (!isVideo) {
+                          @try {
+                              NSString *ident = MiloStrProp(it, @"identifier");
+                              if (!ident.length) ident = MiloStrProp(it, @"itemIdentifier");
+                              if (![ident isKindOfClass:[NSString class]]) ident = @"";
+                              if ([ident.lowercaseString containsString:@"video"]) isVideo = YES;
+                          } @catch (NSException *e) {}
+                      }
+                      if (isVideo) {
+                          dropped++;
+                          LOGE([NSString stringWithFormat:@"V74 drop funcItem \"%@\"", t]);
+                          continue;
+                      }
+                      [out addObject:it];
+                  }
+                  return dropped ? (id)out : items;
+              } @catch (NSException *e) {}
+              return items;
+          }
+          static IMP o_v74setFuncItems = NULL;
+          static void h_v74setFuncItems(id self, SEL _cmd, id items) {
+              if (o_v74setFuncItems) ((void(*)(id, SEL, id))o_v74setFuncItems)(self, _cmd, MiloV74FilterFuncItems(items));
+          }
+          static IMP o_v74loadFunc = NULL;
+          static id h_v74loadFunc(id self, SEL _cmd) {
+              id r = o_v74loadFunc ? ((id(*)(id, SEL))o_v74loadFunc)(self, _cmd) : nil;
+              @try {
+                  id cur = MiloKVC(self, @"funcItems");
+                  id f = MiloV74FilterFuncItems(cur);
+                  if (f != cur) [self setValue:f forKey:@"funcItems"];
+              } @catch (NSException *e) {}
+              return r;
+          }
           static void MiloInstallV74(void) {
               @try {
                   Class app = objc_getClass("UIApplication");
@@ -5495,7 +5674,6 @@ jobs:
                   if (cvc) {
                       if (!o_v74convAppear) patch(cvc, sel_registerName("viewDidAppear:"), (void *)h_v74convAppear, (void **)&o_v74convAppear);
                       if (!o_v74convDisappear) patch(cvc, sel_registerName("viewWillDisappear:"), (void *)h_v74convDisappear, (void **)&o_v74convDisappear);
-                      if (!o_v74showVideo) patch(cvc, sel_registerName("showVideoCall:"), (void *)h_v74showVideoCall, (void **)&o_v74showVideo);
                   }
                   Class ac = objc_getClass("UIAlertController");
                   if (ac && !o_v74addAction) patch(ac, sel_registerName("addAction:"), (void *)h_v74addAction, (void **)&o_v74addAction);
@@ -5513,6 +5691,20 @@ jobs:
                   if (fc && !o_v74convUnread) patch(fc, sel_registerName("setUnreadCount:"), (void *)h_v74convUnread, (void **)&o_v74convUnread);
                   Class lvc = objc_getClass("WKConversationListVC");
                   if (lvc && !o_v74onUnread) patch(lvc, sel_registerName("onConversationUnreadCountUpdate:unreadCount:"), (void *)h_v74onUnread, (void **)&o_v74onUnread);
+                  if (lvc && !o_v74didSelect) patch(lvc, sel_registerName("tableView:didSelectRowAtIndexPath:"), (void *)h_v74didSelect, (void **)&o_v74didSelect);
+                  if (lvc && !o_v74onMsgUpdate) patch(lvc, sel_registerName("onMessageUpdate:left:"), (void *)h_v74onMsgUpdate, (void **)&o_v74onMsgUpdate);
+                  Class lcell = objc_getClass("WKConversationListCell");
+                  if (lcell && !o_v74cellRefresh) patch(lcell, sel_registerName("refreshWithModel:"), (void *)h_v74cellRefresh, (void **)&o_v74cellRefresh);
+                  Class ctvc = objc_getClass("WKContactsVC");
+                  if (ctvc) {
+                      if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
+                      if (!o_v74ctHeader) patch(ctvc, sel_registerName("refreshContactsHeader"), (void *)h_v74ctHeader, (void **)&o_v74ctHeader);
+                  }
+                  Class fgv = objc_getClass("WKFuncGroupView");
+                  if (fgv) {
+                      if (!o_v74setFuncItems) patch(fgv, sel_registerName("setFuncItems:"), (void *)h_v74setFuncItems, (void **)&o_v74setFuncItems);
+                      if (!o_v74loadFunc) patch(fgv, sel_registerName("loadAndSortFuncItems"), (void *)h_v74loadFunc, (void **)&o_v74loadFunc);
+                  }
                   Class sc = objc_getClass("WKSystemMessageCell");
                   if (sc) {
                       if (!o_v74sysDisp) patch(sc, sel_registerName("getDisplayContent:"), (void *)h_v74sysDisp, (void **)&o_v74sysDisp);
