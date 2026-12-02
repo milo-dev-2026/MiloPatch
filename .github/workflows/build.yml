@@ -176,6 +176,15 @@ jobs:
                       for (NSUInteger i = 0; i < MIN(syms.count, 30); i++) [stk appendFormat:@"\n  %@", syms[i]];
                       LOGE([NSString stringWithFormat:@"EXPIRE-ALERT cls=%@ title=%@ msg=%@ stack:%@", cn, t, m, stk]);
                   }
+                  // v74: 服务端返回 HTML 被直接塞进弹窗(如注销获取验证码)
+                  if ([vc isKindOfClass:[UIAlertController class]]) {
+                      UIAlertController *ac = (UIAlertController *)vc;
+                      NSString *lm = [ac.message lowercaseString];
+                      if (lm.length && ([lm containsString:@"<!doctype"] || [lm containsString:@"<html"] || [lm containsString:@"<head"] || [lm containsString:@"<body"])) {
+                          ac.message = @"操作失败，请稍后重试";
+                          LOGE(@"V74 alert html -> friendly");
+                      }
+                  }
               } @catch (NSException *e) {}
               if (IsPayClass(vc)) return;
               o_present(self, _cmd, vc, anim, comp);
@@ -2641,6 +2650,12 @@ jobs:
                           [m replaceOccurrencesOfString:@"U聊" withString:@"Milo" options:0 range:NSMakeRange(0, m.length)];
                           text = m;
                       }
+                      // v74: 服务端返回的 HTML 原文不要直接显示
+                      NSString *low = [s lowercaseString];
+                      if ([low containsString:@"<!doctype"] || [low containsString:@"<html"]) {
+                          text = @"操作失败，请稍后重试";
+                          LOGE(@"V74 label html sanitized");
+                      }
                   }
               } @catch (NSException *e) {}
               ((void(*)(id, SEL, id))g_lblOrig)(self, _cmd, text);
@@ -3233,6 +3248,8 @@ jobs:
                   return [NSSet setWithObjects:@"余额", @"我的道具", @"道具商城", @"会员中心", @"网页登录", @"分享邀请", nil];
               if ([cls isEqualToString:@"WKContactsVC"])
                   return [NSSet setWithObject:@"标签"];
+              if ([cls isEqualToString:@"FAAboutAppVC"])
+                  return [NSSet setWithObject:@"上传日志"];
               if ([cls containsString:@"Setting"])
                   return [NSSet setWithObject:@"域名配置"];
               return nil;
@@ -3553,6 +3570,7 @@ jobs:
               } @catch (NSException *e) {}
               return hits;
           }
+          static void MiloShowBannerV74(NSString *title, NSString *body);
           static void MiloPlayRecvSound(void) {
               @try {
                   static SystemSoundID sid = 0;
@@ -3752,6 +3770,8 @@ jobs:
               if ([t containsString:@"文件传输助手"] || [t containsString:@"文件助手"]) return YES;
               if ([t containsString:@"标签"]) return YES;
               if ([t containsString:@"座席"] || [t containsString:@"坐席"]) return YES;
+              // v74: 去掉视频聊天入口, 仅保留语音
+              if ([t containsString:@"视频通话"] || [t containsString:@"视频聊天"] || [t containsString:@"视频会议"]) return YES;
               return NO;
           }
           static void Milo13FilterContacts(id vc) {
@@ -3760,7 +3780,7 @@ jobs:
                   if (![itemsObj isKindOfClass:[NSArray class]]) return;
                   NSArray *secs = (NSArray *)itemsObj;
                   NSMutableArray *out = [NSMutableArray arrayWithCapacity:secs.count];
-                  int dropped = 0, renamed = 0;
+                  int dropped = 0, renamed = 0, moved = 0;
                   for (id sec in secs) {
                       if (![sec isKindOfClass:[NSArray class]]) { [out addObject:sec]; continue; }
                       NSMutableArray *rows = [NSMutableArray arrayWithCapacity:[(NSArray *)sec count]];
@@ -3779,18 +3799,67 @@ jobs:
                               LOGE([NSString stringWithFormat:@"RE13 contactItem dropped \"%@\"", t]);
                               continue;
                           }
-                          if (t && [t containsString:@"专属客服"]) {
-                              @try { [it setValue:@"系统账号" forKey:@"title"]; renamed++; } @catch (NSException *e) {}
-                          }
+                          // v74: 「专属客服」与「系统账号」重复, 稍后统一去重(保留 u_10000/系统账号)
                           [rows addObject:it];
+                      }
+                      // v74: 系统账号去重 + 放到「加入群聊」正下方
+                      {
+                          NSMutableArray *sysIdxs = [NSMutableArray array];
+                          for (NSUInteger ri = 0; ri < rows.count; ri++) {
+                              NSString *tt = MiloItemTitle(rows[ri]);
+                              if (tt && ([tt containsString:@"系统账号"] || [tt containsString:@"专属客服"])) [sysIdxs addObject:@(ri)];
+                          }
+                          if (sysIdxs.count > 1) {
+                              NSUInteger keep = [sysIdxs[0] unsignedIntegerValue];
+                              for (NSNumber *n in sysIdxs) {
+                                  id it = rows[n.unsignedIntegerValue];
+                                  NSString *sid = MiloStrProp(it, @"sid") ?: @"";
+                                  NSString *tt = MiloItemTitle(it) ?: @"";
+                                  if ([sid isEqualToString:@"u_10000"] || [tt isEqualToString:@"系统账号"]) { keep = n.unsignedIntegerValue; break; }
+                              }
+                              for (NSInteger k = (NSInteger)sysIdxs.count - 1; k >= 0; k--) {
+                                  NSUInteger ri = [sysIdxs[(NSUInteger)k] unsignedIntegerValue];
+                                  if (ri == keep) continue;
+                                  LOGE([NSString stringWithFormat:@"V74 drop dup system row \"%@\" sid=%@", MiloItemTitle(rows[ri]) ?: @"", MiloStrProp(rows[ri], @"sid") ?: @""]);
+                                  [rows removeObjectAtIndex:ri];
+                                  if (ri < keep) keep--;
+                              }
+                              dropped++;
+                              LOGE([NSString stringWithFormat:@"V74 system row kept idx=%lu", (unsigned long)keep]);
+                          }
+                          NSInteger sysIdx = -1;
+                          for (NSUInteger ri = 0; ri < rows.count; ri++) {
+                              NSString *tt = MiloItemTitle(rows[ri]);
+                              if (tt && [tt containsString:@"系统账号"]) { sysIdx = (NSInteger)ri; break; }
+                          }
+                          if (sysIdx >= 0) {
+                              BOOL hasJoin = NO;
+                              for (id it in rows) {
+                                  NSString *tt = MiloItemTitle(it);
+                                  if (tt && [tt containsString:@"加入群聊"]) { hasJoin = YES; break; }
+                              }
+                              if (hasJoin) {
+                                  id s = rows[(NSUInteger)sysIdx];
+                                  [rows removeObjectAtIndex:(NSUInteger)sysIdx];
+                                  NSUInteger ji = NSNotFound;
+                                  for (NSUInteger ri = 0; ri < rows.count; ri++) {
+                                      NSString *tt = MiloItemTitle(rows[ri]);
+                                      if (tt && [tt containsString:@"加入群聊"]) { ji = ri; break; }
+                                  }
+                                  NSUInteger ins = (ji == NSNotFound) ? (NSUInteger)sysIdx : MIN(ji + 1, rows.count);
+                                  [rows insertObject:s atIndex:ins];
+                                  moved++;
+                                  LOGE([NSString stringWithFormat:@"V74 系统账号 moved %ld -> %lu", (long)sysIdx, (unsigned long)ins]);
+                              }
+                          }
                       }
                       [out addObject:rows];
                   }
-                  if (dropped || renamed) {
+                  if (dropped || renamed || moved) {
                       [vc setValue:out forKey:@"items"];
                       id tv = [vc valueForKey:@"tableView"];
                       if ([tv respondsToSelector:@selector(reloadData)]) [tv performSelector:@selector(reloadData)];
-                      LOGE([NSString stringWithFormat:@"RE13 contacts dropped=%d renamed=%d", dropped, renamed]);
+                      LOGE([NSString stringWithFormat:@"RE13 contacts dropped=%d renamed=%d moved=%d", dropped, renamed, moved]);
                   }
               } @catch (NSException *e) { LOGE(@"RE13 contacts filter ERR"); }
           }
@@ -4040,7 +4109,9 @@ jobs:
                       lastNotify17 = now;
                       long long st = (long long)[[NSClassFromString(@"UIApplication") performSelector:sel_registerName("sharedApplication")] performSelector:sel_registerName("applicationState")];
                       if (st == 0) {
+                          // v74: 台前也要给提醒(声音 + 应用内横幅)
                           MiloPlayRecvSound();
+                          MiloShowBannerV74(@"Milo", txt);
                       } else {
                           MiloPostLocalNotify(@"Milo", txt);
                       }
@@ -5108,6 +5179,354 @@ jobs:
               });
           }
 
+          // ===== v74: 9 项需求 =====
+          static BOOL MiloIsHTMLV74(id s) {
+              if (![s isKindOfClass:[NSString class]]) return NO;
+              NSString *l = [(NSString *)s lowercaseString];
+              return ([l containsString:@"<!doctype"] || [l containsString:@"<html"] ||
+                      [l containsString:@"<head"] || [l containsString:@"<body"]);
+          }
+          // 台前应用内横幅提醒
+          static void MiloShowBannerV74(NSString *title, NSString *body) {
+              dispatch_async(dispatch_get_main_queue(), ^{
+                  @try {
+                      UIWindow *w = nil;
+                      for (UIWindow *x in [UIApplication sharedApplication].windows) { if (x.isKeyWindow) { w = x; break; } }
+                      if (!w) w = [UIApplication sharedApplication].windows.firstObject;
+                      if (!w) return;
+                      UIView *old = [w viewWithTag:0x0B4E74];
+                      if (old) [old removeFromSuperview];
+                      CGFloat W = w.bounds.size.width;
+                      CGFloat safeTop = 8;
+                      if (@available(iOS 11.0, *)) safeTop = w.safeAreaInsets.top + 6;
+                      UIView *b = [[UIView alloc] initWithFrame:CGRectMake(8, -76, W - 16, 64)];
+                      b.tag = 0x0B4E74;
+                      b.backgroundColor = [UIColor colorWithWhite:0.10 alpha:0.96];
+                      b.layer.cornerRadius = 12;
+                      b.layer.masksToBounds = YES;
+                      UILabel *t1 = [[UILabel alloc] initWithFrame:CGRectMake(12, 10, W - 40, 18)];
+                      t1.text = title;
+                      t1.font = [UIFont boldSystemFontOfSize:14];
+                      t1.textColor = [UIColor whiteColor];
+                      UILabel *t2 = [[UILabel alloc] initWithFrame:CGRectMake(12, 30, W - 40, 24)];
+                      t2.text = body;
+                      t2.font = [UIFont systemFontOfSize:13];
+                      t2.textColor = [UIColor colorWithWhite:0.85 alpha:1];
+                      t2.lineBreakMode = NSLineBreakByTruncatingTail;
+                      [b addSubview:t1];
+                      [b addSubview:t2];
+                      [w addSubview:b];
+                      [UIView animateWithDuration:0.28 animations:^{ b.frame = CGRectMake(8, safeTop, W - 16, 64); }];
+                      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                          [UIView animateWithDuration:0.25 animations:^{ b.frame = CGRectMake(8, -76, W - 16, 64); } completion:^(BOOL f) { [b removeFromSuperview]; }];
+                      });
+                      LOGE([NSString stringWithFormat:@"V74 banner %@", body]);
+                  } @catch (NSException *e) { LOGE(@"V74 banner ERR"); }
+              });
+          }
+          static NSString *MiloV74ChanId(id o) {
+              @try {
+                  if (!o) return nil;
+                  id ch = MiloKVC(o, @"channel");
+                  if (ch) {
+                      id cid = MiloKVC(ch, @"channelId");
+                      if ([cid isKindOfClass:[NSString class]]) return cid;
+                  }
+                  id cid = MiloKVC(o, @"channelId");
+                  if ([cid isKindOfClass:[NSString class]]) return cid;
+              } @catch (NSException *e) {}
+              return nil;
+          }
+          static NSString *g_v74CurChat = nil;
+          static NSString *MiloV74CurrentChat(void) {
+              return g_v74CurChat;
+          }
+          // #6 检查更新: itunes 链接改跳 Milo 官网
+          static BOOL (*o_v74openURL)(id, SEL, id);
+          static NSURL *MiloV74RewriteURL(id url) {
+              @try {
+                  NSString *s = [url isKindOfClass:[NSURL class]] ? [(NSURL *)url absoluteString] : [url description];
+                  NSString *l = s.lowercaseString;
+                  if (l.length && ([l containsString:@"itunes.apple.com"] || [l containsString:@"apps.apple.com"])) {
+                      LOGE([NSString stringWithFormat:@"V74 checkUpdate %@ -> milo site", s]);
+                      return [NSURL URLWithString:@"http://101.35.120.27:8080/"];
+                  }
+              } @catch (NSException *e) {}
+              return nil;
+          }
+          static BOOL h_v74openURL(id self, SEL _cmd, id url) {
+              NSURL *n = MiloV74RewriteURL(url);
+              return o_v74openURL ? o_v74openURL(self, _cmd, n ?: url) : NO;
+          }
+          static void (*o_v74openURL2)(id, SEL, id, id, id);
+          static void h_v74openURL2(id self, SEL _cmd, id url, id opt, id comp) {
+              NSURL *n = MiloV74RewriteURL(url);
+              if (o_v74openURL2) o_v74openURL2(self, _cmd, n ?: url, opt, comp);
+          }
+          // #5 去掉视频通话
+          static IMP o_v74showVideo = NULL;
+          static void h_v74showVideoCall(id self, SEL _cmd, id arg) {
+              LOGE(@"V74 video call blocked");
+          }
+          static IMP o_v74addAction = NULL;
+          static void h_v74addAction(id self, SEL _cmd, id action) {
+              @try {
+                  id t = [action valueForKey:@"title"];
+                  if ([t isKindOfClass:[NSString class]] && ([(NSString *)t containsString:@"视频"])) {
+                      LOGE([NSString stringWithFormat:@"V74 drop alert action \"%@\"", t]);
+                      return;
+                  }
+              } @catch (NSException *e) {}
+              if (o_v74addAction) ((void(*)(id, SEL, id))o_v74addAction)(self, _cmd, action);
+          }
+          // #1 会话列表置顶排序
+          static id MiloV74SortConv(id arr) {
+              @try {
+                  if (![arr isKindOfClass:[NSArray class]] || [(NSArray *)arr count] < 2) return arr;
+                  NSArray *a = (NSArray *)arr;
+                  NSMutableArray *idx = [NSMutableArray arrayWithCapacity:a.count];
+                  for (NSUInteger i = 0; i < a.count; i++) [idx addObject:@(i)];
+                  [idx sortUsingComparator:^NSComparisonResult(NSNumber *x, NSNumber *y) {
+                      id ox = a[x.unsignedIntegerValue], oy = a[y.unsignedIntegerValue];
+                      id vx = MiloKVC(ox, @"stick"), vy = MiloKVC(oy, @"stick");
+                      BOOL sx = [vx isKindOfClass:[NSNumber class]] ? [(NSNumber *)vx boolValue] : NO;
+                      BOOL sy = [vy isKindOfClass:[NSNumber class]] ? [(NSNumber *)vy boolValue] : NO;
+                      if (sx != sy) return sx ? NSOrderedAscending : NSOrderedDescending;
+                      return x.integerValue < y.integerValue ? NSOrderedAscending : (x.integerValue > y.integerValue ? NSOrderedDescending : NSOrderedSame);
+                  }];
+                  NSMutableArray *out = [NSMutableArray arrayWithCapacity:a.count];
+                  for (NSNumber *n in idx) [out addObject:a[n.unsignedIntegerValue]];
+                  static int s_log = 0;
+                  if (s_log++ < 3) {
+                      NSMutableString *sb = [NSMutableString string];
+                      for (NSUInteger i = 0; i < MIN(out.count, 8); i++) {
+                          id m = out[i];
+                          [sb appendFormat:@" [%@ stick=%@ unread=%@]", MiloV74ChanId(m) ?: @"?",
+                           MiloKVC(m, @"stick"), MiloKVC(m, @"unreadCount")];
+                      }
+                      LOGE([NSString stringWithFormat:@"V74 convSort ->%@", sb]);
+                  }
+                  if ([arr isKindOfClass:[NSMutableArray class]]) { [(NSMutableArray *)arr setArray:out]; return arr; }
+                  return out;
+              } @catch (NSException *e) { LOGE(@"V74 convSort ERR"); }
+              return arr;
+          }
+          static IMP o_v74fetchCur = NULL;
+          static id h_v74fetchCur(id self, SEL _cmd) {
+              id r = o_v74fetchCur ? ((id(*)(id, SEL))o_v74fetchCur)(self, _cmd) : nil;
+              return MiloV74SortConv(r);
+          }
+          static IMP o_v74fetchCurF = NULL;
+          static id h_v74fetchCurF(id self, SEL _cmd, long idx) {
+              id r = o_v74fetchCurF ? ((id(*)(id, SEL, long))o_v74fetchCurF)(self, _cmd, idx) : nil;
+              return MiloV74SortConv(r);
+          }
+          static IMP o_v74wrapModels = NULL;
+          static id h_v74wrapModels(id self, SEL _cmd) {
+              id r = o_v74wrapModels ? ((id(*)(id, SEL))o_v74wrapModels)(self, _cmd) : nil;
+              return MiloV74SortConv(r);
+          }
+          static IMP o_v74convList = NULL;
+          static id h_v74convList(id self, SEL _cmd) {
+              id r = o_v74convList ? ((id(*)(id, SEL))o_v74convList)(self, _cmd) : nil;
+              return MiloV74SortConv(r);
+          }
+          static IMP o_v74sortList = NULL;
+          static void h_v74sortList(id self, SEL _cmd) {
+              if (o_v74sortList) ((void(*)(id, SEL))o_v74sortList)(self, _cmd);
+              @try {
+                  id arr = MiloKVC(self, @"conversationWrapModels");
+                  if ([arr isKindOfClass:[NSArray class]]) {
+                      id s = MiloV74SortConv(arr);
+                      if (s != arr) [self setValue:s forKey:@"conversationWrapModels"];
+                  }
+              } @catch (NSException *e) {}
+          }
+          // #2 已读状态在回前台后不被重置
+          static NSMutableDictionary *g_v74Read = nil;
+          static double MiloV74NormTs(double t) { return (t > 1e12) ? (t / 1000.0) : t; }
+          static void MiloV74MarkRead(id vc) {
+              @try {
+                  NSString *cid = MiloV74ChanId(vc);
+                  if (!cid.length) return;
+                  if (!g_v74Read) g_v74Read = [NSMutableDictionary dictionary];
+                  g_v74Read[cid] = @([[NSDate date] timeIntervalSince1970]);
+                  g_v74CurChat = cid;
+                  if (g_v74Read.count > 300) [g_v74Read removeAllObjects];
+              } @catch (NSException *e) {}
+          }
+          static BOOL MiloV74WasRead(id model) {
+              @try {
+                  NSString *cid = MiloV74ChanId(model);
+                  if (!cid.length) return NO;
+                  if ([cid isEqualToString:MiloV74CurrentChat() ?: @""]) return YES;
+                  NSNumber *rd = g_v74Read[cid];
+                  if (!rd) return NO;
+                  double rts = rd.doubleValue;
+                  double lts = 0;
+                  id ts = MiloKVC(model, @"lastMsgTimestamp");
+                  if ([ts isKindOfClass:[NSNumber class]]) lts = MiloV74NormTs([(NSNumber *)ts doubleValue]);
+                  if (lts <= 0) return YES;
+                  return lts <= rts + 1.0;
+              } @catch (NSException *e) {}
+              return NO;
+          }
+          static IMP o_v74convAppear = NULL;
+          static void h_v74convAppear(id self, SEL _cmd, BOOL a) {
+              if (o_v74convAppear) ((void(*)(id, SEL, BOOL))o_v74convAppear)(self, _cmd, a);
+              MiloV74MarkRead(self);
+          }
+          static IMP o_v74convDisappear = NULL;
+          static void h_v74convDisappear(id self, SEL _cmd, BOOL a) {
+              MiloV74MarkRead(self);
+              NSString *cid = MiloV74ChanId(self);
+              if (cid && [cid isEqualToString:g_v74CurChat ?: @""]) g_v74CurChat = nil;
+              if (o_v74convDisappear) ((void(*)(id, SEL, BOOL))o_v74convDisappear)(self, _cmd, a);
+          }
+          static IMP o_v74wrapUnread = NULL;
+          static void h_v74wrapUnread(id self, SEL _cmd, long long v) {
+              long long nv = v;
+              @try { if (v > 0 && MiloV74WasRead(self)) { nv = 0; LOGE([NSString stringWithFormat:@"V74 unread->0 %@", MiloV74ChanId(self) ?: @""]); } } @catch (NSException *e) {}
+              if (o_v74wrapUnread) ((void(*)(id, SEL, long long))o_v74wrapUnread)(self, _cmd, nv);
+          }
+          static IMP o_v74convUnread = NULL;
+          static void h_v74convUnread(id self, SEL _cmd, long long v) {
+              long long nv = v;
+              @try { if (v > 0 && MiloV74WasRead(self)) nv = 0; } @catch (NSException *e) {}
+              if (o_v74convUnread) ((void(*)(id, SEL, long long))o_v74convUnread)(self, _cmd, nv);
+          }
+          static IMP o_v74onUnread = NULL;
+          static void h_v74onUnread(id self, SEL _cmd, id ch, long long v) {
+              long long nv = v;
+              @try { if (v > 0 && MiloV74WasRead(ch)) nv = 0; } @catch (NSException *e) {}
+              if (o_v74onUnread) ((void(*)(id, SEL, id, long long))o_v74onUnread)(self, _cmd, ch, nv);
+          }
+          // #3 群系统消息兜底显示
+          static IMP o_v74sysDisp = NULL;
+          static id h_v74sysDisp(id self, SEL _cmd, id msg) {
+              id r = nil;
+              @try { if (o_v74sysDisp) r = ((id(*)(id, SEL, id))o_v74sysDisp)(self, _cmd, msg); } @catch (NSException *e) {}
+              if ([r isKindOfClass:[NSString class]] && [(NSString *)r length]) return r;
+              NSString *d = nil;
+              @try {
+                  id c = [msg valueForKey:@"content"];
+                  if ([c isKindOfClass:[NSString class]]) d = c;
+                  else if (c) {
+                      id inner = [c valueForKey:@"content"];
+                      if ([inner isKindOfClass:[NSString class]]) d = inner;
+                  }
+                  if (!d.length) {
+                      id dg = [msg valueForKey:@"digest"];
+                      if ([dg isKindOfClass:[NSString class]]) d = dg;
+                  }
+              } @catch (NSException *e) {}
+              if (!d.length) d = @"系统消息";
+              static NSMutableSet *seen = nil;
+              if (!seen) seen = [NSMutableSet set];
+              NSString *key = [NSString stringWithFormat:@"%@|%@", MiloKVC(msg, @"contentType"), d];
+              if (![seen containsObject:key] && seen.count < 200) {
+                  [seen addObject:key];
+                  LOGE([NSString stringWithFormat:@"V74 sysmsg ct=%@ txt=%@", MiloKVC(msg, @"contentType"), d]);
+              }
+              return d;
+          }
+          static IMP o_v74sysRef = NULL;
+          static void h_v74sysRef(id self, SEL _cmd, id msg) {
+              @try { if (o_v74sysRef) ((void(*)(id, SEL, id))o_v74sysRef)(self, _cmd, msg); } @catch (NSException *e) {}
+              @try {
+                  UILabel *l = [self valueForKey:@"tipTextLbl"];
+                  if ([l isKindOfClass:[UILabel class]] && l.text.length == 0) {
+                      SEL gs = sel_registerName("getDisplayContent:");
+                      if ([self respondsToSelector:gs]) {
+                          id d = ((id(*)(id, SEL, id))objc_msgSend)(self, gs, msg);
+                          if ([d isKindOfClass:[NSString class]] && [(NSString *)d length]) l.text = d;
+                      }
+                  }
+              } @catch (NSException *e) {}
+          }
+          static IMP o_v74sysRecv = NULL;
+          static void h_v74sysRecv(id self, SEL _cmd, id msgs, id left) {
+              @try {
+                  if ([msgs isKindOfClass:[NSArray class]] && [(NSArray *)msgs count]) {
+                      NSMutableString *sb = [NSMutableString string];
+                      for (id m in (NSArray *)msgs) [sb appendFormat:@" %@", MiloKVC(m, @"contentType")];
+                      LOGE([NSString stringWithFormat:@"V74 sysRecv n=%lu ct=%@", (unsigned long)[(NSArray *)msgs count], sb]);
+                  }
+              } @catch (NSException *e) {}
+              if (o_v74sysRecv) ((void(*)(id, SEL, id, id))o_v74sysRecv)(self, _cmd, msgs, left);
+          }
+          // #7 关于我们: 去掉「上传日志」
+          static IMP o_v74aboutReload = NULL;
+          static void MiloV74FilterAbout(id vm) {
+              @try {
+                  id arr = [vm valueForKey:@"items"];
+                  if (![arr isKindOfClass:[NSArray class]]) return;
+                  NSArray *f = MiloFilterSections((NSArray *)arr, [NSSet setWithObject:@"上传日志"], @"ABOUT");
+                  if (f.count != [(NSArray *)arr count]) {
+                      [vm setValue:f forKey:@"items"];
+                      LOGE(@"V74 about rows filtered");
+                  }
+              } @catch (NSException *e) {}
+          }
+          static void h_v74aboutReload(id self, SEL _cmd) {
+              @try { if (o_v74aboutReload) ((void(*)(id, SEL))o_v74aboutReload)(self, _cmd); } @catch (NSException *e) {}
+              MiloV74FilterAbout(self);
+          }
+          static IMP o_v74aboutMaps = NULL;
+          static id h_v74aboutMaps(id self, SEL _cmd) {
+              id r = o_v74aboutMaps ? ((id(*)(id, SEL))o_v74aboutMaps)(self, _cmd) : nil;
+              @try {
+                  if ([r isKindOfClass:[NSArray class]]) {
+                      NSArray *f = MiloFilterSections((NSArray *)r, [NSSet setWithObject:@"上传日志"], @"ABOUT");
+                      if (f.count != [(NSArray *)r count]) return f;
+                  }
+              } @catch (NSException *e) {}
+              return r;
+          }
+          static void MiloInstallV74(void) {
+              @try {
+                  Class app = objc_getClass("UIApplication");
+                  if (app) {
+                      if (!o_v74openURL) patch(app, @selector(openURL:), (void *)h_v74openURL, (void **)&o_v74openURL);
+                      if (!o_v74openURL2) patch(app, sel_registerName("openURL:options:completionHandler:"), (void *)h_v74openURL2, (void **)&o_v74openURL2);
+                  }
+                  Class cvc = objc_getClass("WKConversationVC");
+                  if (cvc) {
+                      if (!o_v74convAppear) patch(cvc, sel_registerName("viewDidAppear:"), (void *)h_v74convAppear, (void **)&o_v74convAppear);
+                      if (!o_v74convDisappear) patch(cvc, sel_registerName("viewWillDisappear:"), (void *)h_v74convDisappear, (void **)&o_v74convDisappear);
+                      if (!o_v74showVideo) patch(cvc, sel_registerName("showVideoCall:"), (void *)h_v74showVideoCall, (void **)&o_v74showVideo);
+                  }
+                  Class ac = objc_getClass("UIAlertController");
+                  if (ac && !o_v74addAction) patch(ac, sel_registerName("addAction:"), (void *)h_v74addAction, (void **)&o_v74addAction);
+                  Class lvm = objc_getClass("WKConversationListVM");
+                  if (lvm) {
+                      if (!o_v74fetchCur) patch(lvm, sel_registerName("fetchCurrentConverationList"), (void *)h_v74fetchCur, (void **)&o_v74fetchCur);
+                      if (!o_v74fetchCurF) patch(lvm, sel_registerName("fetchCurrentConverationListWithFilterIndex:"), (void *)h_v74fetchCurF, (void **)&o_v74fetchCurF);
+                      if (!o_v74wrapModels) patch(lvm, sel_registerName("conversationWrapModels"), (void *)h_v74wrapModels, (void **)&o_v74wrapModels);
+                      if (!o_v74convList) patch(lvm, sel_registerName("conversationList"), (void *)h_v74convList, (void **)&o_v74convList);
+                      if (!o_v74sortList) patch(lvm, sel_registerName("sortConversationList"), (void *)h_v74sortList, (void **)&o_v74sortList);
+                  }
+                  Class wc = objc_getClass("WKConversationWrapModel");
+                  if (wc && !o_v74wrapUnread) patch(wc, sel_registerName("setUnreadCount:"), (void *)h_v74wrapUnread, (void **)&o_v74wrapUnread);
+                  Class fc = objc_getClass("WKConversation");
+                  if (fc && !o_v74convUnread) patch(fc, sel_registerName("setUnreadCount:"), (void *)h_v74convUnread, (void **)&o_v74convUnread);
+                  Class lvc = objc_getClass("WKConversationListVC");
+                  if (lvc && !o_v74onUnread) patch(lvc, sel_registerName("onConversationUnreadCountUpdate:unreadCount:"), (void *)h_v74onUnread, (void **)&o_v74onUnread);
+                  Class sc = objc_getClass("WKSystemMessageCell");
+                  if (sc) {
+                      if (!o_v74sysDisp) patch(sc, sel_registerName("getDisplayContent:"), (void *)h_v74sysDisp, (void **)&o_v74sysDisp);
+                      if (!o_v74sysRef) patch(sc, sel_registerName("refresh:"), (void *)h_v74sysRef, (void **)&o_v74sysRef);
+                  }
+                  Class sh = objc_getClass("WKSystemMessageHandler");
+                  if (sh && !o_v74sysRecv) patch(sh, sel_registerName("onRecvMessages:left:"), (void *)h_v74sysRecv, (void **)&o_v74sysRecv);
+                  Class avm = objc_getClass("FAAboutAppVM");
+                  if (avm) {
+                      if (!o_v74aboutReload) patch(avm, sel_registerName("reloadTableSectionMaps"), (void *)h_v74aboutReload, (void **)&o_v74aboutReload);
+                      if (!o_v74aboutMaps) patch(avm, sel_registerName("tableSectionMaps"), (void *)h_v74aboutMaps, (void **)&o_v74aboutMaps);
+                  }
+              } @catch (NSException *e) { LOGE(@"V74 install ERR"); }
+          }
+
           static void InstallFVCfgTrace(void) {
               LOGE(@"BUILD=brand37 11-11");
               MiloNetLog(@"appLaunch brand18");
@@ -5183,6 +5602,11 @@ jobs:
               }
               // brand24: VIP 弹窗兜底扫描(类名 FAVip* 直接隐藏+移除)
               MiloStartVipSweep24();
+              // v74: 九项需求(类懒加载, 多次补挂)
+              MiloInstallV74();
+              for (int i74 = 1; i74 <= 20; i74++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i74 * 3 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloInstallV74(); });
+              }
               // 品牌化: 本地化字符串 utalk->milo
               @try {
                   Method ml = class_getInstanceMethod([NSBundle class], @selector(localizedStringForKey:value:table:));
