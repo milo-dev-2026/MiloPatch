@@ -3801,7 +3801,8 @@ jobs:
                               [g_ct13Seen addObject:sk];
                               LOGE([NSString stringWithFormat:@"RE13 contactRow cls=%@ txt=%@ sid=%@", cn, t ?: @"", MiloStrProp(it, @"sid") ?: @""]);
                           }
-                          if (![cn containsString:@"HeaderItem"]) { [rows addObject:it]; continue; }
+                          BOOL sysLike = (t && ([t containsString:@"系统账号"] || [t containsString:@"专属客服"] || [t containsString:@"加入群聊"]));
+                          if (![cn containsString:@"HeaderItem"] && !sysLike) { [rows addObject:it]; continue; }
                           if (Milo13DropTitle(t)) {
                               dropped++;
                               LOGE([NSString stringWithFormat:@"RE13 contactItem dropped \"%@\"", t]);
@@ -5284,19 +5285,45 @@ jobs:
               MiloV74Hb();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ MiloV74Heartbeat(); });
           }
-          static NSString *MiloV74ChanId(id o) {
+          // v74k: 直读 _channel 成员变量取 channelId, 不再调用 channel getter
+          // (getter 可能触发同步拉取, 在 sync 回调里会与内部锁互等, 表现为一直"收取中")
+          static NSString *MiloV74ChanIdDepth(id o, int d) {
+              if (!o || d > 2) return nil;
               @try {
-                  if (!o) return nil;
-                  id ch = MiloKVC(o, @"channel");
-                  if (ch) {
-                      id cid = MiloKVC(ch, @"channelId");
+                  Ivar iv = class_getInstanceVariable([o class], "_channel");
+                  if (iv) {
+                      id ch = object_getIvar(o, iv);
+                      if (ch) {
+                          if ([ch respondsToSelector:@selector(channelId)]) {
+                              id cid = [ch channelId];
+                              if ([cid isKindOfClass:[NSString class]]) return cid;
+                          }
+                          Ivar iv2 = class_getInstanceVariable([ch class], "_channelId");
+                          if (iv2) {
+                              id cid = object_getIvar(ch, iv2);
+                              if ([cid isKindOfClass:[NSString class]]) return cid;
+                          }
+                      }
+                      return nil;
+                  }
+                  if ([o respondsToSelector:@selector(channelId)]) {
+                      id cid = [o channelId];
                       if ([cid isKindOfClass:[NSString class]]) return cid;
                   }
-                  id cid = MiloKVC(o, @"channelId");
-                  if ([cid isKindOfClass:[NSString class]]) return cid;
+                  for (NSString *key in @[@"_c", @"_conversation"]) {
+                      Ivar iv3 = class_getInstanceVariable([o class], key.UTF8String);
+                      if (iv3) {
+                          id inner = object_getIvar(o, iv3);
+                          if (inner) {
+                              NSString *r = MiloV74ChanIdDepth(inner, d + 1);
+                              if (r.length) return r;
+                          }
+                      }
+                  }
               } @catch (NSException *e) {}
               return nil;
           }
+          static NSString *MiloV74ChanId(id o) { return MiloV74ChanIdDepth(o, 0); }
           static NSString *g_v74CurChat = nil;
           static NSString *MiloV74CurrentChat(void) {
               return g_v74CurChat;
@@ -5350,35 +5377,84 @@ jobs:
               if (o_v74chSetInfo) ((void(*)(id, SEL, id))o_v74chSetInfo)(self, _cmd, info);
               @try {
                   id ct = MiloKVC(info, @"channelType");
-                  if ([ct isKindOfClass:[NSNumber class]] && [(NSNumber *)ct integerValue] == 2) {
+                  NSInteger ctv = [ct isKindOfClass:[NSNumber class]] ? [(NSNumber *)ct integerValue] : -1;
+                  LOGE([NSString stringWithFormat:@"V74 header setInfo ct=%ld", (long)ctv]);
+                  if (ctv == 2) {
                       id btn = MiloKVC(self, @"callBtn");
-                      if ([btn isKindOfClass:[UIView class]]) { ((UIView *)btn).hidden = YES; }
-                      LOGE(@"V74 group callBtn hidden");
+                      if ([btn isKindOfClass:[UIView class]]) { ((UIView *)btn).hidden = YES; LOGE(@"V74 group callBtn hidden"); }
+                      else LOGE(@"V74 group callBtn nil");
                   }
               } @catch (NSException *e) {}
           }
+          // 从 VC 的成员变量直接读渠道类型, 避免 channel getter 触发同步请求
+          static NSInteger MiloV74ChannelTypeOf(id o) {
+              @try {
+                  Ivar iv = class_getInstanceVariable([o class], "_channelInfo");
+                  id ci = iv ? object_getIvar(o, iv) : nil;
+                  if (!ci) { iv = class_getInstanceVariable([o class], "_channel"); id ch = iv ? object_getIvar(o, iv) : nil; ci = ch; }
+                  if (!ci) return -1;
+                  if ([ci respondsToSelector:@selector(channelType)]) return (NSInteger)[ci channelType];
+              } @catch (NSException *e) {}
+              return -1;
+          }
+          static void MiloV74HideGroupCallBtn(id vc) {
+              @try {
+                  NSInteger ct = MiloV74ChannelTypeOf(vc);
+                  LOGE([NSString stringWithFormat:@"V74 conv chType=%ld", (long)ct]);
+                  if (ct != 2) return;
+                  id hd = MiloKVC(vc, @"channelHeader");
+                  id btn = MiloKVC(hd, @"callBtn");
+                  if ([btn isKindOfClass:[UIView class]]) { ((UIView *)btn).hidden = YES; LOGE(@"V74 group callBtn hidden(vc)"); }
+              } @catch (NSException *e) {}
+          }
           // #5 好友聊天: RTC 用的是 Swift 自定义弹窗(不是 UIAlertController), 遍历视图隐藏"视频聊天"
-          static void MiloV74HideVideoUI(UIView *v) {
-              if (!v) return;
-              for (UIView *sub in v.subviews) {
-                  if ([sub isKindOfClass:[UIButton class]]) {
-                      NSString *t = [(UIButton *)sub currentTitle];
-                      if (t.length && [t containsString:@"视频聊天"]) { sub.hidden = YES; LOGE(@"V74 hide video alert btn"); continue; }
-                  } else if ([sub isKindOfClass:[UILabel class]]) {
-                      NSString *t = [(UILabel *)sub text];
-                      if (t.length && [t containsString:@"视频聊天"]) { sub.hidden = YES; continue; }
+          static NSString *MiloV74AnyText(UIView *v) {
+              @try {
+                  if ([v isKindOfClass:[UIButton class]]) {
+                      UIButton *b = (UIButton *)v;
+                      NSString *t = [b currentTitle];
+                      if (!t.length && b.currentAttributedTitle) t = [b.currentAttributedTitle string];
+                      if (!t.length) t = b.accessibilityLabel;
+                      return t;
                   }
-                  MiloV74HideVideoUI(sub);
+                  if ([v isKindOfClass:[UILabel class]]) return [(UILabel *)v text];
+                  if ([v respondsToSelector:@selector(text)]) {
+                      id t = [v performSelector:@selector(text)];
+                      if ([t isKindOfClass:[NSString class]]) return t;
+                  }
+              } @catch (NSException *e) {}
+              return nil;
+          }
+          static void MiloV74HideVideoUI(UIView *v, NSMutableArray *names) {
+              if (!v) return;
+              NSString *t = MiloV74AnyText(v);
+              if (t.length && names && names.count < 40) [names addObject:[NSString stringWithFormat:@"%@:%@", NSStringFromClass([v class]), t]];
+              if (t.length && [t containsString:@"视频"]) {
+                  v.hidden = YES;
+                  // 若文字在子 label 上, 连同最近的 UIControl 容器一起隐藏
+                  UIView *p = v.superview;
+                  int up = 0;
+                  while (p && up < 3) {
+                      if ([p isKindOfClass:[UIControl class]]) { p.hidden = YES; break; }
+                      p = p.superview; up++;
+                  }
+                  LOGE([NSString stringWithFormat:@"V74 hide video alert view %@", NSStringFromClass([v class])]);
               }
+              for (UIView *sub in v.subviews) MiloV74HideVideoUI(sub, names);
           }
           static IMP o_v74rtcAlertLoad = NULL;
           static void h_v74rtcAlertLoad(id self, SEL _cmd) {
               if (o_v74rtcAlertLoad) ((void(*)(id, SEL))o_v74rtcAlertLoad)(self, _cmd);
-              for (int i = 0; i < 2; i++) {
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.05 + i * 0.3) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+              LOGE(@"V74 rtc alert viewDidLoad");
+              for (int i = 0; i < 3; i++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.05 + i * 0.35) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                       @try {
                           id v = MiloKVC(self, @"view");
-                          if ([v isKindOfClass:[UIView class]]) MiloV74HideVideoUI((UIView *)v);
+                          if ([v isKindOfClass:[UIView class]]) {
+                              NSMutableArray *names = [NSMutableArray array];
+                              MiloV74HideVideoUI((UIView *)v, names);
+                              LOGE([NSString stringWithFormat:@"V74 rtc alert texts %@", names]);
+                          }
                       } @catch (NSException *e) {}
                   });
               }
@@ -5532,6 +5608,7 @@ jobs:
           static void h_v74convLoad(id self, SEL _cmd) {
               MiloV74Mark("convDidLoad");
               if (o_v74convLoad) ((void(*)(id, SEL))o_v74convLoad)(self, _cmd);
+              MiloV74HideGroupCallBtn(self);
               MiloV74Mark("convDidLoadEnd");
           }
           static IMP o_v74convWill = NULL;
@@ -5544,6 +5621,7 @@ jobs:
           static void h_v74convAppear(id self, SEL _cmd, BOOL a) {
               MiloV74Mark("convAppear");
               if (o_v74convAppear) ((void(*)(id, SEL, BOOL))o_v74convAppear)(self, _cmd, a);
+              MiloV74HideGroupCallBtn(self);
               MiloV74MarkRead(self);
               MiloV74Mark("convAppearEnd");
           }
@@ -5952,11 +6030,15 @@ jobs:
                   id arr = MiloKVC(vm, @"conversationWrapModels");
                   if (![arr isKindOfClass:[NSArray class]]) return;
                   MiloV74LoadPins();
+                  LOGE([NSString stringWithFormat:@"V74 sync models=%lu pins=%lu", (unsigned long)[(NSArray *)arr count], (unsigned long)g_v74Pins.count]);
                   BOOL changed = NO;
+                  static int s_logSync = 0;
+                  BOOL verbose = (s_logSync++ < 3);
                   for (id m in (NSArray *)arr) {
                       id st = MiloKVC(m, @"stick");
                       BOOL on = ([st isKindOfClass:[NSNumber class]] && [(NSNumber *)st boolValue]);
                       NSString *cid = MiloV74ChanId(m);
+                      if (verbose) LOGE([NSString stringWithFormat:@"V74 sync row %@ stick=%d pin=%d", cid ?: @"?", on ? 1 : 0, (cid.length && [g_v74Pins containsObject:cid]) ? 1 : 0]);
                       if (!cid.length) continue;
                       if (on) {
                           if (![g_v74Pins containsObject:cid]) { [g_v74Pins addObject:cid]; changed = YES; LOGE([NSString stringWithFormat:@"V74 pin+ %@", cid]); }
@@ -5966,6 +6048,8 @@ jobs:
                               ((void(*)(id, SEL, BOOL))objc_msgSend)(conv, @selector(setStick:), YES);
                               changed = YES;
                               LOGE([NSString stringWithFormat:@"V74 pin restore %@", cid]);
+                          } else {
+                              LOGE([NSString stringWithFormat:@"V74 pin restore FAIL %@ conv=%@", cid, conv ? NSStringFromClass([conv class]) : @"nil"]);
                           }
                       }
                   }
