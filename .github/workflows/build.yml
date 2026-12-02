@@ -5662,6 +5662,20 @@ jobs:
               } @catch (NSException *e) {}
               return r;
           }
+          #include <fcntl.h>
+          static char g_v74CrashPath[512] = {0};
+          static void MiloV74Sig(int sig) {
+              if (g_v74CrashPath[0]) {
+                  int fd = open(g_v74CrashPath, O_WRONLY | O_APPEND | O_CREAT, 0644);
+                  if (fd >= 0) {
+                      const char *b = "\nV74 SIGNAL\n";
+                      write(fd, b, strlen(b));
+                      close(fd);
+                  }
+              }
+              signal(sig, SIG_DFL);
+              raise(sig);
+          }
           static void MiloV74Uncaught(NSException *e) {
               @try {
                   LOGE([NSString stringWithFormat:@"V74 CRASH %@ | %@ | %@", e.name, e.reason, [e callStackSymbols]]);
@@ -5670,7 +5684,16 @@ jobs:
           static void MiloInstallV74(void) {
               @try {
                   static int onceCrash = 0;
-                  if (!onceCrash) { onceCrash = 1; NSSetUncaughtExceptionHandler(&MiloV74Uncaught); }
+                  if (!onceCrash) {
+                      onceCrash = 1;
+                      NSSetUncaughtExceptionHandler(&MiloV74Uncaught);
+                      NSString *lp = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/milo_v74_crash.log"];
+                      strncpy(g_v74CrashPath, lp.UTF8String ?: "", sizeof(g_v74CrashPath) - 1);
+                      signal(SIGSEGV, MiloV74Sig);
+                      signal(SIGABRT, MiloV74Sig);
+                      signal(SIGBUS, MiloV74Sig);
+                      signal(SIGILL, MiloV74Sig);
+                  }
               } @catch (NSException *e) {}
               @try {
                   Class app = objc_getClass("UIApplication");
