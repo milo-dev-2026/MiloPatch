@@ -5510,25 +5510,30 @@ jobs:
               } @catch (NSException *e) {}
               return nil;
           }
-          static void MiloV74HideVideoUI(UIView *v, NSMutableArray *names) {
+          static void MiloV74CollectVideoViews(UIView *v, NSMutableArray *hits) {
               if (!v) return;
               NSString *t = MiloV74AnyText(v);
-              if (t.length && names && names.count < 40) [names addObject:[NSString stringWithFormat:@"%@:%@", NSStringFromClass([v class]), t]];
-              if (t.length && [t containsString:@"视频"]) {
-                  v.hidden = YES;
-                  // 连同"行容器"一起隐藏: 逐级向上, 高度 <= 70 的矮容器(按钮行)一并隐藏, 避免留空白格
-                  UIView *p = v;
-                  for (int up = 0; up < 3 && p.superview && p.superview != g_v74ScanRoot; up++) {
-                      UIView *par = p.superview;
-                      if ([par isKindOfClass:[UIControl class]] || (par.bounds.size.height > 0 && par.bounds.size.height <= 70)) {
-                          par.hidden = YES;
-                          par.alpha = 0;
-                      }
-                      p = par;
+              if (t.length && [t containsString:@"视频"]) [hits addObject:v];
+              for (UIView *s in v.subviews) MiloV74CollectVideoViews(s, hits);
+          }
+          static void MiloV74HideVideoUI(UIView *v, NSMutableArray *names) {
+              if (!v) return;
+              NSMutableArray *hits = [NSMutableArray array];
+              MiloV74CollectVideoViews(v, hits);
+              for (UIView *h in hits) {
+                  if (names && names.count < 40) [names addObject:[NSString stringWithFormat:@"%@:%@", NSStringFromClass([h class]), MiloV74AnyText(h) ?: @""]];
+                  // 从父视图直接移出(而不是 hidden), 彻底释放占位空间, 不留空白格
+                  UIView *target = h;
+                  for (int up = 0; up < 3 && target.superview && target.superview != v && target.superview != g_v74ScanRoot; up++) {
+                      UIView *p = target.superview;
+                      if ([p isKindOfClass:[UIControl class]] || (p.bounds.size.height > 0 && p.bounds.size.height <= 70)) target = p;
+                      else break;
                   }
-                  LOGE([NSString stringWithFormat:@"V74 hide video alert view %@", NSStringFromClass([v class])]);
+                  @try {
+                      LOGE([NSString stringWithFormat:@"V74 remove video view %@", NSStringFromClass([target class])]);
+                      [target removeFromSuperview];
+                  } @catch (NSException *e) { target.hidden = YES; }
               }
-              for (UIView *sub in v.subviews) MiloV74HideVideoUI(sub, names);
           }
           static IMP o_v74rtcAlertLoad = NULL;
           static void h_v74rtcAlertLoad(id self, SEL _cmd) {
@@ -5571,14 +5576,19 @@ jobs:
           }
           // #1 置顶持久化: 本地记住置顶会话, 冷启动/回后台都能恢复
           static NSMutableSet *g_v74Pins = nil;
+          // 持久化改存 Documents 文件: 退出登录/重登不会被 UserDefaults 清理掉
+          static NSString *MiloV74DocPath(NSString *name) {
+              return [NSHomeDirectory() stringByAppendingPathComponent:[@"Documents/" stringByAppendingString:name]];
+          }
           static void MiloV74LoadPins(void) {
               if (g_v74Pins) return;
-              NSArray *a = [[NSUserDefaults standardUserDefaults] arrayForKey:@"milo_pin_ch"];
+              NSArray *a = [NSArray arrayWithContentsOfFile:MiloV74DocPath(@"milo_pins.plist")];
+              if (!a) a = [[NSUserDefaults standardUserDefaults] arrayForKey:@"milo_pin_ch"];
               g_v74Pins = a ? [NSMutableSet setWithArray:a] : [NSMutableSet set];
           }
           static void MiloV74SavePins(void) {
               if (!g_v74Pins) return;
-              [[NSUserDefaults standardUserDefaults] setObject:[g_v74Pins allObjects] forKey:@"milo_pin_ch"];
+              [[g_v74Pins allObjects] writeToFile:MiloV74DocPath(@"milo_pins.plist") atomically:YES];
           }
           static BOOL MiloV74IsPinned(id m) {
               @try {
@@ -5677,12 +5687,13 @@ jobs:
           // v74j: 已读时间持久化, 冷启动后依然生效(解决重启后红点回退)
           static void MiloV74LoadRead(void) {
               if (g_v74Read) return;
-              NSDictionary *d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"milo_read_ts"];
+              NSDictionary *d = [NSDictionary dictionaryWithContentsOfFile:MiloV74DocPath(@"milo_reads.plist")];
+              if (!d) d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"milo_read_ts"];
               g_v74Read = d ? [d mutableCopy] : [NSMutableDictionary dictionary];
           }
           static void MiloV74SaveRead(void) {
               if (!g_v74Read) return;
-              [[NSUserDefaults standardUserDefaults] setObject:g_v74Read forKey:@"milo_read_ts"];
+              [g_v74Read writeToFile:MiloV74DocPath(@"milo_reads.plist") atomically:YES];
           }
           static void MiloV74MarkRead(id vc) {
               @try {
@@ -5925,6 +5936,30 @@ jobs:
               if (o_v74ctUnion) ((void(*)(id, SEL, id))o_v74ctUnion)(self, _cmd, a);
               Milo13FilterContacts(self);
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ Milo13FilterContacts(self); });
+          }
+          // 通讯录: 用行高 0 直接隐藏"加入群聊"下方那条系统账号(数据层被 App 反复重建, 只能显示层兜底)
+          static IMP o_v74ctHeight = NULL;
+          static CGFloat h_v74ctHeight(id self, SEL _cmd, UITableView *tv, NSIndexPath *ip) {
+              CGFloat h = 44.0;
+              if (o_v74ctHeight) h = ((CGFloat(*)(id, SEL, UITableView *, NSIndexPath *))o_v74ctHeight)(self, _cmd, tv, ip);
+              @try {
+                  id items = MiloKVC(self, @"items");
+                  if (![items isKindOfClass:[NSArray class]]) return h;
+                  NSArray *all = (NSArray *)items;
+                  if ((NSInteger)all.count <= ip.section) return h;
+                  id sec = all[ip.section];
+                  if (![sec isKindOfClass:[NSArray class]]) return h;
+                  NSArray *rows = (NSArray *)sec;
+                  if (ip.row < 0 || (NSInteger)rows.count <= ip.row) return h;
+                  id it = rows[ip.row];
+                  NSString *cn = NSStringFromClass([it class]);
+                  NSString *tt = MiloItemTitle(it) ?: @"";
+                  if ([cn containsString:@"HeaderItem"] && [tt isEqualToString:@"系统账号"]) {
+                      LOGE(@"V74 contacts hide sys header row");
+                      return 0.01;
+                  }
+              } @catch (NSException *e) {}
+              return h;
           }
           static IMP o_v74ctWill = NULL;
           static void h_v74ctWill(id self, SEL _cmd, BOOL a) {
@@ -6198,6 +6233,17 @@ jobs:
           }
 
           // #2 会话红点: 只隐藏 badge 视图, 不写模型
+          // 首次渲染就压掉已读红点(不等 sync 完成)
+          static IMP o_v74cellRefreshB = NULL;
+          static void h_v74cellRefreshB(id self, SEL _cmd, id model) {
+              if (o_v74cellRefreshB) ((void(*)(id, SEL, id))o_v74cellRefreshB)(self, _cmd, model);
+              @try {
+                  if (model && MiloV74WasRead(model)) {
+                      id bv = MiloKVC(self, @"badgeView");
+                      if ([bv isKindOfClass:[UIView class]]) ((UIView *)bv).hidden = YES;
+                  }
+              } @catch (NSException *e) {}
+          }
           // 注意: refreshUnread: 带一个参数(v24@0:8@16), 必须原样透传, 否则原实现拿到野指针会闪退
           static IMP o_v74cellUnread = NULL;
           static void h_v74cellUnread(id self, SEL _cmd, id arg) {
@@ -6263,12 +6309,14 @@ jobs:
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
                   Class lcell = objc_getClass("WKConversationListCell");
                   if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
+                  if (lcell && !o_v74cellRefreshB) patch(lcell, sel_registerName("refreshWithModel:"), (void *)h_v74cellRefreshB, (void **)&o_v74cellRefreshB);
 
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
                       if (!o_v74ctUnion) patch(ctvc, sel_registerName("addUnionItems:"), (void *)h_v74ctUnion, (void **)&o_v74ctUnion);
                       if (!o_v74ctHeader) patch(ctvc, sel_registerName("refreshContactsHeader"), (void *)h_v74ctHeader, (void **)&o_v74ctHeader);
                       if (!o_v74ctWill) patch(ctvc, sel_registerName("viewWillAppear:"), (void *)h_v74ctWill, (void **)&o_v74ctWill);
+                      if (!o_v74ctHeight) patch(ctvc, sel_registerName("tableView:heightForRowAtIndexPath:"), (void *)h_v74ctHeight, (void **)&o_v74ctHeight);
                       if (!o_v74ctSort) patch(ctvc, sel_registerName("sortAndGroup:"), (void *)h_v74ctSort, (void **)&o_v74ctSort);
                   }
                   Class fgv = objc_getClass("WKFuncGroupView");
