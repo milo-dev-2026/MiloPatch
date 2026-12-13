@@ -4483,6 +4483,7 @@ jobs:
               return (o != nil) && [o respondsToSelector:sel_registerName(s)];
           }
           // 特殊群(西安修车大队)的灰色系统通知消息(邀请/改名/退群/截图/移除等)一律屏蔽
+          static NSString *MiloV74ChanId(id o);
           static NSMutableSet *g_sysHideGroups = nil;
           static BOOL MiloV74ChannelIsSpecialGroup(NSString *cid) {
               if (!cid.length) return NO;
@@ -4493,7 +4494,7 @@ jobs:
                   id sdk = ((id(*)(id, SEL))objc_msgSend)(sdkC, sel_registerName("shared"));
                   id chMgr = [sdk valueForKey:@"channelManager"];
                   if (!chMgr) return NO;
-                  SEL gs = sel_registerName(@"getChannel:channelType:");
+                  SEL gs = sel_registerName("getChannel:channelType:");
                   if (![chMgr respondsToSelector:gs]) return NO;
                   id ch = ((id(*)(id, SEL, id, int))objc_msgSend)(chMgr, gs, cid, 1);
                   if (!ch) return NO;
