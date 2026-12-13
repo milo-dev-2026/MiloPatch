@@ -3792,10 +3792,14 @@ jobs:
               LOGE([NSString stringWithFormat:@"LOGIN-DIAG pushDeviceCheckVC param=%@", v ?: @"(nil)"]);
               if (o_diagPushDeviceCheck) ((void(*)(id, SEL, id))o_diagPushDeviceCheck)(self, _cmd, v);
           }
-          static void h_diagLogin(id self, SEL _cmd, id a, id b) {
-              LOGE([NSString stringWithFormat:@"LOGIN-DIAG login phone=%@ pwdLen=%lu",
-                    a ?: @"(nil)", (unsigned long)[(NSString *)b length]]);
-              if (o_diagLogin) ((void(*)(id, SEL, id, id))o_diagLogin)(self, _cmd, a, b);
+          static id h_diagLogin(id self, SEL _cmd, id a, id b) {
+              // 注意: -[WKLoginVM login:password:] 的返回值是对象(@32@0:8@16@24), 必须原样返回
+              @try {
+                  LOGE([NSString stringWithFormat:@"LOGIN-DIAG login phone=%@ pwdLen=%lu",
+                        a ?: @"(nil)", (unsigned long)MiloDiagLen(b)]);
+              } @catch (NSException *e) {}
+              if (o_diagLogin) return ((id(*)(id, SEL, id, id))o_diagLogin)(self, _cmd, a, b);
+              return nil;
           }
           static void MiloInstallLoginDiag(void) {
               Class resp = objc_getClass("WKLoginResp");
