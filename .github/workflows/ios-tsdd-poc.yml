@@ -1,0 +1,83 @@
+name: ios-tsdd-poc
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - name: Env
+        run: |
+          xcodebuild -version
+          pod --version || true
+          sw_vers
+
+      - name: Fetch TangSengDaoDao iOS source
+        run: |
+          git clone --depth 1 https://github.com/TangSengDaoDao/TangSengDaoDaoiOS.git tsdd
+          cd tsdd
+          ls -la
+          echo "--- workspace ---"
+          ls -la TangSengDaoDaoiOS.xcworkspace || true
+          echo "--- schemes ---"
+          xcodebuild -workspace TangSengDaoDaoiOS.xcworkspace -list || true
+
+      - name: CocoaPods install
+        run: |
+          cd tsdd
+          pod install --no-repo-update || pod install || true
+          ls -la TangSengDaoDaoiOS.xcworkspace
+
+      - name: Patch bundle id and display name
+        run: |
+          cd tsdd
+          PLIST=$(find . -path ./Pods -prune -o -name "Info.plist" -print | grep -v Pods | head -5)
+          echo "plists: $PLIST"
+          for p in $PLIST; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" "$p" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" "$p" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Set :CFBundleName Milo" "$p" 2>/dev/null || true
+          done
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" TangSengDaoDaoiOS/Info.plist 2>/dev/null || true
+          grep -r "PRODUCT_BUNDLE_IDENTIFIER" TangSengDaoDaoiOS.xcodeproj/project.pbxproj | head -5 || true
+          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = com.milo.im;/g' TangSengDaoDaoiOS.xcodeproj/project.pbxproj || true
+
+      - name: Build unsigned
+        run: |
+          cd tsdd
+          set -o pipefail
+          xcodebuild \
+            -workspace TangSengDaoDaoiOS.xcworkspace \
+            -scheme TangSengDaoDaoiOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build.log | tail -60
+
+      - name: Package IPA
+        run: |
+          cd tsdd
+          APP=$(find dd/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          ls -la "$APP" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" "$APP/Info.plist" || true
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry MiloTsdd-unsigned.ipa Payload
+          ls -lh MiloTsdd-unsigned.ipa
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiloTsdd-unsigned
+          path: |
+            tsdd/out/MiloTsdd-unsigned.ipa
+            tsdd/build.log
+          if-no-files-found: warn
