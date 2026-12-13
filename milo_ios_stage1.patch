@@ -1,0 +1,236 @@
+--- a/TangSengDaoDao/AppDelegate.m
++++ b/TangSengDaoDao/AppDelegate.m
+@@ -16,8 +16,8 @@
+ #import "SELUpdateAlert.h"
+ 
+ 
+-#define SERVER_IP @"api.botgate.cn" // xxx.xxx.xx.xx:8090
+-#define HTTPS_ON true // https开关
++#define SERVER_IP @"101.35.120.27:8090"
++#define HTTPS_ON false // Milo 测试环境使用现网 Flask HTTP 接口
+ 
+ 
+ #define BASE_URL [NSString stringWithFormat:@"%@://%@/v1/",HTTPS_ON?@"https":@"http",SERVER_IP]
+--- a/TangSengDaoDao/Info.plist
++++ b/TangSengDaoDao/Info.plist
+@@ -5,7 +5,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>china</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>唐僧叨叨</string>
++	<string>Milo</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>$(EXECUTABLE_NAME)</string>
+ 	<key>CFBundleIdentifier</key>
+@@ -33,7 +33,7 @@
+ 			<string>webchat</string>
+ 			<key>CFBundleURLSchemes</key>
+ 			<array>
+-				<string>botgate</string>
++				<string>miloApp</string>
+ 			</array>
+ 		</dict>
+ 	</array>
+@@ -41,8 +41,6 @@
+ 	<string>$(CURRENT_PROJECT_VERSION)</string>
+ 	<key>LSApplicationQueriesSchemes</key>
+ 	<array>
+-		<string>weixin</string>
+-		<string>weixinULAPI</string>
+ 		<string>iosamap</string>
+ 		<string>baidumap</string>
+ 		<string>qqmap</string>
+@@ -57,32 +55,32 @@
+ 		<true/>
+ 	</dict>
+ 	<key>NSCameraUsageDescription</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问相机﻿﻿，用于拍照聊天和扫一扫加好友</string>
++	<string>“Milo”需要您的同意,才能访问相机﻿﻿，用于拍照聊天和扫一扫加好友</string>
+ 	<key>NSContactsUsageDescription</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问通讯录,用于添加新的朋友聊天</string>
++	<string>“Milo”需要您的同意,才能访问通讯录,用于添加新的朋友聊天</string>
+ 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
++	<string>“Milo”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
+ 	<key>NSLocationAlwaysUsageDescription</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
++	<string>“Milo”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
+ 	<key>NSLocationUsageDescriptionApp</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
++	<string>“Milo”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
+ 	<key>NSLocationWhenInUseUsageDescription</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
++	<string>“Milo”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
+ 	<key>NSMicrophoneUsageDescription</key>
+-	<string>“唐僧叨叨”想访问您的麦克风，用于聊天和视频</string>
++	<string>“Milo”想访问您的麦克风，用于聊天和视频</string>
+ 	<key>NSMicrophoneUsageDescriptionApp</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问麦克风﻿﻿﻿，用于聊天和视频</string>
++	<string>“Milo”需要您的同意,才能访问麦克风﻿﻿﻿，用于聊天和视频</string>
+ 	<key>NSPhotoLibraryAddUsageDescription</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
++	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
+ 	<key>NSPhotoLibraryUsageDescription</key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
++	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
+ 	<key>Privacy - Photo Library Additions Usage Description
+         
+         
+         Privacy - Photo Library Additions Usage Description
+         
+     </key>
+-	<string>“唐僧叨叨”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
++	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
+ 	<key>UIBackgroundModes</key>
+ 	<array>
+ 		<string>fetch</string>
+--- a/Modules/WuKongBase/WuKongBase/Classes/WKAppConfig.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/WKAppConfig.m
+@@ -27,10 +27,10 @@
+ -(instancetype) init {
+     self = [super init];
+     if(self) {
+-        self.appName = @"唐僧叨叨";
+-        self.shortName = @"WuKong ID";
++        self.appName = @"Milo";
++        self.shortName = @"Milo ID";
+         self.appID = @""; // appstore的id
+-        self.appSchemaPrefix = @"wukong";
++        self.appSchemaPrefix = @"milo";
+         self.clusterOn = YES;
+         
+          // ---------- 基础配置 ----------
+--- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
+@@ -218,7 +218,6 @@
+     [self.messageRegitry registerCellClass:[WKImageMessageCell class] forMessageContentClass:[WKImageContent class]]; // 图片消息
+     [self.messageRegitry registerCellClass:[WKVoiceMessageCell class] forMessageContentClass:[WKVoiceContent class]]; // 语音消息
+ //    [self.messageRegitry registerCellClass:[WKSystemMessageCell class] forMessageContentClass:[WKSystemContent class]]; // 系统消息
+-    [self.messageRegitry registerCellClass:[WKGIFMessageCell class] forMessageContentClass:[WKGIFContent class]]; // GIF消息
+     [self.messageRegitry registerCellClass:[WKCardCell class] forMessageContentClass:[WKCardContent class]]; // 名片消息
+      [self.messageRegitry registerCellClass:[WKTypingMessageCell class] forMessageContentClass:[WKTypingContent class]]; // 输入中...
+     [self.messageRegitry registerCellClass:WKMergeForwardCell.class forMessageContentClass:WKMergeForwardContent.class];
+@@ -226,9 +225,6 @@
+     [self.messageRegitry registerCellClass:[WKHistorySplitTipCell class] forMessageContentClass:[WKHistorySplitTipContent class]];
+     [self.messageRegitry registerCellClass:[WKEndToEndEncryptHitCell class] forMessageContentClass:[WKEndToEndEncryptHitContent class]]; // 端对端加密提示
+     [self.messageRegitry registerCellClass:[WKSignalErrorCell class] forMessageContentClass:[WKSignalErrorContent class]]; // 解密失败
+-    [self.messageRegitry registerCellClass:WKScreenshotCell.class forMessageContentClass:WKScreenshotContent.class]; // 截屏通知
+-    [self.messageRegitry registerCellClass:WKLottieStickerCell.class forMessageContentClass:WKLottieStickerContent.class]; // lottie格式的贴图
+-    [self.messageRegitry registerCellClass:WKEmojiStickerCell.class forMessageContentClass:WKEmojiStickerContent.class];
+ }
+ 
+ -(void) traceConfig {
+@@ -1144,15 +1140,6 @@
+ //        return gifContentView;
+ //    } category:WKPOINT_CATEGORY_PANELCONTENT sort:1000];
+     
+-    // 跳到表情收藏
+-    [self setMethod:WKPOINT_TO_STICKER_COLLECTION handler:^id _Nullable(id  _Nonnull param) {
+-        WKStickerCollectionVC *vc = [WKStickerCollectionVC new];
+-        [vc setDataArray:param[@"data"]];
+-        [[WKNavigationManager shared] pushViewController:vc animated:YES];
+-        return nil;
+-    }];
+-    
+-    
+     // 更多面板
+     [self setMethod:WKPOINT_PANEL_MORE handler:^id _Nullable(id  _Nonnull param) {
+         id<WKConversationContext> context = param[@"context"];
+@@ -1172,38 +1159,6 @@
+     } category:WKPOINT_CATEGORY_CONVERSATION_INPUT_TEXT_RESPOND];
+     
+     // ---------- 消息长按菜单 ----------
+-    //收藏表情
+-    [self setMethod:WKPOINT_LONGMENUS_ADDEMOJI handler:^id _Nullable(id  _Nonnull param) {
+-        WKMessageModel *message = param[@"message"];
+-        NSString *path;
+-        if(message.message.contentType == WK_GIF) {
+-            WKGIFContent *gifContent = (WKGIFContent*)message.content;
+-            path = gifContent.url;
+-        }else if(message.message.contentType == WK_LOTTIE_STICKER) {
+-            WKLottieStickerContent *content = (WKLottieStickerContent *)message.content;
+-            path = content.url;
+-        }
+-        if(!path) {
+-            return nil;
+-        }
+-        
+-        // 判断此表情是否已收藏
+-       NSArray<WKSticker*> *stickers = WKApp.shared.collectStickers;
+-        if(stickers && stickers.count>0) {
+-            for (WKSticker *sticker in stickers) {
+-                if([sticker.path isEqualToString:path]) {
+-                    return nil;
+-                }
+-            }
+-        }
+-
+-        UIImage *icon = [GenerateImageUtils generateTintedImgWithImage:[weakSelf imageName:@"Conversation/ContextMenu/Favorites"] color:weakSelf.config.contextMenu.primaryColor backgroundColor:nil];
+-        return [WKMessageLongMenusItem initWithTitle:LLangW(@"添加表情", weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
+-            [[WKMessageManager shared] collectExpressions:message];
+-        }];
+-        return nil;
+-    } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:5000];
+-    
+     // 回复
+     [self setMethod:WKPOINT_LONGMENUS_REPLY handler:^id _Nullable(id  _Nonnull param) {
+         WKMessageModel *message = param[@"message"];
+@@ -1424,12 +1379,6 @@
+     
+     
+     // ---------- 我的  ----------
+-    // PC端
+-    [self setMethod:WKPOINT_ME_WEB handler:^id _Nullable(id  _Nonnull param) {
+-        return [WKMeItem initWithTitle:LLangW(@"网页端",weakSelf) icon:[weakSelf imageName:@"Me/Index/IconPC"] nextSectionHeight:10.0f onClick:^{
+-            [[WKNavigationManager shared] pushViewController:[WKWebClientInfoVC new] animated:YES];
+-        }];
+-    } category:WKPOINT_CATEGORY_ME sort:18000];
+     // 新消息通知
+     [self setMethod:WKPOINT_ME_NEWMSGNOTICE handler:^id _Nullable(id  _Nonnull param) {
+         return [WKMeItem initWithTitle:LLangW(@"新消息通知",weakSelf) icon:[weakSelf imageName:@"Me/Index/IconNotify"] onClick:^{
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationView.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationView.m
+@@ -117,9 +117,6 @@
+     // input需要在tableview后添加
+     [self.inputParentView addSubview:self.input];
+     
+-    // 安装表情贴图
+-    [[WKStickerManager shared] setupIfNeed];
+-    
+     [self addSubview:self.topView];
+     
+ }
+@@ -131,8 +128,6 @@
+         [self.input becomeFirstResponder]; // 弹出键盘
+         self.keepKeyboard = false;
+     }
+-    // 截屏通知
+-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(userDidTakeScreenshot) name:UIApplicationUserDidTakeScreenshotNotification object:nil];
+     if(self.inputParentView != self) {
+         [self.inputParentView addSubview:self.input];
+     }
+@@ -160,12 +155,6 @@
+     
+ }
+ -(void) viewDidDisappear {
+-    // 截屏通知
+-    if(WKApp.shared.config.takeScreenshotOn) {
+-        [[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationUserDidTakeScreenshotNotification object:nil];
+-    }
+-   
+-   
+ }
+ 
+ -(void) requestMembers {
+@@ -296,11 +285,6 @@
+         
+ }
+ 
+-
+-// 用户截屏
+--(void) userDidTakeScreenshot {
+-    [self.conversationContext sendMessage:WKScreenshotContent.new];
+-}
+ 
+ -(void) requestSetUnreadIfNeed {
+     WKConversation *conversation = [[WKSDK shared].conversationManager getConversation:self.channel];
