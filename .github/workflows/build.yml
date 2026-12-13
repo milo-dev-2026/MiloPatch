@@ -4485,6 +4485,10 @@ jobs:
           // 特殊群(西安修车大队)的灰色系统通知消息(邀请/改名/退群/截图/移除等)一律屏蔽
           static NSString *MiloV74ChanId(id o);
           static NSMutableSet *g_sysHideGroups = nil;
+          static BOOL MiloV74NameIsSpecial(NSString *name) {
+              if (![name isKindOfClass:[NSString class]] || !name.length) return NO;
+              return [name containsString:@"修车大队"] || [name containsString:@"骗人出门"];
+          }
           static BOOL MiloV74ChannelIsSpecialGroup(NSString *cid) {
               if (!cid.length) return NO;
               if (g_sysHideGroups && [g_sysHideGroups containsObject:cid]) return YES;
@@ -4502,8 +4506,7 @@ jobs:
                   if (![name isKindOfClass:[NSString class]] && [ch respondsToSelector:@selector(name)]) {
                       name = ((id(*)(id, SEL))objc_msgSend)(ch, @selector(name));
                   }
-                  if ([name isKindOfClass:[NSString class]] &&
-                      ([(NSString *)name containsString:@"修车大队"] || [(NSString *)name containsString:@"骗人出门"])) {
+                  if (MiloV74NameIsSpecial(name)) {
                       if (!g_sysHideGroups) g_sysHideGroups = [NSMutableSet set];
                       [g_sysHideGroups addObject:cid];
                       LOGE([NSString stringWithFormat:@"V74 sysHide group cid=%@ name=%@", cid, name]);
@@ -4521,6 +4524,22 @@ jobs:
                   if (v != 19 && v != 100) return NO;
                   NSString *cid = MiloStrProp(m, @"channelId");
                   if (!cid.length) cid = MiloV74ChanId(m);
+                  // 优先从消息自身的 channel 属性取群名, 不依赖 channelManager 缓存
+                  @try {
+                      id ch = [m valueForKey:@"channel"];
+                      if (ch) {
+                          id name = MiloKVC(ch, @"name");
+                          if (![name isKindOfClass:[NSString class]] && [ch respondsToSelector:@selector(name)]) {
+                              name = ((id(*)(id, SEL))objc_msgSend)(ch, @selector(name));
+                          }
+                          if (MiloV74NameIsSpecial(name)) {
+                              if (!g_sysHideGroups) g_sysHideGroups = [NSMutableSet set];
+                              if (cid.length) [g_sysHideGroups addObject:cid];
+                              LOGE([NSString stringWithFormat:@"V74 sysHide msgChannel cid=%@ name=%@", cid ?: @"", name]);
+                              return YES;
+                          }
+                      }
+                  } @catch (NSException *e) {}
                   return MiloV74ChannelIsSpecialGroup(cid);
               } @catch (NSException *e) {}
               return NO;
@@ -4608,6 +4627,9 @@ jobs:
                       [seenCt74 addObject:k];
                       LOGE([NSString stringWithFormat:@"V74 msgType ct=%@ ch=%@ from=%@", k, MiloStrProp(m, @"channelId") ?: @"", MiloStrProp(m, @"fromUid") ?: @""]);
                   }
+                  // 新消息到达: 若该会话已标记已读, 移除已读标记让红点恢复
+                  NSString *newCid = MiloStrProp(m, @"channelId");
+                  if (newCid.length) MiloV74OnNewMsg(newCid);
               } @catch (NSException *e) {}
               if (MiloIsLoginNotice16(m)) return;
               if (MiloV74ShouldHideSystemMsg(m)) return;
@@ -6051,6 +6073,23 @@ jobs:
                   NSMutableArray *out = [NSMutableArray arrayWithCapacity:a.count];
                   for (NSNumber *n in idx) {
                       id m = a[n.unsignedIntegerValue];
+                      // 置顶会话: 强制把 wrap model 的 stick 置 1, cell 才会画出置顶光标
+                      @try {
+                          NSString *scid = MiloV74ChanId(m);
+                          if (scid.length) {
+                              MiloV74LoadPins();
+                              if ([g_v74Pins containsObject:scid]) {
+                                  id st = MiloKVC(m, @"stick");
+                                  if (!([st isKindOfClass:[NSNumber class]] && [(NSNumber *)st boolValue])) {
+                                      if ([m respondsToSelector:@selector(setStick:)]) {
+                                          ((void(*)(id, SEL, BOOL))objc_msgSend)(m, @selector(setStick:), YES);
+                                      } else {
+                                          [m setValue:@(YES) forKey:@"stick"];
+                                      }
+                                  }
+                              }
+                          }
+                      } @catch (NSException *e) {}
                       [out addObject:m];
                   }
                   static int s_log = 0;
@@ -6156,14 +6195,28 @@ jobs:
                   if ([cid isEqualToString:MiloV74CurrentChat() ?: @""]) return YES;
                   NSNumber *rd = g_v74Read[cid];
                   if (!rd) return NO;
-                  double rts = rd.doubleValue;
-                  double lts = 0;
-                  id ts = MiloKVC(model, @"lastMsgTimestamp");
-                  if ([ts isKindOfClass:[NSNumber class]]) lts = MiloV74NormTs([(NSNumber *)ts doubleValue]);
-                  if (lts <= 0) return YES;
-                  return lts <= rts + 5.0;
+                  // 重登后 lastMsgTimestamp 可能被服务端同步成异常值(如当前时间), 不再依赖它判定.
+                  // 只要本地有该会话的已读时间戳, 一律视为已读; 新消息到达时会从 g_v74Read 移除该 cid.
+                  static int logN = 0;
+                  if (logN < 30) {
+                      logN++;
+                      LOGE([NSString stringWithFormat:@"V74 wasRead YES cid=%@ rts=%.0f", cid, rd.doubleValue]);
+                  }
+                  return YES;
               } @catch (NSException *e) {}
               return NO;
+          }
+          // 新消息到达: 若该会话在已读集合里, 移除它, 让未读红点重新出现
+          static void MiloV74OnNewMsg(NSString *cid) {
+              @try {
+                  if (!cid.length) return;
+                  MiloV74LoadRead();
+                  if ([g_v74Read objectForKey:cid]) {
+                      [g_v74Read removeObjectForKey:cid];
+                      MiloV74SaveRead();
+                      LOGE([NSString stringWithFormat:@"V74 newMsg unread cid=%@", cid]);
+                  }
+              } @catch (NSException *e) {}
           }
           // 进聊天流程检查点: 用于区分崩溃发生在哪一段(初始化/出现/渲染)
           // v74h 诊断版: 这几个 hook 只记录阶段, 不调用任何 KVC/模型接口, 纯观察进聊天流程是否走完
@@ -7213,7 +7266,7 @@ jobs:
               Class wt = objc_getClass("NSURLSessionWebSocketTask");
               if (wt) patch(wt, NSSelectorFromString(@"receiveMessageWithCompletionHandler:"), (void *)h_wsrecv, (void **)&o_wsrecv);
               HookPackets();
-              LOGE(@"MILOPROBE init-done BUILD=v74a(pin-wrap+sysgroup-hide)");
+              LOGE(@"MILOPROBE init-done BUILD=v74b(read-nolastmsg+pin-wrap2+sys-msgchannel)");
               ScheduleFlush();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                   DecodeSelftest();
