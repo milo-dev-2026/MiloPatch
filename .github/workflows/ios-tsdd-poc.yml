@@ -55,6 +55,11 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im.NotificationService" NotificationService/Info.plist || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im.NotificationContent" NotificationContent/Info.plist || true
 
+      - name: Add Milo share extension target
+        run: |
+          cd tsdd
+          ruby milo_share_target.rb TangSengDaoDaoiOS.xcodeproj/project.pbxproj
+
       - name: Patch AFNetworking private header
         run: |
           cd tsdd
