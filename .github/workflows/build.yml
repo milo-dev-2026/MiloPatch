@@ -4482,6 +4482,48 @@ jobs:
           static BOOL MILO16_has(id o, const char *s) {
               return (o != nil) && [o respondsToSelector:sel_registerName(s)];
           }
+          // 特殊群(西安修车大队)的灰色系统通知消息(邀请/改名/退群/截图/移除等)一律屏蔽
+          static NSMutableSet *g_sysHideGroups = nil;
+          static BOOL MiloV74ChannelIsSpecialGroup(NSString *cid) {
+              if (!cid.length) return NO;
+              if (g_sysHideGroups && [g_sysHideGroups containsObject:cid]) return YES;
+              @try {
+                  Class sdkC = objc_getClass("WKSDK");
+                  if (!sdkC) return NO;
+                  id sdk = ((id(*)(id, SEL))objc_msgSend)(sdkC, sel_registerName("shared"));
+                  id chMgr = [sdk valueForKey:@"channelManager"];
+                  if (!chMgr) return NO;
+                  SEL gs = sel_registerName(@"getChannel:channelType:");
+                  if (![chMgr respondsToSelector:gs]) return NO;
+                  id ch = ((id(*)(id, SEL, id, int))objc_msgSend)(chMgr, gs, cid, 1);
+                  if (!ch) return NO;
+                  id name = MiloKVC(ch, @"name");
+                  if (![name isKindOfClass:[NSString class]] && [ch respondsToSelector:@selector(name)]) {
+                      name = ((id(*)(id, SEL))objc_msgSend)(ch, @selector(name));
+                  }
+                  if ([name isKindOfClass:[NSString class]] &&
+                      ([(NSString *)name containsString:@"修车大队"] || [(NSString *)name containsString:@"骗人出门"])) {
+                      if (!g_sysHideGroups) g_sysHideGroups = [NSMutableSet set];
+                      [g_sysHideGroups addObject:cid];
+                      LOGE([NSString stringWithFormat:@"V74 sysHide group cid=%@ name=%@", cid, name]);
+                      return YES;
+                  }
+              } @catch (NSException *e) {}
+              return NO;
+          }
+          static BOOL MiloV74ShouldHideSystemMsg(id m) {
+              @try {
+                  if (!m) return NO;
+                  id ct = MiloKVC(m, @"contentType");
+                  if (![ct isKindOfClass:[NSNumber class]]) return NO;
+                  long long v = [(NSNumber *)ct longLongValue];
+                  if (v != 19 && v != 100) return NO;
+                  NSString *cid = MiloStrProp(m, @"channelId");
+                  if (!cid.length) cid = MiloV74ChanId(m);
+                  return MiloV74ChannelIsSpecialGroup(cid);
+              } @catch (NSException *e) {}
+              return NO;
+          }
           static BOOL MiloIsLoginNotice16(id m) {
               @try {
                   if (!m) return NO;
@@ -4503,9 +4545,10 @@ jobs:
               int dropped = 0;
               for (id m in (NSArray *)msgs) {
                   if (MiloIsLoginNotice16(m)) { dropped++; continue; }
+                  if (MiloV74ShouldHideSystemMsg(m)) { dropped++; continue; }
                   [out addObject:m];
               }
-              if (dropped) LOGE([NSString stringWithFormat:@"RE16 drop loginNotice x%d", dropped]);
+              if (dropped) LOGE([NSString stringWithFormat:@"RE16 drop loginNotice/sysMsg x%d", dropped]);
               return dropped ? (id)out : msgs;
           }
           static IMP g_handleMsgs16 = NULL;
@@ -4566,10 +4609,12 @@ jobs:
                   }
               } @catch (NSException *e) {}
               if (MiloIsLoginNotice16(m)) return;
+              if (MiloV74ShouldHideSystemMsg(m)) return;
               if (g_mlAdd16) ((void(*)(id, SEL, id))g_mlAdd16)(self, _cmd, m);
           }
           static void h_mlIns16(id self, SEL _cmd, id m) {
               if (MiloIsLoginNotice16(m)) return;
+              if (MiloV74ShouldHideSystemMsg(m)) return;
               if (g_mlIns16) ((void(*)(id, SEL, id))g_mlIns16)(self, _cmd, m);
           }
           static void h_mlAdds16(id self, SEL _cmd, id a0) {
@@ -6613,6 +6658,15 @@ jobs:
                       if (on) {
                           if (![g_v74Pins containsObject:cid]) { [g_v74Pins addObject:cid]; changed = YES; LOGE([NSString stringWithFormat:@"V74 pin+ %@", cid]); }
                       } else if ([g_v74Pins containsObject:cid]) {
+                          // 会话列表 cell 实际读的是 wrap model 自己的 stick, 仅改 conversation._stick 不够,
+                          // 必须同步把 wrap model 的 stick 置 1, 否则重启后置顶光标不显示, 点进会话重排才恢复.
+                          @try {
+                              if ([m respondsToSelector:@selector(setStick:)]) {
+                                  ((void(*)(id, SEL, BOOL))objc_msgSend)(m, @selector(setStick:), YES);
+                              } else {
+                                  [m setValue:@(YES) forKey:@"stick"];
+                              }
+                          } @catch (NSException *e) {}
                           id conv = MiloKVC(m, @"getConversation");
                           if (conv && [conv respondsToSelector:@selector(setStick:)]) {
                               ((void(*)(id, SEL, BOOL))objc_msgSend)(conv, @selector(setStick:), YES);
@@ -6622,7 +6676,8 @@ jobs:
                               changed = YES;
                               LOGE([NSString stringWithFormat:@"V74 pin restore %@ stick=%@", cid, MiloKVC(conv, @"stick")]);
                           } else {
-                              LOGE([NSString stringWithFormat:@"V74 pin restore FAIL %@ conv=%@", cid, conv ? NSStringFromClass([conv class]) : @"nil"]);
+                              changed = YES;
+                              LOGE([NSString stringWithFormat:@"V74 pin restore wrapOnly %@ stick=%@", cid, MiloKVC(m, @"stick")]);
                           }
                       }
                   }
@@ -6658,6 +6713,25 @@ jobs:
                   if (model && MiloV74WasRead(model)) {
                       id bv = MiloKVC(self, @"badgeView");
                       if ([bv isKindOfClass:[UIView class]]) ((UIView *)bv).hidden = YES;
+                  }
+                  // 置顶兜底: 本地记录已置顶但 model.stick 还是 0, 强制置 1 让 cell 画出置顶光标
+                  if (model) {
+                      NSString *cid = MiloV74ChanId(model);
+                      if (cid.length) {
+                          MiloV74LoadPins();
+                          if ([g_v74Pins containsObject:cid]) {
+                              id st = MiloKVC(model, @"stick");
+                              if (!([st isKindOfClass:[NSNumber class]] && [(NSNumber *)st boolValue])) {
+                                  @try {
+                                      if ([model respondsToSelector:@selector(setStick:)]) {
+                                          ((void(*)(id, SEL, BOOL))objc_msgSend)(model, @selector(setStick:), YES);
+                                      } else {
+                                          [model setValue:@(YES) forKey:@"stick"];
+                                      }
+                                  } @catch (NSException *e) {}
+                              }
+                          }
+                      }
                   }
               } @catch (NSException *e) {}
           }
@@ -7138,7 +7212,7 @@ jobs:
               Class wt = objc_getClass("NSURLSessionWebSocketTask");
               if (wt) patch(wt, NSSelectorFromString(@"receiveMessageWithCompletionHandler:"), (void *)h_wsrecv, (void **)&o_wsrecv);
               HookPackets();
-              LOGE(@"MILOPROBE init-done BUILD=v74z(read-select-persist)");
+              LOGE(@"MILOPROBE init-done BUILD=v74a(pin-wrap+sysgroup-hide)");
               ScheduleFlush();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                   DecodeSelftest();
