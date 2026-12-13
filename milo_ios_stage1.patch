@@ -802,7 +802,7 @@
 +    
 +    // 我的笔记
 +    [self setMethod:@"me.milo.note" handler:^id _Nullable(id  _Nonnull param) {
-+        return [WKMeItem initWithTitle:@"笔记" icon:[weakSelf imageName:@"Me/Index/IconPC"] nextSectionHeight:0.0f onClick:^{
++        return [WKMeItem initWithTitle:@"笔记" icon:[UIImage systemImageNamed:@"note.text"] nextSectionHeight:0.0f onClick:^{
 +            [[WKNavigationManager shared] pushViewController:[WKMiloNoteListVC new] animated:YES];
 +        }];
 +    } category:WKPOINT_CATEGORY_ME sort:18900];
@@ -2209,7 +2209,7 @@ diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEdit
 new file mode 100644
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,350 @@
 +#import "WKMiloNoteEditVC.h"
 +#import "WKMiloNoteUtil.h"
 +#import "WKMiloNoteContent.h"
@@ -2436,6 +2436,7 @@ new file mode 100644
 +    WKConversationListSelectVC *vc = [WKConversationListSelectVC new];
 +    vc.onSelect = ^(WKChannel *channel) {
 +        [[WKSDK shared].chatManager sendMessage:content channel:channel];
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +        [[WKNavigationManager shared].topViewController.view showMsg:@"已分享"];
 +    };
 +    [self.navigationController pushViewController:vc animated:YES];
