@@ -40,7 +40,7 @@
  		<string>iosamap</string>
  		<string>baidumap</string>
  		<string>qqmap</string>
-@@ -57,32 +55,32 @@
+@@ -57,34 +55,35 @@
  		<true/>
  	</dict>
  	<key>NSCameraUsageDescription</key>
@@ -63,10 +63,10 @@
 +	<string>“Milo”需要您的同意,才能访问位置，用于聊天时的定位信息</string>
  	<key>NSMicrophoneUsageDescription</key>
 -	<string>“唐僧叨叨”想访问您的麦克风，用于聊天和视频</string>
-+	<string>“Milo”想访问您的麦克风，用于聊天和视频</string>
++	<string>“Milo”需要访问麦克风，用于发送语音消息和一对一语音通话</string>
  	<key>NSMicrophoneUsageDescriptionApp</key>
 -	<string>“唐僧叨叨”需要您的同意,才能访问麦克风﻿﻿﻿，用于聊天和视频</string>
-+	<string>“Milo”需要您的同意,才能访问麦克风﻿﻿﻿，用于聊天和视频</string>
++	<string>“Milo”需要访问麦克风，用于发送语音消息和一对一语音通话</string>
  	<key>NSPhotoLibraryAddUsageDescription</key>
 -	<string>“唐僧叨叨”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
 +	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
@@ -83,12 +83,57 @@
 +	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
  	<key>UIBackgroundModes</key>
  	<array>
++		<string>audio</string>
  		<string>fetch</string>
+ 		<string>remote-notification</string>
+ 		<string>voip</string>
+--- a/Podfile
++++ b/Podfile
+@@ -1,5 +1,7 @@
+-# Uncomment the next line to define a global platform for your project
+- platform :ios, '12.0'
++source 'https://cdn.cocoapods.org/'
++source 'https://github.com/livekit/podspecs.git'
++
++platform :ios, '13.0'
+ workspace 'TangSengDaoDaoiOS.xcworkspace'
+ 
+ post_install do |installer|
+@@ -20,7 +22,7 @@
+             if target.respond_to?(:product_type) and target.product_type == "com.apple.product-type.bundle"
+               config.build_settings['DEVELOPMENT_TEAM'] = dev_team
+             end
+-            config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '11.0'
++            config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
+             config.build_settings['ENABLE_BITCODE'] = 'NO'
+             config.build_settings["EXCLUDED_ARCHS[sdk=iphonesimulator*]"] = "arm64"
+         end
+--- a/Modules/WuKongBase/WuKongBase.podspec
++++ b/Modules/WuKongBase/WuKongBase.podspec
+@@ -28,8 +28,8 @@
+   s.source           = { :git => 'https://github.com/tangtaoit/WuKongBase.git', :tag => s.version.to_s }
+   # s.social_media_url = 'https://twitter.com/<TWITTER_USERNAME>'
+ 
+-  s.ios.deployment_target = '12.0'
+-  s.platform     = :ios, '12.0'
++  s.ios.deployment_target = '13.0'
++  s.platform     = :ios, '13.0'
+   
+   s.resource_bundles = {
+     'WuKongBase_images' => ['WuKongBase/Assets/Images.xcassets'],
+@@ -65,6 +65,7 @@
+   s.libraries = 'c++','stdc++'
+ #  s.dependency 'FLEX'
+   s.dependency 'WuKongIMSDK'
++  s.dependency 'LiveKitClient', '2.3.0'
+   s.dependency 'CocoaLumberjack','~> 3.0'
+   s.dependency 'PromiseKit/CorePromise', '~> 6.0'
+   s.dependency 'AFNetworking', '~> 4.0'
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKAppConfig.h
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKAppConfig.h
-@@ -213,6 +213,10 @@
- // 用户是否有设置指定的模块
- - (BOOL)moduleHasSetting:(NSString *)sid;
+@@ -184,6 +184,10 @@
+ 
+ @property(nonatomic,strong) NSArray<WKRTCIceServer*> *rtcIces; // rtc的ice配置
  
 +// Milo 特殊账号/群的固定徽章，不依赖服务端 VIP 数据或好友同步
 +- (BOOL)miloIsSpecialChannel:(NSString *)channelId;
@@ -96,7 +141,7 @@
 +
  @end
  
- @interface WKThemeContextMenu : NSObject
+ @interface WKAppRemoteConfig : NSObject
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKAppConfig.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKAppConfig.m
 @@ -27,10 +27,10 @@
@@ -156,7 +201,7 @@
  - (void)setStyle:(WKSystemStyle)style {
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-@@ -30,6 +30,12 @@
+@@ -30,6 +30,13 @@
  #import "WKConversationGroupSettingVC.h"
  #import "WKContactsSelectVC.h"
  #import "WKMessageManager.h"
@@ -164,12 +209,13 @@
 +#import "WKMiloNoteListVC.h"
 +#import "WKMiloVideoContent.h"
 +#import "WKMiloVideoMessageCell.h"
++#import "WKMiloVoiceManager.h"
 +#import "WKVideoRecordUtil.h"
 +#import "WKPhotoBrowser.h"
  #import "WKEmojiContentView.h"
  #import "WKStickerGIFContentView.h"
  #import "WKGIFMessageCell.h"
-@@ -218,17 +224,14 @@
+@@ -218,17 +225,14 @@
      [self.messageRegitry registerCellClass:[WKImageMessageCell class] forMessageContentClass:[WKImageContent class]]; // 图片消息
      [self.messageRegitry registerCellClass:[WKVoiceMessageCell class] forMessageContentClass:[WKVoiceContent class]]; // 语音消息
  //    [self.messageRegitry registerCellClass:[WKSystemMessageCell class] forMessageContentClass:[WKSystemContent class]]; // 系统消息
@@ -188,7 +234,29 @@
  }
  
  -(void) traceConfig {
-@@ -1144,15 +1147,6 @@
+@@ -925,6 +929,21 @@
+ -(void) initPointMethods {
+     
+     __weak typeof(self) weakSelf = self;
++
++    [WKMiloVoiceManager shared];
++    [self setMethod:WKPOINT_VIDEOCALL_SUPPORT_FNC handler:^id _Nullable(id  _Nonnull param) {
++        WKChannel *channel = param[@"channel"];
++        if (![channel isKindOfClass:WKChannel.class] || channel.channelType != WK_PERSON ||
++            [channel.channelId isEqualToString:weakSelf.config.systemUID] ||
++            [channel.channelId isEqualToString:weakSelf.config.fileHelperUID]) {
++            return nil;
++        }
++        return ^(WKChannel *targetChannel, WKCallType callType) {
++            if (callType == WKCallTypeAudio) {
++                [[WKMiloVoiceManager shared] startCallWithChannel:targetChannel];
++            }
++        };
++    }];
+     
+     [self setMethod:WKPOINT_SYNC_PROHIBITWORDS handler:^id _Nullable(id  _Nonnull param) {
+         return WKProhibitwordsService.shared;
+@@ -1144,15 +1163,6 @@
  //        return gifContentView;
  //    } category:WKPOINT_CATEGORY_PANELCONTENT sort:1000];
      
@@ -204,7 +272,7 @@
      // 更多面板
      [self setMethod:WKPOINT_PANEL_MORE handler:^id _Nullable(id  _Nonnull param) {
          id<WKConversationContext> context = param[@"context"];
-@@ -1172,38 +1166,6 @@
+@@ -1172,38 +1182,6 @@
      } category:WKPOINT_CATEGORY_CONVERSATION_INPUT_TEXT_RESPOND];
      
      // ---------- 消息长按菜单 ----------
@@ -243,7 +311,7 @@
      // 回复
      [self setMethod:WKPOINT_LONGMENUS_REPLY handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
-@@ -1341,6 +1303,28 @@
+@@ -1341,6 +1319,28 @@
      
      
    
@@ -272,7 +340,7 @@
      // 个人资料
      [self setMethod:WKPOINT_USER_INFO handler:^id _Nullable(id  _Nonnull param) {
          NSString *uid = param[@"uid"];
-@@ -1402,6 +1386,33 @@
+@@ -1402,6 +1402,33 @@
          }];
      } category:WKPOINT_CATEGORY_SCAN_HANDLER];
      
@@ -306,7 +374,7 @@
      // ---------- 最近会话列表的+  ----------
      
      [self setMethod:WKPOINT_CONVERSATION_ADD_STARTCHAT handler:^id _Nullable(id  _Nonnull param) {
-@@ -1424,12 +1435,20 @@
+@@ -1424,12 +1451,20 @@
      
      
      // ---------- 我的  ----------
@@ -395,6 +463,21 @@
  
  -(void) requestSetUnreadIfNeed {
      WKConversation *conversation = [[WKSDK shared].conversationManager getConversation:self.channel];
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationVC.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationVC.m
+@@ -345,11 +345,7 @@
+         _channelHeader.videoCallBtn.hidden = YES;
+     }else {
+         _channelHeader.voiceCallBtn.hidden = NO;
+-        if(self.channel.channelType == WK_GROUP) {
+-            _channelHeader.videoCallBtn.hidden = YES;
+-        }else{
+-            _channelHeader.videoCallBtn.hidden = NO;
+-        }
++        _channelHeader.videoCallBtn.hidden = YES;
+     }
+     [_channelHeader layoutSubviews];
+ }
 --- a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKContactsCell.m
 +++ b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKContactsCell.m
 @@ -22,6 +22,7 @@
@@ -569,7 +652,7 @@ new file mode 100644
 +                [weakSelf.view showMsg:@"收藏加载失败"];
 +                return;
 +            }
-+            NSArray *items = result[@"data"][@"items"];
++            NSArray *items = result[@"data"][@"items"] ?: result[@"items"];
 +            weakSelf.items = [items isKindOfClass:NSArray.class] ? items : @[];
 +            weakSelf.emptyLabel.hidden = weakSelf.items.count > 0;
 +            [weakSelf.tableView reloadData];
@@ -709,7 +792,7 @@ new file mode 100644
 +                [weakSelf.view showMsg:@"笔记加载失败"];
 +                return;
 +            }
-+            NSArray *items = result[@"data"][@"items"];
++            NSArray *items = result[@"data"][@"items"] ?: result[@"items"];
 +            weakSelf.items = [items isKindOfClass:NSArray.class] ? items : @[];
 +            weakSelf.emptyLabel.hidden = weakSelf.items.count > 0;
 +            [weakSelf.tableView reloadData];
@@ -1064,5 +1147,454 @@ new file mode 100644
 +        [player.player play];
 +    }];
 +}
++
++@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloLiveKitRoom.swift b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloLiveKitRoom.swift
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloLiveKitRoom.swift
+@@ -0,0 +1,40 @@
++import Foundation
++import LiveKitClient
++
++@objc public class WKMiloLiveKitRoom: NSObject {
++    private var room: Room?
++
++    @objc public func connect(_ url: String, token: String, completion: @escaping (Bool, String?) -> Void) {
++        let room = Room()
++        self.room = room
++        Task {
++            do {
++                try await room.connect(url: url, token: token)
++                try await room.localParticipant.setMicrophone(enabled: true)
++                await MainActor.run {
++                    completion(true, nil)
++                }
++            } catch {
++                await room.disconnect()
++                await MainActor.run {
++                    completion(false, error.localizedDescription)
++                }
++            }
++        }
++    }
++
++    @objc public func setMuted(_ muted: Bool) {
++        guard let room else { return }
++        Task {
++            try? await room.localParticipant.setMicrophone(enabled: !muted)
++        }
++    }
++
++    @objc public func disconnect() {
++        let room = self.room
++        self.room = nil
++        Task {
++            await room?.disconnect()
++        }
++    }
++}
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.h
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.h
+@@ -0,0 +1,11 @@
++#import <Foundation/Foundation.h>
++#import <WuKongIMSDK/WuKongIMSDK.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKMiloVoiceManager : NSObject
+++ (instancetype)shared;
++- (void)startCallWithChannel:(WKChannel *)channel;
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
+@@ -0,0 +1,383 @@
++#import "WKMiloVoiceManager.h"
++#import <WuKongBase/WuKongBase.h>
++#import "WuKongBase-Swift.h"
++#import "UIView+WKCommon.h"
++#import <AVFoundation/AVFoundation.h>
++
++@class WKMiloVoiceManager;
++
++@interface WKMiloVoiceCallVC : UIViewController
++@property(nonatomic, weak) WKMiloVoiceManager *manager;
++@property(nonatomic, strong) UILabel *avatarLabel;
++@property(nonatomic, strong) UILabel *nameLabel;
++@property(nonatomic, strong) UILabel *statusLabel;
++@property(nonatomic, strong) UIButton *acceptButton;
++@property(nonatomic, strong) UIButton *refuseButton;
++@property(nonatomic, strong) UIButton *hangupButton;
++@property(nonatomic, strong) UIButton *muteButton;
++@property(nonatomic, strong) UIButton *speakerButton;
++- (void)configureIncoming:(BOOL)incoming;
++- (void)updateName:(NSString *)name status:(NSString *)status;
++@end
++
++@interface WKMiloVoiceManager () <WKCMDManagerDelegate>
++@property(nonatomic, copy) NSString *callID;
++@property(nonatomic, copy) NSString *peerUID;
++@property(nonatomic, copy) NSString *displayName;
++@property(nonatomic, assign) BOOL caller;
++@property(nonatomic, assign) BOOL accepted;
++@property(nonatomic, assign) BOOL muted;
++@property(nonatomic, assign) BOOL speaker;
++@property(nonatomic, strong) NSDate *connectedAt;
++@property(nonatomic, strong) NSTimer *durationTimer;
++@property(nonatomic, strong) WKMiloLiveKitRoom *liveKitRoom;
++@property(nonatomic, strong) WKMiloVoiceCallVC *callVC;
++@end
++
++@implementation WKMiloVoiceManager
++
+++ (instancetype)shared {
++    static WKMiloVoiceManager *manager;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        manager = [WKMiloVoiceManager new];
++        [[WKSDK shared].cmdManager addDelegate:manager];
++    });
++    return manager;
++}
++
++- (NSString *)currentUID {
++    return WKApp.shared.loginInfo.uid ?: @"";
++}
++
++- (void)startCallWithChannel:(WKChannel *)channel {
++    if (channel.channelType != WK_PERSON || channel.channelId.length == 0) return;
++    dispatch_async(dispatch_get_main_queue(), ^{
++        if (self.callID.length > 0) {
++            [[WKNavigationManager shared].topViewController.view showMsg:@"当前已有通话"];
++            return;
++        }
++        [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL granted) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (!granted) {
++                    [[WKNavigationManager shared].topViewController.view showMsg:@"请在系统设置中允许 Milo 使用麦克风"];
++                    return;
++                }
++                [self beginOutgoingCall:channel];
++            });
++        }];
++    });
++}
++
++- (void)beginOutgoingCall:(WKChannel *)channel {
++    self.callID = NSUUID.UUID.UUIDString;
++    self.peerUID = channel.channelId;
++    self.caller = YES;
++    self.accepted = NO;
++    self.muted = NO;
++    self.speaker = NO;
++    WKChannelInfo *info = [[WKChannelManager shared] getChannelInfo:channel];
++    self.displayName = info.displayName.length > 0 ? info.displayName : channel.channelId;
++    [self presentCallViewIncoming:NO status:@"正在呼叫…"];
++    [self sendCMD:@"milo.voice.invoke" peer:self.peerUID callID:self.callID extra:nil];
++    [self fetchTokenAndConnect];
++    NSString *callID = [self.callID copy];
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(45.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++        if ([self.callID isEqualToString:callID] && !self.accepted) {
++            [self sendCMD:@"milo.voice.cancel" peer:self.peerUID callID:callID extra:nil];
++            [self cleanupWithMessage:@"对方未接听"];
++        }
++    });
++}
++
++- (void)acceptIncoming {
++    if (!self.callID || self.caller) return;
++    [self.callVC configureIncoming:NO];
++    self.callVC.statusLabel.text = @"正在连接…";
++    [self fetchTokenAndConnect];
++}
++
++- (void)refuseIncoming {
++    if (!self.callID || self.caller) return;
++    [self sendCMD:@"milo.voice.refuse" peer:self.peerUID callID:self.callID extra:nil];
++    [self cleanupWithMessage:nil];
++}
++
++- (void)hangup {
++    if (!self.callID) return;
++    NSString *cmd = (self.caller && !self.accepted) ? @"milo.voice.cancel" : @"milo.voice.hangup";
++    [self sendCMD:cmd peer:self.peerUID callID:self.callID extra:nil];
++    [self cleanupWithMessage:nil];
++}
++
++- (void)toggleMute {
++    self.muted = !self.muted;
++    [self.liveKitRoom setMuted:self.muted];
++    self.callVC.muteButton.selected = self.muted;
++    [self.callVC.muteButton setTitle:self.muted ? @"取消静音" : @"静音" forState:UIControlStateNormal];
++}
++
++- (void)toggleSpeaker {
++    self.speaker = !self.speaker;
++    NSError *error = nil;
++    [[AVAudioSession sharedInstance] overrideOutputAudioPort:self.speaker ? AVAudioSessionPortOverrideSpeaker : AVAudioSessionPortOverrideNone error:&error];
++    self.callVC.speakerButton.selected = self.speaker;
++    [self.callVC.speakerButton setTitle:self.speaker ? @"听筒" : @"免提" forState:UIControlStateNormal];
++}
++
++- (void)fetchTokenAndConnect {
++    NSString *callID = [self.callID copy];
++    NSString *peerUID = [self.peerUID copy];
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] POST:@"livekit/token" parameters:@{@"peer_uid": peerUID}].then(^(NSDictionary *result) {
++        NSDictionary *data = [result isKindOfClass:NSDictionary.class] ? (result[@"data"] ?: result) : nil;
++        dispatch_async(dispatch_get_main_queue(), ^{
++            WKMiloVoiceManager *strongSelf = weakSelf;
++            if (![strongSelf.callID isEqualToString:callID]) return;
++            NSString *url = data[@"url"];
++            NSString *token = data[@"token"];
++            if (url.length == 0 || token.length == 0) {
++                [strongSelf cleanupWithMessage:@"通话服务返回异常"];
++                return;
++            }
++            [strongSelf connectLiveKitURL:url token:token callID:callID];
++        });
++        return nil;
++    }).catch(^(NSError *error) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            if ([weakSelf.callID isEqualToString:callID]) {
++                [weakSelf cleanupWithMessage:@"无法连接通话服务"];
++            }
++        });
++    });
++}
++
++- (void)connectLiveKitURL:(NSString *)url token:(NSString *)token callID:(NSString *)callID {
++    NSError *audioError = nil;
++    AVAudioSession *session = [AVAudioSession sharedInstance];
++    [session setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeVoiceChat options:AVAudioSessionCategoryOptionAllowBluetooth error:&audioError];
++    [session setActive:YES error:&audioError];
++    self.liveKitRoom = [WKMiloLiveKitRoom new];
++    self.callVC.statusLabel.text = self.caller ? @"等待对方接听…" : @"正在连接…";
++    __weak typeof(self) weakSelf = self;
++    [self.liveKitRoom connect:url token:token completion:^(BOOL success, NSString *error) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            WKMiloVoiceManager *strongSelf = weakSelf;
++            if (![strongSelf.callID isEqualToString:callID]) return;
++            if (!success) {
++                [strongSelf cleanupWithMessage:error.length > 0 ? error : @"语音连接失败"];
++                return;
++            }
++            if (!strongSelf.caller) {
++                [strongSelf sendCMD:@"milo.voice.accept" peer:strongSelf.peerUID callID:callID extra:nil];
++                [strongSelf markAccepted];
++            } else {
++                strongSelf.callVC.statusLabel.text = @"等待对方接听…";
++            }
++        });
++    }];
++}
++
++- (void)markAccepted {
++    if (self.accepted) return;
++    self.accepted = YES;
++    self.connectedAt = [NSDate date];
++    [self.callVC configureIncoming:NO];
++    self.callVC.statusLabel.text = @"00:00";
++    [self.durationTimer invalidate];
++    self.durationTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(updateDuration) repeats:YES];
++}
++
++- (void)updateDuration {
++    NSInteger seconds = MAX(0, (NSInteger)[[NSDate date] timeIntervalSinceDate:self.connectedAt]);
++    self.callVC.statusLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)seconds / 60, (long)seconds % 60];
++}
++
++- (void)sendCMD:(NSString *)cmd peer:(NSString *)peer callID:(NSString *)callID extra:(NSDictionary *)extra {
++    if (peer.length == 0 || callID.length == 0) return;
++    NSMutableDictionary *param = [NSMutableDictionary dictionaryWithDictionary:@{
++        @"call_id": callID,
++        @"from_uid": [self currentUID],
++        @"from_name": self.caller ? (self.displayName.length > 0 ? [self currentUID] : @"") : [self currentUID],
++        @"to_uid": peer,
++        @"timestamp": @((NSInteger)NSDate.date.timeIntervalSince1970),
++    }];
++    if (extra) [param addEntriesFromDictionary:extra];
++    WKCMDContent *content = [WKCMDContent new];
++    content.cmd = cmd;
++    content.param = param;
++    [[WKSDK shared].chatManager sendMessage:content channel:[WKChannel personWithChannelID:peer]];
++}
++
++- (void)cmdManager:(WKCMDManager *)manager onCMD:(WKCMDModel *)model {
++    if (![model.cmd hasPrefix:@"milo.voice."]) return;
++    NSDictionary *param = model.param;
++    if (![param isKindOfClass:NSDictionary.class]) return;
++    if (![param[@"to_uid"] isEqualToString:[self currentUID]]) return;
++    NSString *fromUID = param[@"from_uid"];
++    NSString *callID = param[@"call_id"];
++    if (fromUID.length == 0 || callID.length == 0) return;
++    dispatch_async(dispatch_get_main_queue(), ^{
++        if ([model.cmd isEqualToString:@"milo.voice.invoke"]) {
++            [self handleInvokeFrom:fromUID callID:callID param:param];
++            return;
++        }
++        if (![self.callID isEqualToString:callID] || ![self.peerUID isEqualToString:fromUID]) return;
++        if ([model.cmd isEqualToString:@"milo.voice.accept"]) {
++            [self markAccepted];
++        } else if ([model.cmd isEqualToString:@"milo.voice.refuse"]) {
++            [self cleanupWithMessage:[param[@"reason"] isEqualToString:@"busy"] ? @"对方正在通话中" : @"对方已拒绝"];
++        } else if ([model.cmd isEqualToString:@"milo.voice.cancel"]) {
++            [self cleanupWithMessage:@"对方已取消"];
++        } else if ([model.cmd isEqualToString:@"milo.voice.hangup"]) {
++            [self cleanupWithMessage:@"通话已结束"];
++        }
++    });
++}
++
++- (void)handleInvokeFrom:(NSString *)fromUID callID:(NSString *)callID param:(NSDictionary *)param {
++    if (self.callID.length > 0) {
++        if (![self.callID isEqualToString:callID]) {
++            [self sendCMD:@"milo.voice.refuse" peer:fromUID callID:callID extra:@{@"reason": @"busy"}];
++        }
++        return;
++    }
++    self.callID = callID;
++    self.peerUID = fromUID;
++    self.caller = NO;
++    self.accepted = NO;
++    self.muted = NO;
++    self.speaker = NO;
++    WKChannelInfo *info = [[WKChannelManager shared] getChannelInfo:[WKChannel personWithChannelID:fromUID]];
++    self.displayName = info.displayName.length > 0 ? info.displayName : (param[@"from_name"] ?: fromUID);
++    [self presentCallViewIncoming:YES status:@"邀请你语音通话"];
++}
++
++- (void)presentCallViewIncoming:(BOOL)incoming status:(NSString *)status {
++    WKMiloVoiceCallVC *vc = [WKMiloVoiceCallVC new];
++    vc.manager = self;
++    vc.modalPresentationStyle = UIModalPresentationFullScreen;
++    self.callVC = vc;
++    [vc loadViewIfNeeded];
++    [vc configureIncoming:incoming];
++    [vc updateName:self.displayName status:status];
++    UIViewController *top = [WKNavigationManager shared].topViewController;
++    [top presentViewController:vc animated:YES completion:nil];
++}
++
++- (void)cleanupWithMessage:(NSString *)message {
++    if (!self.callID) return;
++    [self.durationTimer invalidate];
++    self.durationTimer = nil;
++    [self.liveKitRoom disconnect];
++    self.liveKitRoom = nil;
++    [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
++    WKMiloVoiceCallVC *vc = self.callVC;
++    self.callVC = nil;
++    self.callID = nil;
++    self.peerUID = nil;
++    self.displayName = nil;
++    self.connectedAt = nil;
++    self.accepted = NO;
++    if (vc.presentingViewController) {
++        [vc dismissViewControllerAnimated:YES completion:^{
++            if (message.length > 0) [[WKNavigationManager shared].topViewController.view showMsg:message];
++        }];
++    } else if (message.length > 0) {
++        [[WKNavigationManager shared].topViewController.view showMsg:message];
++    }
++}
++
++@end
++
++@interface WKMiloVoiceManager (CallViewActions)
++- (void)acceptIncoming;
++- (void)refuseIncoming;
++- (void)hangup;
++- (void)toggleMute;
++- (void)toggleSpeaker;
++@end
++
++@implementation WKMiloVoiceCallVC
++
++- (void)viewDidLoad {
++    [super viewDidLoad];
++    self.view.backgroundColor = [UIColor colorWithRed:24.0/255.0 green:25.0/255.0 blue:35.0/255.0 alpha:1.0];
++    self.avatarLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 104, 104)];
++    self.avatarLabel.backgroundColor = [UIColor colorWithRed:113.0/255.0 green:86.0/255.0 blue:255.0/255.0 alpha:1.0];
++    self.avatarLabel.textColor = UIColor.whiteColor;
++    self.avatarLabel.font = [UIFont boldSystemFontOfSize:42];
++    self.avatarLabel.textAlignment = NSTextAlignmentCenter;
++    self.avatarLabel.layer.cornerRadius = 52;
++    self.avatarLabel.layer.masksToBounds = YES;
++    [self.view addSubview:self.avatarLabel];
++    self.nameLabel = [self labelWithSize:25 bold:YES];
++    self.statusLabel = [self labelWithSize:16 bold:NO];
++    self.statusLabel.textColor = [UIColor colorWithWhite:1 alpha:0.7];
++    self.acceptButton = [self buttonWithTitle:@"接听" color:[UIColor colorWithRed:35/255.0 green:190/255.0 blue:100/255.0 alpha:1] action:@selector(acceptPressed)];
++    self.refuseButton = [self buttonWithTitle:@"拒绝" color:UIColor.systemRedColor action:@selector(refusePressed)];
++    self.hangupButton = [self buttonWithTitle:@"挂断" color:UIColor.systemRedColor action:@selector(hangupPressed)];
++    self.muteButton = [self buttonWithTitle:@"静音" color:[UIColor colorWithWhite:1 alpha:0.16] action:@selector(mutePressed)];
++    self.speakerButton = [self buttonWithTitle:@"免提" color:[UIColor colorWithWhite:1 alpha:0.16] action:@selector(speakerPressed)];
++}
++
++- (UILabel *)labelWithSize:(CGFloat)size bold:(BOOL)bold {
++    UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(20, 0, self.view.bounds.size.width - 40, 34)];
++    label.autoresizingMask = UIViewAutoresizingFlexibleWidth;
++    label.textAlignment = NSTextAlignmentCenter;
++    label.textColor = UIColor.whiteColor;
++    label.font = bold ? [UIFont boldSystemFontOfSize:size] : [UIFont systemFontOfSize:size];
++    [self.view addSubview:label];
++    return label;
++}
++
++- (UIButton *)buttonWithTitle:(NSString *)title color:(UIColor *)color action:(SEL)action {
++    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
++    button.frame = CGRectMake(0, 0, 76, 76);
++    button.layer.cornerRadius = 38;
++    button.backgroundColor = color;
++    button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
++    [button setTitle:title forState:UIControlStateNormal];
++    [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
++    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
++    [self.view addSubview:button];
++    return button;
++}
++
++- (void)viewDidLayoutSubviews {
++    [super viewDidLayoutSubviews];
++    CGFloat width = self.view.bounds.size.width;
++    CGFloat height = self.view.bounds.size.height;
++    UIEdgeInsets safe = self.view.safeAreaInsets;
++    self.avatarLabel.center = CGPointMake(width / 2, safe.top + 116);
++    self.nameLabel.frame = CGRectMake(20, CGRectGetMaxY(self.avatarLabel.frame) + 24, width - 40, 36);
++    self.statusLabel.frame = CGRectMake(20, CGRectGetMaxY(self.nameLabel.frame) + 10, width - 40, 28);
++    CGFloat bottom = height - safe.bottom - 54 - 76;
++    self.acceptButton.center = CGPointMake(width * 0.28, bottom + 38);
++    self.refuseButton.center = CGPointMake(width * 0.72, bottom + 38);
++    self.hangupButton.center = CGPointMake(width / 2, bottom + 38);
++    self.muteButton.center = CGPointMake(width * 0.3, bottom - 96);
++    self.speakerButton.center = CGPointMake(width * 0.7, bottom - 96);
++}
++
++- (void)configureIncoming:(BOOL)incoming {
++    self.acceptButton.hidden = !incoming;
++    self.refuseButton.hidden = !incoming;
++    self.hangupButton.hidden = incoming;
++    self.muteButton.hidden = incoming;
++    self.speakerButton.hidden = incoming;
++}
++
++- (void)updateName:(NSString *)name status:(NSString *)status {
++    self.nameLabel.text = name;
++    self.avatarLabel.text = name.length > 0 ? [name substringToIndex:1].uppercaseString : @"M";
++    self.statusLabel.text = status;
++}
++
++- (void)acceptPressed { [self.manager acceptIncoming]; }
++- (void)refusePressed { [self.manager refuseIncoming]; }
++- (void)hangupPressed { [self.manager hangup]; }
++- (void)mutePressed { [self.manager toggleMute]; }
++- (void)speakerPressed { [self.manager toggleSpeaker]; }
 +
 +@end
