@@ -1394,9 +1394,15 @@ jobs:
               }
               return NULL;
           }
+          static BOOL MiloV74ShouldHideSystemMsg(id model);
           static void h_asyncRH(id self, SEL _cmd, id model, id completion) {
               void (*orig)(id, SEL, id, id) = MiloRHOrig(self);
               if (!orig) return;
+              if (MiloV74ShouldHideSystemMsg(model) && [completion isKindOfClass:NSClassFromString(@"NSBlock")]) {
+                  void (^ob)(double) = (void (^)(double))completion;
+                  ob(0.0);
+                  return;
+              }
               if (!MiloModelIsNote(model) || ![completion isKindOfClass:NSClassFromString(@"NSBlock")]) { orig(self, _cmd, model, completion); return; }
               void (^ob)(double) = (void (^)(double))completion;
               void (^wb)(double) = ^(double h) { ob(h + 76.0); };
@@ -4485,6 +4491,7 @@ jobs:
           // 特殊群(西安修车大队)的灰色系统通知消息(邀请/改名/退群/截图/移除等)一律屏蔽
           static NSString *MiloV74ChanId(id o);
           static void MiloV74OnNewMsg(NSString *cid);
+          static NSString *MiloV74CurrentChat(void);
           static NSMutableSet *g_sysHideGroups = nil;
           static BOOL MiloV74NameIsSpecial(NSString *name) {
               if (![name isKindOfClass:[NSString class]] || !name.length) return NO;
@@ -4492,6 +4499,12 @@ jobs:
           }
           static BOOL MiloV74ChannelIsSpecialGroup(NSString *cid) {
               if (!cid.length) return NO;
+              // 服务端 im.group 已确认: 西安修车大队 骗人出门让车撞
+              if ([cid isEqualToString:@"ab8d2a8ed49747658ca5682abd593ca5"]) {
+                  if (!g_sysHideGroups) g_sysHideGroups = [NSMutableSet set];
+                  [g_sysHideGroups addObject:cid];
+                  return YES;
+              }
               if (g_sysHideGroups && [g_sysHideGroups containsObject:cid]) return YES;
               @try {
                   Class sdkC = objc_getClass("WKSDK");
@@ -4519,29 +4532,34 @@ jobs:
           static BOOL MiloV74ShouldHideSystemMsg(id m) {
               @try {
                   if (!m) return NO;
-                  id ct = MiloKVC(m, @"contentType");
-                  if (![ct isKindOfClass:[NSNumber class]]) return NO;
-                  long long v = [(NSNumber *)ct longLongValue];
-                  if (v != 19 && v != 100) return NO;
-                  NSString *cid = MiloStrProp(m, @"channelId");
+                  id raw = m;
+                  id ct = MiloKVC(raw, @"contentType");
+                  if (![ct isKindOfClass:[NSNumber class]]) {
+                      id msg = MiloKVC(raw, @"message");
+                      if (msg) { raw = msg; ct = MiloKVC(raw, @"contentType"); }
+                  }
+                  long long v = [ct isKindOfClass:[NSNumber class]] ? [(NSNumber *)ct longLongValue] : -1;
+                  id content = MiloKVC(raw, @"content");
+                  NSString *contentCls = content ? NSStringFromClass([content class]) : @"";
+                  BOOL timeLike = ([contentCls rangeOfString:@"Time" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                                   [contentCls rangeOfString:@"Tip" options:NSCaseInsensitiveSearch].location != NSNotFound);
+                  // 19=提示; 1000~1999=群事件(邀请/改名/退群/截图/移除/进群方式等); Time/Tip=本地灰条
+                  if (!(v == 19 || (v >= 1000 && v <= 1999) || timeLike)) return NO;
+                  NSString *cid = MiloStrProp(raw, @"channelId");
+                  if (!cid.length) cid = MiloV74ChanId(raw);
                   if (!cid.length) cid = MiloV74ChanId(m);
-                  // 优先从消息自身的 channel 属性取群名, 不依赖 channelManager 缓存
-                  @try {
-                      id ch = [m valueForKey:@"channel"];
-                      if (ch) {
-                          id name = MiloKVC(ch, @"name");
-                          if (![name isKindOfClass:[NSString class]] && [ch respondsToSelector:@selector(name)]) {
-                              name = ((id(*)(id, SEL))objc_msgSend)(ch, @selector(name));
-                          }
-                          if (MiloV74NameIsSpecial(name)) {
-                              if (!g_sysHideGroups) g_sysHideGroups = [NSMutableSet set];
-                              if (cid.length) [g_sysHideGroups addObject:cid];
-                              LOGE([NSString stringWithFormat:@"V74 sysHide msgChannel cid=%@ name=%@", cid ?: @"", name]);
-                              return YES;
-                          }
+                  NSString *current = MiloV74CurrentChat();
+                  BOOL special = [cid isEqualToString:@"ab8d2a8ed49747658ca5682abd593ca5"] ||
+                                 [current isEqualToString:@"ab8d2a8ed49747658ca5682abd593ca5"] ||
+                                 MiloV74ChannelIsSpecialGroup(cid);
+                  if (special) {
+                      static int dropLog = 0;
+                      if (dropLog < 40) {
+                          dropLog++;
+                          LOGE([NSString stringWithFormat:@"V74C sysDrop ct=%lld cid=%@ current=%@ contentCls=%@", v, cid ?: @"", current ?: @"", contentCls]);
                       }
-                  } @catch (NSException *e) {}
-                  return MiloV74ChannelIsSpecialGroup(cid);
+                  }
+                  return special;
               } @catch (NSException *e) {}
               return NO;
           }
@@ -6074,23 +6092,6 @@ jobs:
                   NSMutableArray *out = [NSMutableArray arrayWithCapacity:a.count];
                   for (NSNumber *n in idx) {
                       id m = a[n.unsignedIntegerValue];
-                      // 置顶会话: 强制把 wrap model 的 stick 置 1, cell 才会画出置顶光标
-                      @try {
-                          NSString *scid = MiloV74ChanId(m);
-                          if (scid.length) {
-                              MiloV74LoadPins();
-                              if ([g_v74Pins containsObject:scid]) {
-                                  id st = MiloKVC(m, @"stick");
-                                  if (!([st isKindOfClass:[NSNumber class]] && [(NSNumber *)st boolValue])) {
-                                      if ([m respondsToSelector:@selector(setStick:)]) {
-                                          ((void(*)(id, SEL, BOOL))objc_msgSend)(m, @selector(setStick:), YES);
-                                      } else {
-                                          [m setValue:@(YES) forKey:@"stick"];
-                                      }
-                                  }
-                              }
-                          }
-                      } @catch (NSException *e) {}
                       [out addObject:m];
                   }
                   static int s_log = 0;
@@ -6758,6 +6759,32 @@ jobs:
               }
           }
 
+          // 置顶显示走 getter 层: 不写模型, 原生 cell 在冷启动首次渲染也能读到置顶状态
+          static IMP o_v74wrapStickGet = NULL;
+          static IMP o_v74convStickGet = NULL;
+          static BOOL MiloV74StickGetterValue(id self, BOOL original) {
+              if (original) return YES;
+              @try {
+                  NSString *cid = MiloV74ChanId(self);
+                  if (!cid.length) return NO;
+                  MiloV74LoadPins();
+                  if ([g_v74Pins containsObject:cid]) {
+                      static int pinLog = 0;
+                      if (pinLog < 24) { pinLog++; LOGE([NSString stringWithFormat:@"V74C pinGetter cid=%@", cid]); }
+                      return YES;
+                  }
+              } @catch (NSException *e) {}
+              return NO;
+          }
+          static BOOL h_v74wrapStickGet(id self, SEL _cmd) {
+              BOOL v = o_v74wrapStickGet ? ((BOOL(*)(id, SEL))o_v74wrapStickGet)(self, _cmd) : NO;
+              return MiloV74StickGetterValue(self, v);
+          }
+          static BOOL h_v74convStickGet(id self, SEL _cmd) {
+              BOOL v = o_v74convStickGet ? ((BOOL(*)(id, SEL))o_v74convStickGet)(self, _cmd) : NO;
+              return MiloV74StickGetterValue(self, v);
+          }
+
           // #2 会话红点: 只隐藏 badge 视图, 不写模型
           // 首次渲染就压掉已读红点(不等 sync 完成)
           static IMP o_v74cellRefreshB = NULL;
@@ -6768,25 +6795,6 @@ jobs:
                   if (model && MiloV74WasRead(model)) {
                       id bv = MiloKVC(self, @"badgeView");
                       if ([bv isKindOfClass:[UIView class]]) ((UIView *)bv).hidden = YES;
-                  }
-                  // 置顶兜底: 本地记录已置顶但 model.stick 还是 0, 强制置 1 让 cell 画出置顶光标
-                  if (model) {
-                      NSString *cid = MiloV74ChanId(model);
-                      if (cid.length) {
-                          MiloV74LoadPins();
-                          if ([g_v74Pins containsObject:cid]) {
-                              id st = MiloKVC(model, @"stick");
-                              if (!([st isKindOfClass:[NSNumber class]] && [(NSNumber *)st boolValue])) {
-                                  @try {
-                                      if ([model respondsToSelector:@selector(setStick:)]) {
-                                          ((void(*)(id, SEL, BOOL))objc_msgSend)(model, @selector(setStick:), YES);
-                                      } else {
-                                          [model setValue:@(YES) forKey:@"stick"];
-                                      }
-                                  } @catch (NSException *e) {}
-                              }
-                          }
-                      }
                   }
               } @catch (NSException *e) {}
           }
@@ -6848,9 +6856,11 @@ jobs:
                   Class wc = objc_getClass("WKConversationWrapModel");
                   if (wc && !o_v74wrapUnread) patch(wc, sel_registerName("setUnreadCount:"), (void *)h_v74wrapUnread, (void **)&o_v74wrapUnread);
                   if (wc && !o_v74wrapUnreadGet) patch(wc, sel_registerName("unreadCount"), (void *)h_v74wrapUnreadGet, (void **)&o_v74wrapUnreadGet);
+                  if (wc && !o_v74wrapStickGet) patch(wc, sel_registerName("stick"), (void *)h_v74wrapStickGet, (void **)&o_v74wrapStickGet);
                   Class fc = objc_getClass("WKConversation");
                   if (fc && !o_v74convUnread) patch(fc, sel_registerName("setUnreadCount:"), (void *)h_v74convUnread, (void **)&o_v74convUnread);
                   if (fc && !o_v74convUnreadGet) patch(fc, sel_registerName("unreadCount"), (void *)h_v74convUnreadGet, (void **)&o_v74convUnreadGet);
+                  if (fc && !o_v74convStickGet) patch(fc, sel_registerName("stick"), (void *)h_v74convStickGet, (void **)&o_v74convStickGet);
                   Class lvc = objc_getClass("WKConversationListVC");
                   if (lvc && !o_v74onUnread) patch(lvc, sel_registerName("onConversationUnreadCountUpdate:unreadCount:"), (void *)h_v74onUnread, (void **)&o_v74onUnread);
                   if (lvc && !o_v74onMsgUpdate) patch(lvc, sel_registerName("onMessageUpdate:left:"), (void *)h_v74onMsgUpdate, (void **)&o_v74onMsgUpdate);
@@ -7267,7 +7277,7 @@ jobs:
               Class wt = objc_getClass("NSURLSessionWebSocketTask");
               if (wt) patch(wt, NSSelectorFromString(@"receiveMessageWithCompletionHandler:"), (void *)h_wsrecv, (void **)&o_wsrecv);
               HookPackets();
-              LOGE(@"MILOPROBE init-done BUILD=v74b(read-nolastmsg+pin-wrap2+sys-msgchannel)");
+              LOGE(@"MILOPROBE init-done BUILD=v74c(pin-getter+special-group-events)");
               ScheduleFlush();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                   DecodeSelftest();
