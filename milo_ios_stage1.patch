@@ -3874,7 +3874,7 @@ diff --git a/milo_share_target.rb b/milo_share_target.rb
 new file mode 100644
 --- /dev/null
 +++ b/milo_share_target.rb
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,48 @@
 +require 'xcodeproj'
 +
 +project = Xcodeproj::Project.open(ARGV[0])
@@ -3887,6 +3887,14 @@ new file mode 100644
 +  target = project.targets.find { |item| item.name == name }
 +  if target
 +    product = target.product_reference
++    app.dependencies.dup.each do |dependency|
++      dependency.remove_from_project if dependency.target == target
++    end
++    app.copy_files_build_phases.each do |phase|
++      phase.files.dup.each do |build_file|
++        build_file.remove_from_project if build_file.file_ref == product
++      end
++    end
 +    target.remove_from_project
 +    product.remove_from_project if product
 +  end
