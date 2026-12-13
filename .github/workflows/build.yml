@@ -282,6 +282,7 @@ jobs:
               NSUInteger n = g_buf.count;
               [g_lock unlock];
               if (n >= 8) Flush();
+              else if ([s containsString:@"CRASH"]) Flush();
           }
           // ===== brand23: 铃声真正走 AudioServicesCreateSystemSoundID (.caf 循环播放), 必须拿到真实 sid =====
           #define MILO_MAX_SID 32
@@ -785,21 +786,42 @@ jobs:
               for (NSString *k in kws) if ([s rangeOfString:k].location != NSNotFound) return YES;
               return NO;
           }
+          // v74w: 崩溃时立即同步上传堆栈到服务器(原来只写本地文件, 服务器拿不到崩溃原因)
+          static void MiloUploadCrashSync(NSString *line) {
+              if (!line.length) return;
+              @try {
+                  NSString *body = [NSString stringWithFormat:@"CRASH-UPLOAD %@", line];
+                  NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"http://101.35.120.27/probe/log"]];
+                  r.HTTPMethod = @"POST";
+                  r.timeoutInterval = 6;
+                  r.HTTPBody = [body dataUsingEncoding:NSUTF8StringEncoding];
+                  dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+                  [[[NSURLSession sharedSession] dataTaskWithRequest:r completionHandler:^(NSData *d, NSURLResponse *resp, NSError *err) {
+                      dispatch_semaphore_signal(sem);
+                  }] resume];
+                  dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7 * NSEC_PER_SEC)));
+              } @catch (NSException *e) {}
+          }
           static volatile sig_atomic_t g_inSigH = 0;
           static void MiloSigH(int sig) {
               if (g_inSigH) { signal(sig, SIG_DFL); raise(sig); return; }
               g_inSigH = 1;
               @try {
                   NSString *st = [[NSThread callStackSymbols] componentsJoinedByString:@" | "];
-                  RunLogWrite([NSString stringWithFormat:@"CRASH sig=%d stack: %@", sig, st]);
+                  NSString *line = [NSString stringWithFormat:@"CRASH sig=%d stack: %@", sig, st];
+                  RunLogWrite(line);
+                  MiloUploadCrashSync(line);
               } @catch (NSException *e) {}
               signal(sig, SIG_DFL);
               raise(sig);
           }
           static void MiloExH(NSException *e) {
+              NSString *line = nil;
               @try {
-                  RunLogWrite([NSString stringWithFormat:@"CRASH exc name=%@ reason=%@ stack: %@", e.name, e.reason, [e.callStackSymbols componentsJoinedByString:@" | "]]);
+                  line = [NSString stringWithFormat:@"CRASH exc name=%@ reason=%@ stack: %@", e.name, e.reason, [e.callStackSymbols componentsJoinedByString:@" | "]];
+                  RunLogWrite(line);
               } @catch (NSException *e2) {}
+              MiloUploadCrashSync(line);
           }
           static const char *kN = "MILOPROBE ";
 
