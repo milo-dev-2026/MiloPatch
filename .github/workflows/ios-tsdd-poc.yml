@@ -58,7 +58,7 @@ jobs:
       - name: Add Milo share extension target
         run: |
           cd tsdd
-          ruby milo_share_target.rb TangSengDaoDaoiOS.xcodeproj/project.pbxproj
+          ruby milo_share_target.rb TangSengDaoDaoiOS.xcodeproj
 
       - name: Patch AFNetworking private header
         run: |
