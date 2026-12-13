@@ -156,16 +156,20 @@
  - (void)setStyle:(WKSystemStyle)style {
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-@@ -30,6 +30,8 @@
+@@ -30,6 +30,12 @@
  #import "WKConversationGroupSettingVC.h"
  #import "WKContactsSelectVC.h"
  #import "WKMessageManager.h"
 +#import "WKMiloFavoriteVC.h"
 +#import "WKMiloNoteListVC.h"
++#import "WKMiloVideoContent.h"
++#import "WKMiloVideoMessageCell.h"
++#import "WKVideoRecordUtil.h"
++#import "WKPhotoBrowser.h"
  #import "WKEmojiContentView.h"
  #import "WKStickerGIFContentView.h"
  #import "WKGIFMessageCell.h"
-@@ -218,7 +220,6 @@
+@@ -218,17 +224,14 @@
      [self.messageRegitry registerCellClass:[WKImageMessageCell class] forMessageContentClass:[WKImageContent class]]; // 图片消息
      [self.messageRegitry registerCellClass:[WKVoiceMessageCell class] forMessageContentClass:[WKVoiceContent class]]; // 语音消息
  //    [self.messageRegitry registerCellClass:[WKSystemMessageCell class] forMessageContentClass:[WKSystemContent class]]; // 系统消息
@@ -173,7 +177,8 @@
      [self.messageRegitry registerCellClass:[WKCardCell class] forMessageContentClass:[WKCardContent class]]; // 名片消息
       [self.messageRegitry registerCellClass:[WKTypingMessageCell class] forMessageContentClass:[WKTypingContent class]]; // 输入中...
      [self.messageRegitry registerCellClass:WKMergeForwardCell.class forMessageContentClass:WKMergeForwardContent.class];
-@@ -226,9 +227,6 @@
++    [self.messageRegitry registerCellClass:WKMiloVideoMessageCell.class forMessageContentClass:WKMiloVideoContent.class];
+     // 历史消息分割线
      [self.messageRegitry registerCellClass:[WKHistorySplitTipCell class] forMessageContentClass:[WKHistorySplitTipContent class]];
      [self.messageRegitry registerCellClass:[WKEndToEndEncryptHitCell class] forMessageContentClass:[WKEndToEndEncryptHitContent class]]; // 端对端加密提示
      [self.messageRegitry registerCellClass:[WKSignalErrorCell class] forMessageContentClass:[WKSignalErrorContent class]]; // 解密失败
@@ -183,7 +188,7 @@
  }
  
  -(void) traceConfig {
-@@ -1144,15 +1142,6 @@
+@@ -1144,15 +1147,6 @@
  //        return gifContentView;
  //    } category:WKPOINT_CATEGORY_PANELCONTENT sort:1000];
      
@@ -199,7 +204,7 @@
      // 更多面板
      [self setMethod:WKPOINT_PANEL_MORE handler:^id _Nullable(id  _Nonnull param) {
          id<WKConversationContext> context = param[@"context"];
-@@ -1172,38 +1161,6 @@
+@@ -1172,38 +1166,6 @@
      } category:WKPOINT_CATEGORY_CONVERSATION_INPUT_TEXT_RESPOND];
      
      // ---------- 消息长按菜单 ----------
@@ -238,7 +243,7 @@
      // 回复
      [self setMethod:WKPOINT_LONGMENUS_REPLY handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
-@@ -1341,6 +1298,28 @@
+@@ -1341,6 +1303,28 @@
      
      
    
@@ -267,7 +272,41 @@
      // 个人资料
      [self setMethod:WKPOINT_USER_INFO handler:^id _Nullable(id  _Nonnull param) {
          NSString *uid = param[@"uid"];
-@@ -1424,12 +1403,20 @@
+@@ -1402,6 +1386,33 @@
+         }];
+     } category:WKPOINT_CATEGORY_SCAN_HANDLER];
+     
++    // 聊天 + 面板：相册、拍摄、小视频
++    [self setMethod:@"panel.more.album" handler:^id _Nullable(id  _Nonnull param) {
++        return [WKMoreItemModel initWithImage:[UIImage systemImageNamed:@"photo.on.rectangle"] title:@"相册" onClick:^(id<WKConversationContext> context){
++            [[WKPhotoBrowser shared] showPreviewWithSender:[WKNavigationManager shared].topViewController selectImageBlock:^(NSArray<UIImage *> * _Nonnull images, NSArray<PHAsset *> * _Nonnull assets, BOOL isOriginal) {
++                for (UIImage *image in images) {
++                    [context sendMessage:[WKImageContent initWithImage:image]];
++                }
++            }];
++        }];
++    } category:WKPOINT_CATEGORY_PANELMORE_ITEMS sort:10000];
++    [self setMethod:@"panel.more.camera" handler:^id _Nullable(id  _Nonnull param) {
++        return [WKMoreItemModel initWithImage:[UIImage systemImageNamed:@"camera.fill"] title:@"拍摄" onClick:^(id<WKConversationContext> context){
++            [WKVideoRecordUtil videoRecord:^(NSString *coverPath, NSString *videoPath) {
++                [context sendMessage:[WKMiloVideoContent initWithVideoPath:videoPath coverPath:coverPath]];
++            } imgCallback:^(UIImage *img) {
++                [context sendMessage:[WKImageContent initWithImage:img]];
++            }];
++        }];
++    } category:WKPOINT_CATEGORY_PANELMORE_ITEMS sort:9900];
++    [self setMethod:@"panel.more.smallvideo" handler:^id _Nullable(id  _Nonnull param) {
++        return [WKMoreItemModel initWithImage:[UIImage systemImageNamed:@"video.fill"] title:@"小视频" onClick:^(id<WKConversationContext> context){
++            [WKVideoRecordUtil videoRecord:^(NSString *coverPath, NSString *videoPath) {
++                [context sendMessage:[WKMiloVideoContent initWithVideoPath:videoPath coverPath:coverPath]];
++            }];
++        }];
++    } category:WKPOINT_CATEGORY_PANELMORE_ITEMS sort:9800];
++    
+     // ---------- 最近会话列表的+  ----------
+     
+     [self setMethod:WKPOINT_CONVERSATION_ADD_STARTCHAT handler:^id _Nullable(id  _Nonnull param) {
+@@ -1424,12 +1435,20 @@
      
      
      // ---------- 我的  ----------
@@ -452,6 +491,17 @@
 +    self.vipBadgeView.lim_top = self.lim_height/2.0f - self.vipBadgeView.lim_height/2.0f;
  }
  @end
+--- a/Modules/WuKongDataSource/WuKongDataSource/Classes/WKFileUploadTask.m
++++ b/Modules/WuKongDataSource/WuKongDataSource/Classes/WKFileUploadTask.m
+@@ -105,7 +105,7 @@
+     }
+      NSString *randomFileName = [[[NSUUID UUID] UUIDString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
+     __weak typeof(self) weakSelf = self;
+-    NSString *path = [NSString stringWithFormat:@"/%d/%@/%@%@",self.message.channel.channelType,self.message.channel.channelId,randomFileName,media.extension?:@""];
++    NSString *path = [NSString stringWithFormat:@"/%d/%@/%@%@",self.message.channel.channelType,self.message.channel.channelId,randomFileName,media.thumbExtension?:@".jpg"];
+     
+     [self getUploadURL:path].then(^(NSDictionary*result){
+         NSString *uploadUrl = result[@"url"];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.h
 new file mode 100644
 --- /dev/null
@@ -732,9 +782,10 @@ diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEdit
 new file mode 100644
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,92 @@
 +#import "WKMiloNoteEditVC.h"
 +#import <WuKongBase/WuKongBase.h>
++#import "WKConversationListSelectVC.h"
 +#import "UIView+WKCommon.h"
 +
 +@interface WKMiloNoteEditVC () <UITextViewDelegate>
@@ -821,6 +872,197 @@ new file mode 100644
 +        [[WKNavigationManager shared].topViewController.view showMsg:@"已分享"];
 +    };
 +    [self.navigationController pushViewController:vc animated:YES];
++}
++
++@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoContent.h
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoContent.h
+@@ -0,0 +1,16 @@
++#import <WuKongIMSDK/WuKongIMSDK.h>
++#import <UIKit/UIKit.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKMiloVideoContent : WKMediaMessageContent
++@property(nonatomic, strong, nullable) NSData *videoData;
++@property(nonatomic, assign) CGFloat width;
++@property(nonatomic, assign) CGFloat height;
++@property(nonatomic, assign) NSInteger second;
+++ (instancetype)initWithVideoPath:(NSString *)videoPath coverPath:(nullable NSString *)coverPath;
++- (nullable NSString *)coverPath;
++- (NSString *)coverURL;
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoContent.m
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoContent.m
+@@ -0,0 +1,63 @@
++#import "WKMiloVideoContent.h"
++#import <WuKongBase/WuKongBase.h>
++#import <AVFoundation/AVFoundation.h>
++
++@implementation WKMiloVideoContent
++
+++ (instancetype)initWithVideoPath:(NSString *)videoPath coverPath:(NSString *)coverPath {
++    WKMiloVideoContent *content = [WKMiloVideoContent new];
++    NSString *path = [videoPath hasPrefix:@"file://"] ? [NSURL URLWithString:videoPath].path : videoPath;
++    content.videoData = [NSData dataWithContentsOfFile:path];
++    if (coverPath.length > 0) {
++        [content setExtra:coverPath key:@"video_cover_file"];
++    }
++    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:path] options:nil];
++    content.second = MAX(1, (NSInteger)ceil(CMTimeGetSeconds(asset.duration)));
++    AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
++    if (track) {
++        CGSize size = CGSizeApplyAffineTransform(track.naturalSize, track.preferredTransform);
++        content.width = fabs(size.width);
++        content.height = fabs(size.height);
++    }
++    if (content.width <= 0) content.width = 720.0f;
++    if (content.height <= 0) content.height = 1280.0f;
++    return content;
++}
++
++- (void)writeDataToLocalPath {
++    [super writeDataToLocalPath];
++    if (self.videoData.length > 0) {
++        [self.videoData writeToFile:self.localPath atomically:YES];
++    }
++}
++
++- (NSDictionary *)encodeWithJSON {
++    return @{
++        @"url": self.remoteUrl ?: @"",
++        @"cover": [self coverURL] ?: @"",
++        @"width": @(self.width),
++        @"height": @(self.height),
++        @"second": @(self.second),
++    };
++}
++
++- (void)decodeWithJSON:(NSDictionary *)contentDic {
++    self.remoteUrl = contentDic[@"url"] ?: @"";
++    self.width = [contentDic[@"width"] doubleValue];
++    self.height = [contentDic[@"height"] doubleValue];
++    self.second = [contentDic[@"second"] integerValue];
++    NSString *cover = contentDic[@"cover"] ?: @"";
++    if (cover.length > 0) {
++        [self setExtra:cover key:@"video_cover"];
++    }
++}
++
++- (NSString *)extension { return @".mp4"; }
++- (NSString *)thumbExtension { return @".jpg"; }
+++ (NSNumber *)contentType { return @(WK_SMALLVIDEO); }
++- (NSString *)conversationDigest { return @"[小视频]"; }
++- (NSString *)searchableWord { return @"[小视频]"; }
++- (NSString *)coverPath { return [self getExtra:@"video_cover_file"]; }
++- (NSString *)coverURL { return [self getExtra:@"video_cover"] ?: @""; }
++
++@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoMessageCell.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoMessageCell.h
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoMessageCell.h
+@@ -0,0 +1,8 @@
++#import "WKMessageCell.h"
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKMiloVideoMessageCell : WKMessageCell
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoMessageCell.m
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloVideoMessageCell.m
+@@ -0,0 +1,84 @@
++#import "WKMiloVideoMessageCell.h"
++#import "WKMiloVideoContent.h"
++#import <WuKongBase/WuKongBase.h>
++#import <AVKit/AVKit.h>
++
++@interface WKMiloVideoMessageCell ()
++@property(nonatomic, strong) UIImageView *coverView;
++@property(nonatomic, strong) UIImageView *playView;
++@property(nonatomic, strong) UILabel *durationLabel;
++@end
++
++@implementation WKMiloVideoMessageCell
++
+++ (CGSize)contentSizeForMessage:(WKMessageModel *)model {
++    WKMiloVideoContent *content = (WKMiloVideoContent *)model.content;
++    CGFloat maxWidth = 210.0f;
++    CGFloat maxHeight = 280.0f;
++    CGFloat width = content.width > 0 ? content.width : 720.0f;
++    CGFloat height = content.height > 0 ? content.height : 1280.0f;
++    CGFloat scale = MIN(maxWidth/width, maxHeight/height);
++    scale = MIN(scale, 1.0f);
++    return CGSizeMake(MAX(110.0f, width*scale), MAX(150.0f, height*scale));
++}
++
++- (void)initUI {
++    [super initUI];
++    self.coverView = [[UIImageView alloc] initWithFrame:self.messageContentView.bounds];
++    self.coverView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++    self.coverView.contentMode = UIViewContentModeScaleAspectFill;
++    self.coverView.clipsToBounds = YES;
++    self.coverView.backgroundColor = UIColor.blackColor;
++    [self.messageContentView addSubview:self.coverView];
++    self.playView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 48.0f, 48.0f)];
++    self.playView.image = [self imageName:@"Conversation/Messages/PlayIcon"];
++    self.playView.contentMode = UIViewContentModeScaleAspectFit;
++    [self.messageContentView addSubview:self.playView];
++    self.durationLabel = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 54.0f, 22.0f)];
++    self.durationLabel.font = [UIFont systemFontOfSize:11.0f];
++    self.durationLabel.textColor = UIColor.whiteColor;
++    self.durationLabel.textAlignment = NSTextAlignmentCenter;
++    self.durationLabel.backgroundColor = [UIColor colorWithWhite:0.0f alpha:0.45f];
++    self.durationLabel.layer.cornerRadius = 4.0f;
++    self.durationLabel.layer.masksToBounds = YES;
++    [self.messageContentView addSubview:self.durationLabel];
++}
++
++- (void)refresh:(WKMessageModel *)model {
++    [super refresh:model];
++    WKMiloVideoContent *content = (WKMiloVideoContent *)model.content;
++    self.coverView.image = nil;
++    if (content.coverPath.length > 0) {
++        self.coverView.image = [UIImage imageWithContentsOfFile:content.coverPath];
++    } else if (content.coverURL.length > 0) {
++        [self.coverView lim_setImageWithURL:[WKApp.shared getFileFullUrl:content.coverURL] placeholderImage:nil];
++    }
++    self.durationLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)content.second/60, (long)content.second%60];
++}
++
++- (void)layoutSubviews {
++    [super layoutSubviews];
++    self.playView.center = CGPointMake(self.messageContentView.lim_width/2.0f, self.messageContentView.lim_height/2.0f);
++    self.durationLabel.lim_left = self.messageContentView.lim_width-self.durationLabel.lim_width-8.0f;
++    self.durationLabel.lim_top = self.messageContentView.lim_height-self.durationLabel.lim_height-8.0f;
++}
++
++- (void)tapLongTapOrDoubleTapGesture:(TapLongTapOrDoubleTapGestureRecognizerWrap *)recognizer {
++    [super tapLongTapOrDoubleTapGesture:recognizer];
++    if (recognizer.tapAction != WKTapLongTapOrDoubleTapGestureTap) return;
++    WKMiloVideoContent *content = (WKMiloVideoContent *)self.messageModel.content;
++    NSURL *url;
++    if ([[NSFileManager defaultManager] fileExistsAtPath:content.localPath]) {
++        url = [NSURL fileURLWithPath:content.localPath];
++    } else if (content.remoteUrl.length > 0) {
++        url = [WKApp.shared getFileFullUrl:content.remoteUrl];
++    }
++    if (!url) return;
++    AVPlayerViewController *player = [AVPlayerViewController new];
++    player.player = [AVPlayer playerWithURL:url];
++    [[WKNavigationManager shared].topViewController presentViewController:player animated:YES completion:^{
++        [player.player play];
++    }];
 +}
 +
 +@end
