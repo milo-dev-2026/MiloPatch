@@ -57,7 +57,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            2>&1 | tee build.log | tail -60
+            > build.log 2>&1 || { \
+              echo "=== BUILD FAILED, error lines ==="; \
+              grep -n -i "error" build.log | head -40; \
+              echo "=== tail ==="; \
+              tail -n 60 build.log; \
+              exit 1; \
+            }
+          tail -n 15 build.log
 
       - name: Package IPA
         run: |
@@ -74,6 +81,7 @@ jobs:
           ls -lh MiloTsdd-unsigned.ipa
 
       - name: Upload artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: MiloTsdd-unsigned
