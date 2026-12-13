@@ -3721,6 +3721,101 @@ jobs:
               MiloHook13(@"WKChannelInfo", @selector(extraValueForKey:defaultValue:), (IMP)h_extraValDef14w, &g_extraValDef14w, NO);
               MiloHook13(@"WKChannelInfo", @selector(extra), (IMP)h_extraDict14w, &g_extraDict14w, NO);
           }
+          // ===== v74u: 新设备登录校验诊断(只记录, 不改逻辑) =====
+          static IMP o_diagSetSecurityExtra = NULL;
+          static IMP o_diagSetSetting = NULL;
+          static IMP o_diagSetUserTags = NULL;
+          static IMP o_diagSetToken = NULL;
+          static IMP o_diagSetImToken = NULL;
+          static IMP o_diagSetUid = NULL;
+          static IMP o_diagSetPhone = NULL;
+          static IMP o_diagShowAlert = NULL;
+          static IMP o_diagPushDeviceCheck = NULL;
+          static IMP o_diagLogin = NULL;
+          static NSString *MiloDiagDictStr(id v) {
+              NSMutableString *s = [NSMutableString string];
+              @try {
+                  if ([v isKindOfClass:[NSDictionary class]]) {
+                      for (id k in (NSDictionary *)v) [s appendFormat:@"%@=%@ | ", k, [(NSDictionary *)v objectForKey:k]];
+                  } else if (v) {
+                      [s appendFormat:@"%@", v];
+                  }
+              } @catch (NSException *e) {}
+              return s;
+          }
+          static void h_diagSetSecurityExtra(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG securityExtra: %@", MiloDiagDictStr(v)]);
+              if (o_diagSetSecurityExtra) ((void(*)(id, SEL, id))o_diagSetSecurityExtra)(self, _cmd, v);
+          }
+          static void h_diagSetSetting(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG setting: %@", MiloDiagDictStr(v)]);
+              if (o_diagSetSetting) ((void(*)(id, SEL, id))o_diagSetSetting)(self, _cmd, v);
+          }
+          static void h_diagSetUserTags(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG userTags: %@", MiloDiagDictStr(v)]);
+              if (o_diagSetUserTags) ((void(*)(id, SEL, id))o_diagSetUserTags)(self, _cmd, v);
+          }
+          static NSUInteger MiloDiagLen(id v) {
+              @try {
+                  if ([v isKindOfClass:[NSString class]]) return [(NSString *)v length];
+                  if ([v isKindOfClass:[NSNumber class]]) return [[(NSNumber *)v stringValue] length];
+              } @catch (NSException *e) {}
+              return 0;
+          }
+          static void h_diagSetToken(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG token len=%lu", (unsigned long)MiloDiagLen(v)]);
+              if (o_diagSetToken) ((void(*)(id, SEL, id))o_diagSetToken)(self, _cmd, v);
+          }
+          static void h_diagSetImToken(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG imToken len=%lu", (unsigned long)MiloDiagLen(v)]);
+              if (o_diagSetImToken) ((void(*)(id, SEL, id))o_diagSetImToken)(self, _cmd, v);
+          }
+          static void h_diagSetUid(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG uid=%@", v]);
+              if (o_diagSetUid) ((void(*)(id, SEL, id))o_diagSetUid)(self, _cmd, v);
+          }
+          static void h_diagSetPhone(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG phone=%@", v]);
+              if (o_diagSetPhone) ((void(*)(id, SEL, id))o_diagSetPhone)(self, _cmd, v);
+          }
+          static void h_diagShowAlert(id self, SEL _cmd, id v) {
+              NSString *txt = nil;
+              @try {
+                  id lab = [v valueForKey:@"alertLab"];
+                  if ([lab isKindOfClass:[UILabel class]]) txt = [(UILabel *)lab text];
+              } @catch (NSException *e) {}
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG showAlertVC cls=%s text=%@ desc=%@",
+                    class_getName([v class]), txt ?: @"(nil)", v ?: @"(nil)"]);
+              if (o_diagShowAlert) ((void(*)(id, SEL, id))o_diagShowAlert)(self, _cmd, v);
+          }
+          static void h_diagPushDeviceCheck(id self, SEL _cmd, id v) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG pushDeviceCheckVC param=%@", v ?: @"(nil)"]);
+              if (o_diagPushDeviceCheck) ((void(*)(id, SEL, id))o_diagPushDeviceCheck)(self, _cmd, v);
+          }
+          static void h_diagLogin(id self, SEL _cmd, id a, id b) {
+              LOGE([NSString stringWithFormat:@"LOGIN-DIAG login phone=%@ pwdLen=%lu",
+                    a ?: @"(nil)", (unsigned long)[(NSString *)b length]]);
+              if (o_diagLogin) ((void(*)(id, SEL, id, id))o_diagLogin)(self, _cmd, a, b);
+          }
+          static void MiloInstallLoginDiag(void) {
+              Class resp = objc_getClass("WKLoginResp");
+              if (resp) {
+                  if (!o_diagSetSecurityExtra) patch(resp, sel_registerName("setSecurityExtra:"), (void *)h_diagSetSecurityExtra, (void **)&o_diagSetSecurityExtra);
+                  if (!o_diagSetSetting) patch(resp, sel_registerName("setSetting:"), (void *)h_diagSetSetting, (void **)&o_diagSetSetting);
+                  if (!o_diagSetUserTags) patch(resp, sel_registerName("setUserTags:"), (void *)h_diagSetUserTags, (void **)&o_diagSetUserTags);
+                  if (!o_diagSetToken) patch(resp, sel_registerName("setToken:"), (void *)h_diagSetToken, (void **)&o_diagSetToken);
+                  if (!o_diagSetImToken) patch(resp, sel_registerName("setImToken:"), (void *)h_diagSetImToken, (void **)&o_diagSetImToken);
+                  if (!o_diagSetUid) patch(resp, sel_registerName("setUid:"), (void *)h_diagSetUid, (void **)&o_diagSetUid);
+                  if (!o_diagSetPhone) patch(resp, sel_registerName("setPhone:"), (void *)h_diagSetPhone, (void **)&o_diagSetPhone);
+              }
+              Class vm = objc_getClass("WKLoginVM");
+              if (vm && !o_diagLogin) patch(vm, sel_registerName("login:password:"), (void *)h_diagLogin, (void **)&o_diagLogin);
+              Class lvc = objc_getClass("WKLoginVC");
+              if (lvc) {
+                  if (!o_diagShowAlert) patch(lvc, sel_registerName("showAlertVC:"), (void *)h_diagShowAlert, (void **)&o_diagShowAlert);
+                  if (!o_diagPushDeviceCheck) patch(lvc, sel_registerName("pushDeviceCheckVC:"), (void *)h_diagPushDeviceCheck, (void **)&o_diagPushDeviceCheck);
+              }
+          }
           // ===== brand17: 远程日志 + 本地通知/提示音 =====
           static void MiloNetLog(NSString *k) {
               // 走已验证可用的 LOGE 批量通道(POST /probe/log -> 8093 -> /var/log/milo_probe.log)
@@ -6691,6 +6786,10 @@ jobs:
               // brand14w: channel extra 层注入 VIP(不依赖同步)
               for (int i14w = 1; i14w <= 14; i14w++) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i14w * 3 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloInstallVipExtra14w(); });
+              }
+              // v74u: 新设备登录校验诊断(只记录)
+              for (int iu = 1; iu <= 8; iu++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(iu * 2 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloInstallLoginDiag(); });
               }
               // 精准 UI: 登录 logo 替换(imageNamed 命中 LaunchIcon)
               @try {
