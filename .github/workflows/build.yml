@@ -3655,6 +3655,72 @@ jobs:
               g_vipTried14v = YES;
               @try { LOGE([NSString stringWithFormat:@"VIP-GETTER total hooked=%d", g_vipN14v]); } @catch (NSException *e) {}
           }
+          // ===== brand14w: VIP 数据层注入(不依赖好友同步) =====
+          // 静态分析依据: WKChannelInfo/WKChannel/WKConversation 均无 vip getter;
+          // VIP 存在 channel extra, key 为 WKChannelExtraKeyVip(即 @"vip");
+          // App 通过 extraValueForKey: 取出 vip 后传给 nickNameColorWithchannelType:vip:... 与 configureWithUID:vip:verified:
+          static IMP g_extraVal14w = NULL;
+          static IMP g_extraValDef14w = NULL;
+          static IMP g_extraDict14w = NULL;
+          // 前置声明: MiloHook13 在后面定义
+          static void MiloHook13(NSString *cn, SEL sel, IMP imp, IMP *store, BOOL isClassMethod);
+          static BOOL MiloVipKey14w(id key) {
+              if (![key isKindOfClass:[NSString class]]) return NO;
+              NSString *k = [(NSString *)key lowercaseString];
+              return ([k isEqualToString:@"vip"] || [k isEqualToString:@"is_vip"] ||
+                      [k isEqualToString:@"isvip"] || [k isEqualToString:@"vip_level"] ||
+                      [k isEqualToString:@"viplevel"]);
+          }
+          static BOOL MiloVipValueFalsy14w(id v) {
+              if (!v) return YES;
+              if ([v isKindOfClass:[NSNumber class]]) return [v longLongValue] < 1;
+              if ([v isKindOfClass:[NSString class]]) return [(NSString *)v longLongValue] < 1;
+              return NO;
+          }
+          static id h_extraVal14w(id self, SEL _cmd, id key) {
+              id v = g_extraVal14w ? ((id(*)(id, SEL, id))g_extraVal14w)(self, _cmd, key) : nil;
+              @try {
+                  if (MiloVipKey14w(key) && MiloVipValueFalsy14w(v)) {
+                      NSString *u = MiloUidOfObj14(self);
+                      if (MiloVipUid14(u)) {
+                          id nv = [v isKindOfClass:[NSString class]] ? @"1" : @1;
+                          LOGE([NSString stringWithFormat:@"VIP-EXTRA force %@ uid=%@", key, u]);
+                          return nv;
+                      }
+                  }
+              } @catch (NSException *e) {}
+              return v;
+          }
+          static id h_extraValDef14w(id self, SEL _cmd, id key, id def) {
+              id v = g_extraValDef14w ? ((id(*)(id, SEL, id, id))g_extraValDef14w)(self, _cmd, key, def) : def;
+              @try {
+                  if (MiloVipKey14w(key) && MiloVipValueFalsy14w(v)) {
+                      NSString *u = MiloUidOfObj14(self);
+                      if (MiloVipUid14(u)) {
+                          return [v isKindOfClass:[NSString class]] ? @"1" : @1;
+                      }
+                  }
+              } @catch (NSException *e) {}
+              return v;
+          }
+          static id h_extraDict14w(id self, SEL _cmd) {
+              id d = g_extraDict14w ? ((id(*)(id, SEL))g_extraDict14w)(self, _cmd) : nil;
+              @try {
+                  NSString *u = MiloUidOfObj14(self);
+                  if (MiloVipUid14(u)) {
+                      NSMutableDictionary *m = d ? [d mutableCopy] : [NSMutableDictionary dictionary];
+                      if (MiloVipValueFalsy14w(m[@"vip"])) m[@"vip"] = @1;
+                      if (MiloVipValueFalsy14w(m[@"is_vip"])) m[@"is_vip"] = @1;
+                      return m;
+                  }
+              } @catch (NSException *e) {}
+              return d;
+          }
+          static void MiloInstallVipExtra14w(void) {
+              MiloHook13(@"WKChannelInfo", @selector(extraValueForKey:), (IMP)h_extraVal14w, &g_extraVal14w, NO);
+              MiloHook13(@"WKChannelInfo", @selector(extraValueForKey:defaultValue:), (IMP)h_extraValDef14w, &g_extraValDef14w, NO);
+              MiloHook13(@"WKChannelInfo", @selector(extra), (IMP)h_extraDict14w, &g_extraDict14w, NO);
+          }
           // ===== brand17: 远程日志 + 本地通知/提示音 =====
           static void MiloNetLog(NSString *k) {
               // 走已验证可用的 LOGE 批量通道(POST /probe/log -> 8093 -> /var/log/milo_probe.log)
@@ -6574,6 +6640,10 @@ jobs:
               // brand14v: channel/contact/conversation 的 vip getter 强制白名单返回 1
               for (int i14v = 1; i14v <= 14; i14v++) {
                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i14v * 3 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloInstallVipGetter14v(); });
+              }
+              // brand14w: channel extra 层注入 VIP(不依赖同步)
+              for (int i14w = 1; i14w <= 14; i14w++) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(i14w * 3 * NSEC_PER_SEC)), dispatch_get_global_queue(0, 0), ^{ MiloInstallVipExtra14w(); });
               }
               // 精准 UI: 登录 logo 替换(imageNamed 命中 LaunchIcon)
               @try {
