@@ -27,12 +27,6 @@ jobs:
           echo "--- schemes ---"
           xcodebuild -workspace TangSengDaoDaoiOS.xcworkspace -list || true
 
-      - name: CocoaPods install
-        run: |
-          cd tsdd
-          pod install --no-repo-update || pod install || true
-          ls -la TangSengDaoDaoiOS.xcworkspace
-
       - name: Apply Milo source patch and brand assets
         run: |
           cd tsdd
@@ -40,6 +34,12 @@ jobs:
           git apply "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
           cp "$GITHUB_WORKSPACE/milo_ios_assets/AppIcon.png" TangSengDaoDao/Assets.xcassets/AppIcon.appiconset/logox1024.png
           cp "$GITHUB_WORKSPACE/milo_ios_assets/LaunchScreen.png" TangSengDaoDao/Assets.xcassets/launch.imageset/launch@3x.png
+
+      - name: CocoaPods install
+        run: |
+          cd tsdd
+          pod install --no-repo-update || pod install || true
+          ls -la TangSengDaoDaoiOS.xcworkspace
 
       - name: Patch bundle id and display name
         run: |
