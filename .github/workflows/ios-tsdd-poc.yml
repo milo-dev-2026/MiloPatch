@@ -33,16 +33,16 @@ jobs:
       - name: Patch bundle id and display name
         run: |
           cd tsdd
-          PLIST=$(find . -path ./Pods -prune -o -name "Info.plist" -print | grep -v Pods | head -5)
-          echo "plists: $PLIST"
-          for p in $PLIST; do
-            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" "$p" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" "$p" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Set :CFBundleName Milo" "$p" 2>/dev/null || true
-          done
-          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" TangSengDaoDaoiOS/Info.plist 2>/dev/null || true
-          grep -r "PRODUCT_BUNDLE_IDENTIFIER" TangSengDaoDaoiOS.xcodeproj/project.pbxproj | head -5 || true
-          sed -i '' 's/PRODUCT_BUNDLE_IDENTIFIER = [^;]*;/PRODUCT_BUNDLE_IDENTIFIER = com.milo.im;/g' TangSengDaoDaoiOS.xcodeproj/project.pbxproj || true
+          PB=TangSengDaoDaoiOS.xcodeproj/project.pbxproj
+          sed -i '' 's/com\.xinbida\.tangsengdaodao\.NotificationService/com.milo.im.NotificationService/g' $PB
+          sed -i '' 's/com\.xinbida\.tangsengdaodao\.NotificationContent/com.milo.im.NotificationContent/g' $PB
+          sed -i '' 's/com\.xinbida\.tangsengdaodao/com.milo.im/g' $PB
+          grep "PRODUCT_BUNDLE_IDENTIFIER" $PB | sort -u
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" TangSengDaoDao/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" TangSengDaoDao/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName Milo" TangSengDaoDao/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im.NotificationService" NotificationService/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im.NotificationContent" NotificationContent/Info.plist || true
 
       - name: Build unsigned
         run: |
@@ -50,7 +50,7 @@ jobs:
           set -o pipefail
           xcodebuild \
             -workspace TangSengDaoDaoiOS.xcworkspace \
-            -scheme TangSengDaoDaoiOS \
+            -scheme WuKongChatiOS \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$PWD/dd" \
