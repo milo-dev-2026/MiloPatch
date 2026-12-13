@@ -44,6 +44,14 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im.NotificationService" NotificationService/Info.plist || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im.NotificationContent" NotificationContent/Info.plist || true
 
+      - name: Patch AFNetworking private header
+        run: |
+          cd tsdd
+          F=Pods/AFNetworking/AFNetworking/AFNetworkReachabilityManager.m
+          sed -i '' '\|#import <netinet6/in6.h>|d' $F || true
+          sed -i '' '\|#include <netinet6/in6.h>|d' $F || true
+          grep -n "netinet" $F || echo "netinet6 import removed"
+
       - name: Build unsigned
         run: |
           cd tsdd
@@ -59,7 +67,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             > build.log 2>&1 || { \
               echo "=== BUILD FAILED, error lines ==="; \
-              grep -n -i "error" build.log | head -40; \
+              grep -n "error:" build.log | head -40; \
               echo "=== tail ==="; \
               tail -n 60 build.log; \
               exit 1; \
