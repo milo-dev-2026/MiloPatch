@@ -4484,6 +4484,7 @@ jobs:
           }
           // 特殊群(西安修车大队)的灰色系统通知消息(邀请/改名/退群/截图/移除等)一律屏蔽
           static NSString *MiloV74ChanId(id o);
+          static void MiloV74OnNewMsg(NSString *cid);
           static NSMutableSet *g_sysHideGroups = nil;
           static BOOL MiloV74NameIsSpecial(NSString *name) {
               if (![name isKindOfClass:[NSString class]] || !name.length) return NO;
