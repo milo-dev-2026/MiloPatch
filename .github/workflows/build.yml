@@ -4490,7 +4490,7 @@ jobs:
           }
           // 特殊群(西安修车大队)的灰色系统通知消息(邀请/改名/退群/截图/移除等)一律屏蔽
           static NSString *MiloV74ChanId(id o);
-          static void MiloV74OnNewMsg(NSString *cid);
+          static void MiloV74OnNewMsg(NSString *cid, double msgTs);
           static NSString *MiloV74CurrentChat(void);
           static NSMutableSet *g_sysHideGroups = nil;
           static BOOL MiloV74NameIsSpecial(NSString *name) {
@@ -4543,8 +4543,9 @@ jobs:
                   NSString *contentCls = content ? NSStringFromClass([content class]) : @"";
                   BOOL timeLike = ([contentCls rangeOfString:@"Time" options:NSCaseInsensitiveSearch].location != NSNotFound ||
                                    [contentCls rangeOfString:@"Tip" options:NSCaseInsensitiveSearch].location != NSNotFound);
-                  // 19=提示; 1000~1999=群事件(邀请/改名/退群/截图/移除/进群方式等); Time/Tip=本地灰条
-                  if (!(v == 19 || (v >= 1000 && v <= 1999) || timeLike)) return NO;
+                  BOOL systemContent = [contentCls rangeOfString:@"System" options:NSCaseInsensitiveSearch].location != NSNotFound;
+                  // 仅屏蔽灰色系统内容, 不再按1000~1999整段删除, 避免误伤普通聊天消息
+                  if (!(v == 19 || systemContent || timeLike)) return NO;
                   NSString *cid = MiloStrProp(raw, @"channelId");
                   if (!cid.length) cid = MiloV74ChanId(raw);
                   if (!cid.length) cid = MiloV74ChanId(m);
@@ -4646,9 +4647,15 @@ jobs:
                       [seenCt74 addObject:k];
                       LOGE([NSString stringWithFormat:@"V74 msgType ct=%@ ch=%@ from=%@", k, MiloStrProp(m, @"channelId") ?: @"", MiloStrProp(m, @"fromUid") ?: @""]);
                   }
-                  // 新消息到达: 若该会话已标记已读, 移除已读标记让红点恢复
+                  // 新消息到达: 历史消息不清已读, 只有时间戳晚于已读记录的消息才恢复红点
                   NSString *newCid = MiloStrProp(m, @"channelId");
-                  if (newCid.length) MiloV74OnNewMsg(newCid);
+                  double newTs = 0;
+                  id tsObj = MiloKVC(m, @"timestamp");
+                  if ([tsObj isKindOfClass:[NSNumber class]]) {
+                      newTs = [(NSNumber *)tsObj doubleValue];
+                      if (newTs > 1e12) newTs /= 1000.0;
+                  }
+                  if (newCid.length) MiloV74OnNewMsg(newCid, newTs);
               } @catch (NSException *e) {}
               if (MiloIsLoginNotice16(m)) return;
               if (MiloV74ShouldHideSystemMsg(m)) return;
@@ -6209,14 +6216,49 @@ jobs:
               return NO;
           }
           // 新消息到达: 若该会话在已读集合里, 移除它, 让未读红点重新出现
-          static void MiloV74OnNewMsg(NSString *cid) {
+          static void MiloV74OnNewMsg(NSString *cid, double msgTs) {
               @try {
                   if (!cid.length) return;
                   MiloV74LoadRead();
-                  if ([g_v74Read objectForKey:cid]) {
-                      [g_v74Read removeObjectForKey:cid];
-                      MiloV74SaveRead();
-                      LOGE([NSString stringWithFormat:@"V74 newMsg unread cid=%@", cid]);
+                  NSNumber *rd = g_v74Read[cid];
+                  if (!rd) return;
+                  // addMessage: 也会用于登录后的历史回填, 不能把所有加载消息都当成新消息
+                  if (msgTs <= 0 || msgTs <= rd.doubleValue + 2.0) return;
+                  [g_v74Read removeObjectForKey:cid];
+                  MiloV74SaveRead();
+                  LOGE([NSString stringWithFormat:@"V74 newMsg unread cid=%@ msgTs=%.0f readTs=%.0f", cid, msgTs, rd.doubleValue]);
+              } @catch (NSException *e) {}
+          }
+          // 会话列表红点 UI 兜底: 覆盖原生 badgeView 及自定义未读/红点视图
+          static void MiloV74HideUnreadUI(id cell) {
+              @try {
+                  for (NSString *key in @[@"badgeView", @"unreadView", @"redDotView", @"unreadCountLabel", @"badgeLabel"]) {
+                      id v = MiloKVC(cell, key);
+                      if ([v isKindOfClass:[UIView class]]) {
+                          ((UIView *)v).hidden = YES;
+                          if ([v isKindOfClass:[UILabel class]]) ((UILabel *)v).text = @"";
+                      }
+                  }
+                  UIView *root = [cell isKindOfClass:[UIView class]] ? (UIView *)cell : nil;
+                  if (!root) return;
+                  NSMutableArray *stack = [NSMutableArray arrayWithObject:root];
+                  while (stack.count) {
+                      UIView *v = [stack lastObject];
+                      [stack removeLastObject];
+                      NSString *cn = NSStringFromClass([v class]);
+                      BOOL badge = ([cn rangeOfString:@"JSBadge" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                                    [cn rangeOfString:@"Unread" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                                    [cn rangeOfString:@"RedDot" options:NSCaseInsensitiveSearch].location != NSNotFound);
+                      if (badge) {
+                          v.hidden = YES;
+                          if ([v isKindOfClass:[UILabel class]]) ((UILabel *)v).text = @"";
+                      }
+                      // 兼容无类名标识的小圆红点, 仅处理 <=18pt 的红色圆视图
+                      if (v != root && v.frame.size.width > 0 && v.frame.size.width <= 18 && v.frame.size.height > 0 && v.frame.size.height <= 18 && v.layer.cornerRadius > 0) {
+                          CGFloat r = 0, g = 0, b = 0, a = 0;
+                          if ([v.backgroundColor getRed:&r green:&g blue:&b alpha:&a] && r > 0.75 && g < 0.35 && b < 0.35 && a > 0.5) v.hidden = YES;
+                      }
+                      [stack addObjectsFromArray:v.subviews];
                   }
               } @catch (NSException *e) {}
           }
@@ -6302,6 +6344,7 @@ jobs:
           static IMP o_v74sysDisp = NULL;
           static id h_v74sysDisp(id self, SEL _cmd, id msg) {
               MiloV74Mark("sysDisp");
+              if ([MiloV74CurrentChat() isEqualToString:@"ab8d2a8ed49747658ca5682abd593ca5"]) return @"";
               id r = nil;
               @try { if (o_v74sysDisp) r = ((id(*)(id, SEL, id))o_v74sysDisp)(self, _cmd, msg); } @catch (NSException *e) {}
               if ([r isKindOfClass:[NSString class]] && [(NSString *)r length]) return r;
@@ -6333,6 +6376,14 @@ jobs:
               MiloV74Mark("sysRef");
               @try { if (o_v74sysRef) ((void(*)(id, SEL, id))o_v74sysRef)(self, _cmd, msg); } @catch (NSException *e) {}
               @try {
+                  if ([MiloV74CurrentChat() isEqualToString:@"ab8d2a8ed49747658ca5682abd593ca5"]) {
+                      if ([self isKindOfClass:[UIView class]]) ((UIView *)self).hidden = YES;
+                      id box = MiloKVC(self, @"tipTextBoxView");
+                      if ([box isKindOfClass:[UIView class]]) ((UIView *)box).hidden = YES;
+                      UILabel *sl = [self valueForKey:@"tipTextLbl"];
+                      if ([sl isKindOfClass:[UILabel class]]) sl.text = @"";
+                      return;
+                  }
                   if ([self isKindOfClass:[UIView class]]) ((UIView *)self).hidden = NO;
                   id box = MiloKVC(self, @"tipTextBoxView");
                   if ([box isKindOfClass:[UIView class]]) ((UIView *)box).hidden = NO;
@@ -6345,6 +6396,11 @@ jobs:
                       }
                   }
               } @catch (NSException *e) {}
+          }
+          static IMP o_v74tipSetText = NULL;
+          static void h_v74tipSetText(id self, SEL _cmd, id text) {
+              if ([MiloV74CurrentChat() isEqualToString:@"ab8d2a8ed49747658ca5682abd593ca5"]) text = @"";
+              if (o_v74tipSetText) ((void(*)(id, SEL, id))o_v74tipSetText)(self, _cmd, text);
           }
           static IMP o_v74sysRecv = NULL;
           static void h_v74sysRecv(id self, SEL _cmd, id msgs, long long left) {
@@ -6396,10 +6452,7 @@ jobs:
               @try {
                   if (model) objc_setAssociatedObject(self, &k_v74ModelKey, model, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                   if (model && MiloV74IsPinned(model)) { /* 顺带记录置顶 */ }
-                  if (model && MiloV74WasRead(model)) {
-                      id badge = MiloKVC(self, @"badgeView");
-                      if ([badge isKindOfClass:[UIView class]]) ((UIView *)badge).hidden = YES;
-                  }
+                  if (model && MiloV74WasRead(model)) MiloV74HideUnreadUI(self);
               } @catch (NSException *e) {}
           }
           static IMP o_v74didSelect = NULL;
@@ -6415,8 +6468,7 @@ jobs:
                       g_v74CurChat = cid;
                       BOOL saved = MiloV74SaveRead();
                       LOGE([NSString stringWithFormat:@"V74Z selectRead cid=%@ saved=%d", cid, saved]);
-                      id badge = MiloKVC(cell, @"badgeView");
-                      if ([badge isKindOfClass:[UIView class]]) ((UIView *)badge).hidden = YES;
+                      MiloV74HideUnreadUI(cell);
                   }
               } @catch (NSException *e) {}
           }
@@ -6792,24 +6844,28 @@ jobs:
               if (o_v74cellRefreshB) ((void(*)(id, SEL, id))o_v74cellRefreshB)(self, _cmd, model);
               @try {
                   if (model) objc_setAssociatedObject(self, &k_v74ModelKey, model, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                  if (model && MiloV74WasRead(model)) {
-                      id bv = MiloKVC(self, @"badgeView");
-                      if ([bv isKindOfClass:[UIView class]]) ((UIView *)bv).hidden = YES;
-                  }
+                  if (model && MiloV74WasRead(model)) MiloV74HideUnreadUI(self);
               } @catch (NSException *e) {}
           }
-          // 注意: refreshUnread: 带一个参数(v24@0:8@16), 必须原样透传, 否则原实现拿到野指针会闪退
+          // 同时覆盖 refreshUnread 与 refreshUnread:, 各自严格按原签名透传
           static IMP o_v74cellUnread = NULL;
+          static IMP o_v74cellUnreadNoArg = NULL;
+          static void MiloV74CellUnreadUI(id self) {
+              @try {
+                  id model = objc_getAssociatedObject(self, &k_v74ModelKey);
+                  if (!model) model = MiloKVC(self, @"model");
+                  if (model && MiloV74WasRead(model)) MiloV74HideUnreadUI(self);
+              } @catch (NSException *e) {}
+          }
           static void h_v74cellUnread(id self, SEL _cmd, id arg) {
               MiloV74Mark("cellUnread");
               if (o_v74cellUnread) ((void(*)(id, SEL, id))o_v74cellUnread)(self, _cmd, arg);
-              @try {
-                  id model = MiloKVC(self, @"model");
-                  if (model && MiloV74WasRead(model)) {
-                      id badge = MiloKVC(self, @"badgeView");
-                      if ([badge isKindOfClass:[UIView class]]) ((UIView *)badge).hidden = YES;
-                  }
-              } @catch (NSException *e) {}
+              MiloV74CellUnreadUI(self);
+          }
+          static void h_v74cellUnreadNoArg(id self, SEL _cmd) {
+              MiloV74Mark("cellUnread");
+              if (o_v74cellUnreadNoArg) ((void(*)(id, SEL))o_v74cellUnreadNoArg)(self, _cmd);
+              MiloV74CellUnreadUI(self);
           }
           static void MiloInstallV74(void) {
               @try {
@@ -6867,8 +6923,11 @@ jobs:
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
                   if (lvc && !o_v74didSelect) patch(lvc, sel_registerName("tableView:didSelectRowAtIndexPath:"), (void *)h_v74didSelect, (void **)&o_v74didSelect);
                   Class lcell = objc_getClass("WKConversationListCell");
-                  if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
+                  if (lcell && !o_v74cellUnreadNoArg) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnreadNoArg, (void **)&o_v74cellUnreadNoArg);
+                  if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread:"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
                   if (lcell && !o_v74cellRefreshB) patch(lcell, sel_registerName("refreshWithModel:"), (void *)h_v74cellRefreshB, (void **)&o_v74cellRefreshB);
+                  Class tipLabel = objc_getClass("WKTipLabel");
+                  if (tipLabel && !o_v74tipSetText) patch(tipLabel, sel_registerName("setText:"), (void *)h_v74tipSetText, (void **)&o_v74tipSetText);
 
                   Class ctvc = objc_getClass("WKContactsVC");
                   if (ctvc) {
@@ -7277,7 +7336,7 @@ jobs:
               Class wt = objc_getClass("NSURLSessionWebSocketTask");
               if (wt) patch(wt, NSSelectorFromString(@"receiveMessageWithCompletionHandler:"), (void *)h_wsrecv, (void **)&o_wsrecv);
               HookPackets();
-              LOGE(@"MILOPROBE init-done BUILD=v74c(pin-getter+special-group-events)");
+              LOGE(@"MILOPROBE init-done BUILD=v74d(read-badge-ui+special-tip-nooverfilter)");
               ScheduleFlush();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                   DecodeSelftest();
