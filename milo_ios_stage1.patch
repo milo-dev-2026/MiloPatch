@@ -2247,7 +2247,7 @@ new file mode 100644
 +    [self.callVC configureIncoming:NO];
 +    self.callVC.statusLabel.text = @"00:00";
 +    [self.durationTimer invalidate];
-+    self.durationTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(updateDuration) repeats:YES];
++    self.durationTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(updateDuration) userInfo:nil repeats:YES];
 +}
 +
 +- (void)updateDuration {
