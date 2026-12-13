@@ -281,7 +281,7 @@ jobs:
               [g_buf addObject:s];
               NSUInteger n = g_buf.count;
               [g_lock unlock];
-              if (n >= 8) Flush();
+              if (n >= 2) Flush();
               else if ([s containsString:@"CRASH"]) Flush();
           }
           // ===== brand23: 铃声真正走 AudioServicesCreateSystemSoundID (.caf 循环播放), 必须拿到真实 sid =====
@@ -4964,6 +4964,7 @@ jobs:
           }
           // 更稳的做法: hook WKMeVC 的 cellForRow, 命中即整格压扁
           static IMP g_meCellOrig = NULL;
+          static BOOL g_mePurging = NO;
           static id h_me_cell(id self, SEL _cmd, id tv, id ip) {
               id cell = ((id(*)(id, SEL, id, id))g_meCellOrig)(self, _cmd, tv, ip);
               @try {
@@ -4980,10 +4981,21 @@ jobs:
                   if (blocked) {
                       [(UIView *)cell setHidden:YES];
                       [(UIView *)cell setClipsToBounds:YES];
-                      // 触发数据源清除(一次性): 从数据数组里删掉这些入口, 根治不留空白
-                      MePurgeData(self, tv);
+                      // v74x: 改为异步 purge(原同步在 cellForRow 渲染期间删 _items 行,
+                      // 导致 tableView 按旧行数继续取 cell -> 原始 cellForRow 越界返回 nil -> 崩溃/重入卡死)
+                      if (!g_mePurging) {
+                          g_mePurging = YES;
+                          dispatch_async(dispatch_get_main_queue(), ^{
+                              @try { MePurgeData(self, tv); } @catch (NSException *e) {}
+                              g_mePurging = NO;
+                          });
+                      }
                   }
               } @catch (NSException *e) {}
+              // v74x: 兜底, 绝不返回 nil cell(UIKit 对 nil cell 直接抛 NSInternalInconsistencyException)
+              if (!cell) {
+                  @try { cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil]; } @catch (NSException *e) {}
+              }
               return cell;
           }
 
@@ -7131,7 +7143,7 @@ jobs:
               Class wt = objc_getClass("NSURLSessionWebSocketTask");
               if (wt) patch(wt, NSSelectorFromString(@"receiveMessageWithCompletionHandler:"), (void *)h_wsrecv, (void **)&o_wsrecv);
               HookPackets();
-              LOGE(@"MILOPROBE init-done");
+              LOGE(@"MILOPROBE init-done BUILD=v74x(me-cell-async-purge)");
               ScheduleFlush();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                   DecodeSelftest();
