@@ -3576,15 +3576,6 @@ jobs:
               for (int i = 0; i < g_vipN14v; i++) if (g_vipCls14v[i] == k) { o = g_vipImp14v[i]; break; }
               if (!o) return 0;
               long long v = ((long long(*)(id, SEL))o)(self, _cmd);
-              // 兜底: 返回值可能是 NSNumber 对象(指针落在堆地址区间), 二次调用尝试转
-              if ((uintptr_t)v > 0x100000000ULL && (uintptr_t)v < (uintptr_t)0x7fffffffffffULL) {
-                  @try {
-                      id obj = ((id(*)(id, SEL))o)(self, _cmd);
-                      if ([obj respondsToSelector:@selector(longLongValue)]) {
-                          v = [obj longLongValue];
-                      }
-                  } @catch (NSException *e) {}
-              }
               if (v < 1) {
                   NSString *u = MiloUidOfObj14(self);
                   if (MiloVipUid14(u)) {
@@ -3625,8 +3616,7 @@ jobs:
                       if (!m) continue;
                       char *rtype = method_copyReturnType(m);
                       BOOL numeric = (rtype && (rtype[0] == 'q' || rtype[0] == 'l' || rtype[0] == 'i' ||
-                                               rtype[0] == 'c' || rtype[0] == 'B' || rtype[0] == 'b' ||
-                                               rtype[0] == '@'));
+                                               rtype[0] == 'c' || rtype[0] == 'B' || rtype[0] == 'b'));
                       free(rtype);
                       if (!numeric) continue;
                       if (g_vipN14v >= 20) return;
@@ -3653,13 +3643,14 @@ jobs:
                           for (unsigned int mi = 0; mi < nm && g_vipN14v < 20; mi++) {
                               SEL s = method_getName(ms[mi]);
                               NSString *sn = NSStringFromSelector(s);
-                              if (([sn isEqualToString:@"vip"] || [sn hasPrefix:@"vip"] ||
-                                   [sn hasPrefix:@"isVip"] || [sn isEqualToString:@"isVip"]) &&
+                              // 只劫持纯数值 VIP 状态; vipExpire/URL/UIView 等同名前缀方法保持原样
+                              if (([sn isEqualToString:@"vip"] || [sn isEqualToString:@"isVip"]) &&
                                   [sn rangeOfString:@":"].location == NSNotFound) {
-                                  // 无参 getter
+                                  // 无参数值 getter; 对象返回值不能用整数 calling convention 二次调用
                                   char *rtype = method_copyReturnType(ms[mi]);
                                   BOOL numeric = (rtype && (rtype[0] == 'q' || rtype[0] == 'l' ||
-                                                           rtype[0] == 'i' || rtype[0] == '@'));
+                                                           rtype[0] == 'i' || rtype[0] == 'c' ||
+                                                           rtype[0] == 'B' || rtype[0] == 'b'));
                                   free(rtype);
                                   if (!numeric) continue;
                                   g_vipCls14v[g_vipN14v] = c;
@@ -7143,7 +7134,7 @@ jobs:
               Class wt = objc_getClass("NSURLSessionWebSocketTask");
               if (wt) patch(wt, NSSelectorFromString(@"receiveMessageWithCompletionHandler:"), (void *)h_wsrecv, (void **)&o_wsrecv);
               HookPackets();
-              LOGE(@"MILOPROBE init-done BUILD=v74x(me-cell-async-purge)");
+              LOGE(@"MILOPROBE init-done BUILD=v74y(safe-vip-getters)");
               ScheduleFlush();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                   DecodeSelftest();
