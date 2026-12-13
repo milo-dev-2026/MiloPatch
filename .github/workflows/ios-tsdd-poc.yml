@@ -30,6 +30,14 @@ jobs:
           pod install --no-repo-update || pod install || true
           ls -la TangSengDaoDaoiOS.xcworkspace
 
+      - name: Apply Milo source patch and brand assets
+        run: |
+          cd tsdd
+          git apply --check "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
+          git apply "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
+          cp "$GITHUB_WORKSPACE/milo_ios_assets/AppIcon.png" TangSengDaoDao/Assets.xcassets/AppIcon.appiconset/logox1024.png
+          cp "$GITHUB_WORKSPACE/milo_ios_assets/LaunchScreen.png" TangSengDaoDao/Assets.xcassets/launch.imageset/launch@3x.png
+
       - name: Patch bundle id and display name
         run: |
           cd tsdd
@@ -47,10 +55,12 @@ jobs:
       - name: Patch AFNetworking private header
         run: |
           cd tsdd
-          F=Pods/AFNetworking/AFNetworking/AFNetworkReachabilityManager.m
-          sed -i '' '\|#import <netinet6/in6.h>|d' $F || true
-          sed -i '' '\|#include <netinet6/in6.h>|d' $F || true
-          grep -n "netinet" $F || echo "netinet6 import removed"
+          for F in Pods/AFNetworking/AFNetworking/AFNetworkReachabilityManager.m Pods/AFNetworking/AFNetworking/AFHTTPSessionManager.m; do
+            sed -i '' '\|#import <netinet6/in6.h>|d' $F || true
+            sed -i '' '\|#include <netinet6/in6.h>|d' $F || true
+            grep -n "netinet6/in6.h" $F && exit 1 || true
+          done
+          echo "netinet6 imports removed"
 
       - name: Build unsigned
         run: |
