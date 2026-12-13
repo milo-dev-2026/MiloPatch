@@ -156,7 +156,16 @@
  - (void)setStyle:(WKSystemStyle)style {
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-@@ -218,7 +218,6 @@
+@@ -30,6 +30,8 @@
+ #import "WKConversationGroupSettingVC.h"
+ #import "WKContactsSelectVC.h"
+ #import "WKMessageManager.h"
++#import "WKMiloFavoriteVC.h"
++#import "WKMiloNoteListVC.h"
+ #import "WKEmojiContentView.h"
+ #import "WKStickerGIFContentView.h"
+ #import "WKGIFMessageCell.h"
+@@ -218,7 +220,6 @@
      [self.messageRegitry registerCellClass:[WKImageMessageCell class] forMessageContentClass:[WKImageContent class]]; // 图片消息
      [self.messageRegitry registerCellClass:[WKVoiceMessageCell class] forMessageContentClass:[WKVoiceContent class]]; // 语音消息
  //    [self.messageRegitry registerCellClass:[WKSystemMessageCell class] forMessageContentClass:[WKSystemContent class]]; // 系统消息
@@ -164,7 +173,7 @@
      [self.messageRegitry registerCellClass:[WKCardCell class] forMessageContentClass:[WKCardContent class]]; // 名片消息
       [self.messageRegitry registerCellClass:[WKTypingMessageCell class] forMessageContentClass:[WKTypingContent class]]; // 输入中...
      [self.messageRegitry registerCellClass:WKMergeForwardCell.class forMessageContentClass:WKMergeForwardContent.class];
-@@ -226,9 +225,6 @@
+@@ -226,9 +227,6 @@
      [self.messageRegitry registerCellClass:[WKHistorySplitTipCell class] forMessageContentClass:[WKHistorySplitTipContent class]];
      [self.messageRegitry registerCellClass:[WKEndToEndEncryptHitCell class] forMessageContentClass:[WKEndToEndEncryptHitContent class]]; // 端对端加密提示
      [self.messageRegitry registerCellClass:[WKSignalErrorCell class] forMessageContentClass:[WKSignalErrorContent class]]; // 解密失败
@@ -174,7 +183,7 @@
  }
  
  -(void) traceConfig {
-@@ -1144,15 +1140,6 @@
+@@ -1144,15 +1142,6 @@
  //        return gifContentView;
  //    } category:WKPOINT_CATEGORY_PANELCONTENT sort:1000];
      
@@ -190,7 +199,7 @@
      // 更多面板
      [self setMethod:WKPOINT_PANEL_MORE handler:^id _Nullable(id  _Nonnull param) {
          id<WKConversationContext> context = param[@"context"];
-@@ -1172,38 +1159,6 @@
+@@ -1172,38 +1161,6 @@
      } category:WKPOINT_CATEGORY_CONVERSATION_INPUT_TEXT_RESPOND];
      
      // ---------- 消息长按菜单 ----------
@@ -229,7 +238,36 @@
      // 回复
      [self setMethod:WKPOINT_LONGMENUS_REPLY handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
-@@ -1424,12 +1379,6 @@
+@@ -1341,6 +1298,28 @@
+     
+     
+   
++    // 收藏消息到 Milo 服务端
++    [self setMethod:WKPOINT_LONGMENUS_FAVORITE handler:^id _Nullable(id  _Nonnull param) {
++        WKMessageModel *message = param[@"message"];
++        UIImage *icon = [GenerateImageUtils generateTintedImgWithImage:[weakSelf imageName:@"Conversation/ContextMenu/Favorites"] color:weakSelf.config.contextMenu.primaryColor backgroundColor:nil];
++        return [WKMessageLongMenusItem initWithTitle:@"收藏" icon:icon onTap:^(id<WKConversationContext> context){
++            NSDictionary *payload = [message.content encodeWithJSON] ?: @{};
++            NSData *jsonData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
++            NSString *extra = jsonData ? [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding] : @"";
++            [[WKAPIClient sharedClient] POST:@"favorites" parameters:@{
++                @"type": @(message.contentType),
++                @"content": [message.content conversationDigest] ?: @"",
++                @"extra": extra,
++                @"sender_name": message.content.senderUserInfo.name ?: @"",
++                @"from_conversation": message.message.channel.channelId ?: @"",
++            }].then(^{
++                [[WKNavigationManager shared].topViewController.view showMsg:@"已收藏"];
++            }).catch(^(NSError *error) {
++                [[WKNavigationManager shared].topViewController.view showMsg:@"收藏失败"];
++            });
++        }];
++    } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:4500];
++    
+     // 个人资料
+     [self setMethod:WKPOINT_USER_INFO handler:^id _Nullable(id  _Nonnull param) {
+         NSString *uid = param[@"uid"];
+@@ -1424,12 +1403,20 @@
      
      
      // ---------- 我的  ----------
@@ -239,6 +277,20 @@
 -            [[WKNavigationManager shared] pushViewController:[WKWebClientInfoVC new] animated:YES];
 -        }];
 -    } category:WKPOINT_CATEGORY_ME sort:18000];
++    // 我的收藏
++    [self setMethod:WKPOINT_ME_FAVORITE handler:^id _Nullable(id  _Nonnull param) {
++        return [WKMeItem initWithTitle:@"收藏" icon:[weakSelf imageName:@"Conversation/ContextMenu/Favorites"] nextSectionHeight:10.0f onClick:^{
++            [[WKNavigationManager shared] pushViewController:[WKMiloFavoriteVC new] animated:YES];
++        }];
++    } category:WKPOINT_CATEGORY_ME sort:19000];
++    
++    // 我的笔记
++    [self setMethod:@"me.milo.note" handler:^id _Nullable(id  _Nonnull param) {
++        return [WKMeItem initWithTitle:@"笔记" icon:[weakSelf imageName:@"Me/Index/IconPC"] nextSectionHeight:0.0f onClick:^{
++            [[WKNavigationManager shared] pushViewController:[WKMiloNoteListVC new] animated:YES];
++        }];
++    } category:WKPOINT_CATEGORY_ME sort:18900];
++    
      // 新消息通知
      [self setMethod:WKPOINT_ME_NEWMSGNOTICE handler:^id _Nullable(id  _Nonnull param) {
          return [WKMeItem initWithTitle:LLangW(@"新消息通知",weakSelf) icon:[weakSelf imageName:@"Me/Index/IconNotify"] onClick:^{
@@ -400,3 +452,375 @@
 +    self.vipBadgeView.lim_top = self.lim_height/2.0f - self.vipBadgeView.lim_height/2.0f;
  }
  @end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.h
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.h
+@@ -0,0 +1,9 @@
++#import <UIKit/UIKit.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKMiloFavoriteVC : UIViewController
++
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.m
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.m
+@@ -0,0 +1,116 @@
++#import "WKMiloFavoriteVC.h"
++#import <WuKongBase/WuKongBase.h>
++#import "UIView+WKCommon.h"
++
++@interface WKMiloFavoriteVC () <UITableViewDataSource, UITableViewDelegate>
++@property(nonatomic, strong) UITableView *tableView;
++@property(nonatomic, strong) NSArray<NSDictionary *> *items;
++@property(nonatomic, strong) UILabel *emptyLabel;
++@end
++
++@implementation WKMiloFavoriteVC
++
++- (void)viewDidLoad {
++    [super viewDidLoad];
++    self.title = @"收藏";
++    self.view.backgroundColor = WKApp.shared.config.backgroundColor;
++    self.items = @[];
++    self.tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
++    self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++    self.tableView.dataSource = self;
++    self.tableView.delegate = self;
++    self.tableView.rowHeight = 72.0f;
++    self.tableView.tableFooterView = [UIView new];
++    [self.view addSubview:self.tableView];
++    self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 240.0f, 40.0f)];
++    self.emptyLabel.center = CGPointMake(self.view.center.x, self.view.center.y - 40.0f);
++    self.emptyLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
++    self.emptyLabel.text = @"暂无收藏";
++    self.emptyLabel.textAlignment = NSTextAlignmentCenter;
++    self.emptyLabel.textColor = UIColor.grayColor;
++    [self.view addSubview:self.emptyLabel];
++}
++
++- (void)viewWillAppear:(BOOL)animated {
++    [super viewWillAppear:animated];
++    [self loadFavorites];
++}
++
++- (void)loadFavorites {
++    [self.view showHUD];
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] taskGET:@"favorites" parameters:nil callback:^(NSError * _Nullable error, id  _Nullable result) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [weakSelf.view hideHud];
++            if (error) {
++                [weakSelf.view showMsg:@"收藏加载失败"];
++                return;
++            }
++            NSArray *items = result[@"data"][@"items"];
++            weakSelf.items = [items isKindOfClass:NSArray.class] ? items : @[];
++            weakSelf.emptyLabel.hidden = weakSelf.items.count > 0;
++            [weakSelf.tableView reloadData];
++        });
++    }];
++}
++
++- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
++    return self.items.count;
++}
++
++- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
++    static NSString *identifier = @"MiloFavoriteCell";
++    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
++    if (!cell) {
++        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
++        cell.textLabel.numberOfLines = 2;
++        cell.detailTextLabel.textColor = UIColor.grayColor;
++        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
++    }
++    NSDictionary *item = self.items[indexPath.row];
++    cell.textLabel.text = [item[@"content"] length] > 0 ? item[@"content"] : @"[非文本消息]";
++    NSString *sender = item[@"sender_name"] ?: @"";
++    NSNumber *timestamp = item[@"created_at"] ?: @0;
++    NSDate *date = [NSDate dateWithTimeIntervalSince1970:timestamp.doubleValue / 1000.0];
++    cell.detailTextLabel.text = sender.length > 0 ? [NSString stringWithFormat:@"%@ · %@", sender, [self formatDate:date]] : [self formatDate:date];
++    return cell;
++}
++
++- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
++    [tableView deselectRowAtIndexPath:indexPath animated:YES];
++    NSDictionary *item = self.items[indexPath.row];
++    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"收藏详情" message:item[@"content"] ?: @"" preferredStyle:UIAlertControllerStyleAlert];
++    [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
++    [self presentViewController:alert animated:YES completion:nil];
++}
++
++- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
++    __weak typeof(self) weakSelf = self;
++    UIContextualAction *action = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"删除" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
++        NSDictionary *item = weakSelf.items[indexPath.row];
++        [[WKAPIClient sharedClient] DELETE:[NSString stringWithFormat:@"favorites/%@", item[@"id"]] parameters:nil].then(^{
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [weakSelf.view showMsg:@"已删除"];
++                [weakSelf loadFavorites];
++            });
++        }).catch(^(NSError *error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [weakSelf.view showMsg:@"删除失败"];
++            });
++        });
++        completionHandler(YES);
++    }];
++    return [UISwipeActionsConfiguration configurationWithActions:@[action]];
++}
++
++- (NSString *)formatDate:(NSDate *)date {
++    static NSDateFormatter *formatter;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        formatter = [NSDateFormatter new];
++        formatter.dateFormat = @"yyyy-MM-dd HH:mm";
++    });
++    return [formatter stringFromDate:date];
++}
++
++@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.h
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.h
+@@ -0,0 +1,8 @@
++#import <UIKit/UIKit.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKMiloNoteListVC : UIViewController
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
+@@ -0,0 +1,109 @@
++#import "WKMiloNoteListVC.h"
++#import "WKMiloNoteEditVC.h"
++#import <WuKongBase/WuKongBase.h>
++#import "UIView+WKCommon.h"
++
++@interface WKMiloNoteListVC () <UITableViewDataSource, UITableViewDelegate>
++@property(nonatomic, strong) UITableView *tableView;
++@property(nonatomic, strong) NSArray<NSDictionary *> *items;
++@property(nonatomic, strong) UILabel *emptyLabel;
++@end
++
++@implementation WKMiloNoteListVC
++
++- (void)viewDidLoad {
++    [super viewDidLoad];
++    self.title = @"笔记";
++    self.view.backgroundColor = WKApp.shared.config.backgroundColor;
++    self.items = @[];
++    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(createNote)];
++    self.tableView = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStylePlain];
++    self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++    self.tableView.dataSource = self;
++    self.tableView.delegate = self;
++    self.tableView.rowHeight = 72.0f;
++    self.tableView.tableFooterView = [UIView new];
++    [self.view addSubview:self.tableView];
++    self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 260.0f, 40.0f)];
++    self.emptyLabel.center = CGPointMake(self.view.center.x, self.view.center.y-40.0f);
++    self.emptyLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
++    self.emptyLabel.text = @"暂无笔记，点击右上角创建";
++    self.emptyLabel.textAlignment = NSTextAlignmentCenter;
++    self.emptyLabel.textColor = UIColor.grayColor;
++    [self.view addSubview:self.emptyLabel];
++}
++
++- (void)viewWillAppear:(BOOL)animated {
++    [super viewWillAppear:animated];
++    [self loadNotes];
++}
++
++- (void)createNote {
++    [self.navigationController pushViewController:[WKMiloNoteEditVC new] animated:YES];
++}
++
++- (void)loadNotes {
++    [self.view showHUD];
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] taskGET:@"notes" parameters:nil callback:^(NSError * _Nullable error, id  _Nullable result) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [weakSelf.view hideHud];
++            if (error) {
++                [weakSelf.view showMsg:@"笔记加载失败"];
++                return;
++            }
++            NSArray *items = result[@"data"][@"items"];
++            weakSelf.items = [items isKindOfClass:NSArray.class] ? items : @[];
++            weakSelf.emptyLabel.hidden = weakSelf.items.count > 0;
++            [weakSelf.tableView reloadData];
++        });
++    }];
++}
++
++- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
++    return self.items.count;
++}
++
++- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
++    static NSString *identifier = @"MiloNoteCell";
++    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:identifier];
++    if (!cell) {
++        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier];
++        cell.textLabel.numberOfLines = 1;
++        cell.detailTextLabel.numberOfLines = 2;
++        cell.detailTextLabel.textColor = UIColor.grayColor;
++        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
++    }
++    NSDictionary *item = self.items[indexPath.row];
++    cell.textLabel.text = [item[@"title"] length] > 0 ? item[@"title"] : @"无标题";
++    cell.detailTextLabel.text = item[@"content"] ?: @"";
++    return cell;
++}
++
++- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
++    [tableView deselectRowAtIndexPath:indexPath animated:YES];
++    WKMiloNoteEditVC *vc = [WKMiloNoteEditVC new];
++    vc.note = self.items[indexPath.row];
++    [self.navigationController pushViewController:vc animated:YES];
++}
++
++- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
++    __weak typeof(self) weakSelf = self;
++    UIContextualAction *action = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"删除" handler:^(UIContextualAction * _Nonnull action, __kindof UIView * _Nonnull sourceView, void (^ _Nonnull completionHandler)(BOOL)) {
++        NSDictionary *item = weakSelf.items[indexPath.row];
++        [[WKAPIClient sharedClient] DELETE:[NSString stringWithFormat:@"notes/%@", item[@"id"]] parameters:nil].then(^{
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [weakSelf.view showMsg:@"已删除"];
++                [weakSelf loadNotes];
++            });
++        }).catch(^(NSError *error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [weakSelf.view showMsg:@"删除失败"];
++            });
++        });
++        completionHandler(YES);
++    }];
++    return [UISwipeActionsConfiguration configurationWithActions:@[action]];
++}
++
++@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.h
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.h
+@@ -0,0 +1,9 @@
++#import <UIKit/UIKit.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKMiloNoteEditVC : UIViewController
++@property(nonatomic, strong, nullable) NSDictionary *note;
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
+@@ -0,0 +1,91 @@
++#import "WKMiloNoteEditVC.h"
++#import <WuKongBase/WuKongBase.h>
++#import "UIView+WKCommon.h"
++
++@interface WKMiloNoteEditVC () <UITextViewDelegate>
++@property(nonatomic, strong) UITextField *titleField;
++@property(nonatomic, strong) UITextView *contentView;
++@end
++
++@implementation WKMiloNoteEditVC
++
++- (void)viewDidLoad {
++    [super viewDidLoad];
++    self.title = self.note ? @"编辑笔记" : @"新建笔记";
++    self.view.backgroundColor = WKApp.shared.config.backgroundColor;
++    self.navigationItem.rightBarButtonItems = @[
++        [[UIBarButtonItem alloc] initWithTitle:@"保存" style:UIBarButtonItemStyleDone target:self action:@selector(saveNote)],
++        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(shareNote)],
++    ];
++    CGFloat top = self.view.safeAreaInsets.top + 12.0f;
++    self.titleField = [[UITextField alloc] initWithFrame:CGRectMake(16.0f, top, self.view.bounds.size.width-32.0f, 48.0f)];
++    self.titleField.autoresizingMask = UIViewAutoresizingFlexibleWidth;
++    self.titleField.placeholder = @"标题";
++    self.titleField.font = [UIFont boldSystemFontOfSize:20.0f];
++    self.titleField.text = self.note[@"title"] ?: @"";
++    self.titleField.backgroundColor = UIColor.clearColor;
++    [self.view addSubview:self.titleField];
++    UIView *line = [[UIView alloc] initWithFrame:CGRectMake(16.0f, top+52.0f, self.view.bounds.size.width-32.0f, 0.5f)];
++    line.autoresizingMask = UIViewAutoresizingFlexibleWidth;
++    line.backgroundColor = UIColor.separatorColor;
++    [self.view addSubview:line];
++    self.contentView = [[UITextView alloc] initWithFrame:CGRectMake(12.0f, top+62.0f, self.view.bounds.size.width-24.0f, self.view.bounds.size.height-top-86.0f)];
++    self.contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++    self.contentView.font = [UIFont systemFontOfSize:17.0f];
++    self.contentView.text = self.note[@"content"] ?: @"";
++    self.contentView.backgroundColor = UIColor.clearColor;
++    [self.view addSubview:self.contentView];
++    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(endEditing)];
++    tap.cancelsTouchesInView = NO;
++    [self.view addGestureRecognizer:tap];
++}
++
++- (void)endEditing {
++    [self.view endEditing:YES];
++}
++
++- (void)saveNote {
++    NSString *title = [self.titleField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    NSString *content = [self.contentView.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    if (title.length == 0 && content.length == 0) {
++        [self.view showMsg:@"笔记不能为空"];
++        return;
++    }
++    if (title.length == 0) {
++        title = [content componentsSeparatedByString:@"\n"].firstObject;
++        if (title.length > 40) {
++            title = [title substringToIndex:40];
++        }
++    }
++    NSMutableDictionary *params = [NSMutableDictionary dictionaryWithDictionary:@{@"title": title, @"content": content ?: @""}];
++    if (self.note[@"id"]) {
++        params[@"id"] = self.note[@"id"];
++    }
++    [self.view showHUD];
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] POST:@"notes" parameters:params].then(^{
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [weakSelf.view hideHud];
++            [weakSelf.view showMsg:@"已保存"];
++            [weakSelf.navigationController popViewControllerAnimated:YES];
++        });
++    }).catch(^(NSError *error) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [weakSelf.view hideHud];
++            [weakSelf.view showMsg:@"保存失败"];
++        });
++    });
++}
++
++- (void)shareNote {
++    NSString *text = [NSString stringWithFormat:@"[笔记] %@\n%@", self.titleField.text ?: @"", self.contentView.text ?: @""];
++    WKConversationListSelectVC *vc = [WKConversationListSelectVC new];
++    vc.onSelect = ^(WKChannel *channel) {
++        WKTextContent *content = [[WKTextContent alloc] initWithContent:text];
++        [[WKSDK shared].chatManager sendMessage:content channel:channel];
++        [[WKNavigationManager shared].topViewController.view showMsg:@"已分享"];
++    };
++    [self.navigationController pushViewController:vc animated:YES];
++}
++
++@end
