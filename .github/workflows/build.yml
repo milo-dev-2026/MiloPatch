@@ -6067,9 +6067,9 @@ jobs:
               if (!d) d = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"milo_read_ts"];
               g_v74Read = d ? [d mutableCopy] : [NSMutableDictionary dictionary];
           }
-          static void MiloV74SaveRead(void) {
-              if (!g_v74Read) return;
-              [g_v74Read writeToFile:MiloV74DocPath(@"milo_reads.plist") atomically:YES];
+          static BOOL MiloV74SaveRead(void) {
+              if (!g_v74Read) return NO;
+              return [g_v74Read writeToFile:MiloV74DocPath(@"milo_reads.plist") atomically:YES];
           }
           static void MiloV74MarkRead(id vc) {
               @try {
@@ -6087,9 +6087,9 @@ jobs:
                       NSUInteger drop = keys.count - 300;
                       for (NSUInteger i = 0; i < drop; i++) [g_v74Read removeObjectForKey:keys[i]];
                   }
-                  MiloV74SaveRead();
+                  BOOL saved = MiloV74SaveRead();
                   static int logN = 0;
-                  if (logN < 20) { logN++; LOGE([NSString stringWithFormat:@"V74T markRead cid=%@ ts=%.0f", cid, now]); }
+                  if (logN < 20) { logN++; LOGE([NSString stringWithFormat:@"V74Z chatRead cid=%@ ts=%.0f saved=%d", cid, now, saved]); }
               } @catch (NSException *e) {}
           }
           // v74t: 聊天页停留期间每 2s 刷新一次已读时间, 解决"读过的消息在后台被杀后变回未读"
@@ -6309,9 +6309,11 @@ jobs:
                   id model = objc_getAssociatedObject(cell, &k_v74ModelKey);
                   NSString *cid = MiloV74ChanId(model);
                   if (cid.length) {
-                      if (!g_v74Read) g_v74Read = [NSMutableDictionary dictionary];
+                      MiloV74LoadRead();
                       g_v74Read[cid] = @([[NSDate date] timeIntervalSince1970]);
                       g_v74CurChat = cid;
+                      BOOL saved = MiloV74SaveRead();
+                      LOGE([NSString stringWithFormat:@"V74Z selectRead cid=%@ saved=%d", cid, saved]);
                       id badge = MiloKVC(cell, @"badgeView");
                       if ([badge isKindOfClass:[UIView class]]) ((UIView *)badge).hidden = YES;
                   }
@@ -6652,6 +6654,7 @@ jobs:
           static void h_v74cellRefreshB(id self, SEL _cmd, id model) {
               if (o_v74cellRefreshB) ((void(*)(id, SEL, id))o_v74cellRefreshB)(self, _cmd, model);
               @try {
+                  if (model) objc_setAssociatedObject(self, &k_v74ModelKey, model, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                   if (model && MiloV74WasRead(model)) {
                       id bv = MiloKVC(self, @"badgeView");
                       if ([bv isKindOfClass:[UIView class]]) ((UIView *)bv).hidden = YES;
@@ -6723,6 +6726,7 @@ jobs:
                   if (lvc && !o_v74onUnread) patch(lvc, sel_registerName("onConversationUnreadCountUpdate:unreadCount:"), (void *)h_v74onUnread, (void **)&o_v74onUnread);
                   if (lvc && !o_v74onMsgUpdate) patch(lvc, sel_registerName("onMessageUpdate:left:"), (void *)h_v74onMsgUpdate, (void **)&o_v74onMsgUpdate);
                   if (lvc && !o_v74listAppear) patch(lvc, sel_registerName("viewDidAppear:"), (void *)h_v74listAppear, (void **)&o_v74listAppear);
+                  if (lvc && !o_v74didSelect) patch(lvc, sel_registerName("tableView:didSelectRowAtIndexPath:"), (void *)h_v74didSelect, (void **)&o_v74didSelect);
                   Class lcell = objc_getClass("WKConversationListCell");
                   if (lcell && !o_v74cellUnread) patch(lcell, sel_registerName("refreshUnread"), (void *)h_v74cellUnread, (void **)&o_v74cellUnread);
                   if (lcell && !o_v74cellRefreshB) patch(lcell, sel_registerName("refreshWithModel:"), (void *)h_v74cellRefreshB, (void **)&o_v74cellRefreshB);
@@ -7134,7 +7138,7 @@ jobs:
               Class wt = objc_getClass("NSURLSessionWebSocketTask");
               if (wt) patch(wt, NSSelectorFromString(@"receiveMessageWithCompletionHandler:"), (void *)h_wsrecv, (void **)&o_wsrecv);
               HookPackets();
-              LOGE(@"MILOPROBE init-done BUILD=v74y(safe-vip-getters)");
+              LOGE(@"MILOPROBE init-done BUILD=v74z(read-select-persist)");
               ScheduleFlush();
               dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)12 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
                   DecodeSelftest();
