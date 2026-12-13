@@ -3840,7 +3840,7 @@ diff --git a/milo_share_target.rb b/milo_share_target.rb
 new file mode 100644
 --- /dev/null
 +++ b/milo_share_target.rb
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,29 @@
 +require 'xcodeproj'
 +
 +project = Xcodeproj::Project.open(ARGV[0])
@@ -3857,6 +3857,7 @@ new file mode 100644
 +share.build_configurations.each do |config|
 +  config.build_settings['INFOPLIST_FILE'] = 'MiloShare/Info.plist'
 +  config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.milo.im.MiloShare'
++  config.build_settings['PRODUCT_NAME'] = 'MiloShare'
 +  config.build_settings['TARGETED_DEVICE_FAMILY'] = '1,2'
 +  config.build_settings['SKIP_INSTALL'] = 'YES'
 +  config.build_settings['CLANG_ENABLE_MODULES'] = 'YES'
