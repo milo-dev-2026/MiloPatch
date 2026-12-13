@@ -5952,11 +5952,31 @@ jobs:
                   NSString *cid = MiloV74ChanId(vc);
                   if (!cid.length) return;
                   MiloV74LoadRead();
-                  g_v74Read[cid] = @([[NSDate date] timeIntervalSince1970]);
+                  double now = [[NSDate date] timeIntervalSince1970];
+                  g_v74Read[cid] = @(now);
                   g_v74CurChat = cid;
-                  if (g_v74Read.count > 300) [g_v74Read removeAllObjects];
+                  // v74t: 超过 300 条时按时间淘汰最旧的, 不再清空全部(旧逻辑会把已读记录全部丢掉)
+                  if (g_v74Read.count > 300) {
+                      NSArray *keys = [g_v74Read keysSortedByValueUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
+                          return [a compare:b];
+                      }];
+                      NSUInteger drop = keys.count - 300;
+                      for (NSUInteger i = 0; i < drop; i++) [g_v74Read removeObjectForKey:keys[i]];
+                  }
                   MiloV74SaveRead();
+                  static int logN = 0;
+                  if (logN < 20) { logN++; LOGE([NSString stringWithFormat:@"V74T markRead cid=%@ ts=%.0f", cid, now]); }
               } @catch (NSException *e) {}
+          }
+          // v74t: 聊天页停留期间每 2s 刷新一次已读时间, 解决"读过的消息在后台被杀后变回未读"
+          static id g_v74ChatVC = nil;
+          static void MiloV74MarkLoop(void) {
+              id vc = g_v74ChatVC;
+              if (!vc) return;
+              MiloV74MarkRead(vc);
+              dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                  MiloV74MarkLoop();
+              });
           }
           static BOOL MiloV74WasRead(id model) {
               @try {
@@ -6001,6 +6021,8 @@ jobs:
                   });
               }
               MiloV74MarkRead(self);
+              g_v74ChatVC = self;
+              MiloV74MarkLoop();
               MiloV74Mark("convAppearEnd");
           }
           static IMP o_v74convDisappear = NULL;
@@ -6009,6 +6031,7 @@ jobs:
               if (o_v74convDisappear) ((void(*)(id, SEL, BOOL))o_v74convDisappear)(self, _cmd, a);
               @try {
                   MiloV74MarkRead(self);
+                  g_v74ChatVC = nil;
                   NSString *cid = MiloV74ChanId(self);
                   if (cid && [cid isEqualToString:g_v74CurChat ?: @""]) g_v74CurChat = nil;
               } @catch (NSException *e) {}
@@ -6027,6 +6050,21 @@ jobs:
               long long nv = v;
               @try { if (v > 0 && MiloV74WasRead(self)) nv = 0; } @catch (NSException *e) {}
               if (o_v74convUnread) ((void(*)(id, SEL, long long))o_v74convUnread)(self, _cmd, nv);
+          }
+          // v74t: 直接劫持 unreadCount getter — 不依赖 setter 调用时机, 冷启动/列表重载都会压成 0
+          static IMP o_v74wrapUnreadGet = NULL;
+          static long long h_v74wrapUnreadGet(id self, SEL _cmd) {
+              long long v = 0;
+              @try { if (o_v74wrapUnreadGet) v = ((long long(*)(id, SEL))o_v74wrapUnreadGet)(self, _cmd); } @catch (NSException *e) {}
+              @try { if (v > 0 && MiloV74WasRead(self)) v = 0; } @catch (NSException *e) {}
+              return v;
+          }
+          static IMP o_v74convUnreadGet = NULL;
+          static long long h_v74convUnreadGet(id self, SEL _cmd) {
+              long long v = 0;
+              @try { if (o_v74convUnreadGet) v = ((long long(*)(id, SEL))o_v74convUnreadGet)(self, _cmd); } @catch (NSException *e) {}
+              @try { if (v > 0 && MiloV74WasRead(self)) v = 0; } @catch (NSException *e) {}
+              return v;
           }
           static IMP o_v74onUnread = NULL;
           static void h_v74onUnread(id self, SEL _cmd, id ch, long long v) {
@@ -6553,8 +6591,10 @@ jobs:
                   }
                   Class wc = objc_getClass("WKConversationWrapModel");
                   if (wc && !o_v74wrapUnread) patch(wc, sel_registerName("setUnreadCount:"), (void *)h_v74wrapUnread, (void **)&o_v74wrapUnread);
+                  if (wc && !o_v74wrapUnreadGet) patch(wc, sel_registerName("unreadCount"), (void *)h_v74wrapUnreadGet, (void **)&o_v74wrapUnreadGet);
                   Class fc = objc_getClass("WKConversation");
                   if (fc && !o_v74convUnread) patch(fc, sel_registerName("setUnreadCount:"), (void *)h_v74convUnread, (void **)&o_v74convUnread);
+                  if (fc && !o_v74convUnreadGet) patch(fc, sel_registerName("unreadCount"), (void *)h_v74convUnreadGet, (void **)&o_v74convUnreadGet);
                   Class lvc = objc_getClass("WKConversationListVC");
                   if (lvc && !o_v74onUnread) patch(lvc, sel_registerName("onConversationUnreadCountUpdate:unreadCount:"), (void *)h_v74onUnread, (void **)&o_v74onUnread);
                   if (lvc && !o_v74onMsgUpdate) patch(lvc, sel_registerName("onMessageUpdate:left:"), (void *)h_v74onMsgUpdate, (void **)&o_v74onMsgUpdate);
@@ -6584,6 +6624,13 @@ jobs:
                       onceObs74 = 1;
                       [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
                           dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ MiloV74SyncPinsNow(); });
+                      }];
+                      // v74t: 退到后台/被系统回收前, 立即把当前聊天标记为已读, 防止杀后台后回退
+                      [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+                          @try { id vc = g_v74ChatVC; if (vc) MiloV74MarkRead(vc); } @catch (NSException *e) {}
+                      }];
+                      [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillTerminateNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
+                          @try { id vc = g_v74ChatVC; if (vc) MiloV74MarkRead(vc); } @catch (NSException *e) {}
                       }];
                   }
                   Class sc = objc_getClass("WKSystemMessageCell");
