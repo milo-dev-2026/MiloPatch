@@ -27,9 +27,9 @@ jobs:
               if storage is None:
                   print(f"Cannot open {car_path}")
                   return 0
-              # list methods that contain 'rendition' or 'key'
-              methods = [m for m in dir(storage) if 'rendition' in m.lower() or 'key' in m.lower()]
-              print(f"  methods: {methods[:40]}")
+              # list methods that contain 'rendition', 'image', 'store', or 'catalog'
+              methods = [m for m in dir(storage) if any(k in m.lower() for k in ['rendition','image','store','catalog','asset'])]
+              print(f"  methods: {methods}")
               count = 0
               try:
                   keys = storage.allAssetKeys()
