@@ -18,13 +18,13 @@ jobs:
           xcrun assetutil 2>&1
           echo "=== try assetutil options ==="
           xcrun assetutil --info uutalk_cars/Assets.car 2>/dev/null > /tmp/info.json
-          python3 -c "
+          python3 << 'PYEOF'
 import json
 data = json.load(open('/tmp/info.json'))
 print(f'total assets: {len(data)}')
 for item in data[:5]:
     print(item.get('Name'), item.get('AssetType'))
-"
+PYEOF
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
