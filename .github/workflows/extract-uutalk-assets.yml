@@ -39,7 +39,13 @@ jobs:
                       rendition = storage.renditionWithKey_(key)
                       if rendition is None:
                           continue
-                      image = rendition.image()
+                      # try multiple image accessors
+                      image = None
+                      for sel in ['image', 'unslicedImage', 'rawImage']:
+                          try:
+                              image = getattr(rendition, sel)()
+                              if image: break
+                          except: pass
                       if image is None:
                           continue
                       name = rendition.name()
@@ -52,6 +58,8 @@ jobs:
                       png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
                       count += 1
                   except Exception as e:
+                      if count == 0:
+                          print(f"  sample error: {e}")
                       pass
               print(f"{os.path.basename(car_path)}: {count} images")
               return count
