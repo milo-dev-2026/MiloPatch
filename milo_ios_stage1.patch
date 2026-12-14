@@ -908,6 +908,62 @@
  
  // 是否是系统账号(系统通知和文件助手)
  -(BOOL) isSystemAccount:(NSString*)uid;
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVM.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVM.m
+@@ -21,21 +21,23 @@
+     NSMutableArray *items = [NSMutableArray array];
+     WKMeItem *preMeItem;
+     for (WKMeItem *meItem in itemModels) {
++        NSMutableDictionary *itemDict = [NSMutableDictionary dictionary];
++        itemDict[@"class"] = WKMeItemModel.class;
++        itemDict[@"title"] = meItem.title ?: @"";
++        if(meItem.icon) {
++            itemDict[@"icon"] = meItem.icon;
++        }
++        itemDict[@"bottomLeftSpace"] = @(0.0f);
++        itemDict[@"showBottomLine"] = @(NO);
++        itemDict[@"showTopLine"] = @(NO);
++        itemDict[@"onClick"] = ^(BOOL on){
++            if(meItem.onClick) {
++                meItem.onClick();
++            }
++        };
+        [items addObject:@{
+            @"height":@(meItem.sectionHeight + (preMeItem?preMeItem.nextSectionHeight:0)),
+-            @"items":@[@{
+-                           @"class":WKMeItemModel.class,
+-                           @"title":meItem.title?:@"",
+-                           @"icon": meItem.icon,
+-                           @"bottomLeftSpace":@(0.0f),
+-                           @"showBottomLine":@(NO),
+-                           @"showTopLine":@(NO),
+-                           @"onClick":^(BOOL on){
+-                               if(meItem.onClick) {
+-                                   meItem.onClick();
+-                               }
+-                           }
+-                       }]
++            @"items":@[itemDict]
+        }];
+         preMeItem = meItem;
+         
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
+@@ -148,9 +148,12 @@
+ }
+ 
+ -(void) reloadData {
+-    self.avatarImgView.url = [WKAvatarUtil getAvatar:[WKApp shared].loginInfo.uid];
++    WKLoginInfo *loginInfo = [WKApp shared].loginInfo;
++    if(loginInfo && loginInfo.uid) {
++        self.avatarImgView.url = [WKAvatarUtil getAvatar:loginInfo.uid];
++    }
+     self.nameLbl.textColor = [WKApp shared].config.defaultTextColor;
+-    self.nameLbl.text = [WKApp shared].loginInfo.extra[@"name"];
++    self.nameLbl.text = loginInfo.extra[@"name"] ?: @"我";
+     [self.nameLbl sizeToFit];
+ }
+ 
 --- a/Modules/WuKongLogin/WuKongLogin/Classes/Login/WKLoginModule.m
 +++ b/Modules/WuKongLogin/WuKongLogin/Classes/Login/WKLoginModule.m
 @@ -7,7 +7,6 @@
