@@ -16,7 +16,7 @@ jobs:
           unzip -o uutalk_assets.zip -d uutalk_cars
           cat > /tmp/extract.py << 'PYEOF'
           import os, glob, objc
-          from Foundation import NSData, NSBitmapImageRep
+          from AppKit import NSBitmapImageRep
 
           # Load CoreUI private framework
           objc.loadBundle('CoreUI', bundle_path='/System/Library/PrivateFrameworks/CoreUI.framework', module_globals=globals())
