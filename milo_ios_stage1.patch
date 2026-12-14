@@ -12035,7 +12035,7 @@ index 1fa8136..33f8d6d 100644
  
  @end
 diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKContactsHeaderItemCell.m b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKContactsHeaderItemCell.m
-index 8d7d2ef..947b6f8 100644
+index 8d7d2ef..95b7f80 100644
 --- a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKContactsHeaderItemCell.m
 +++ b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKContactsHeaderItemCell.m
 @@ -7,12 +7,28 @@
@@ -12149,7 +12149,7 @@ index 8d7d2ef..947b6f8 100644
          self.avatarReddotView.hidden = NO;
          self.avatarReddotView.badgeValue = @"";
 -        [self.avatarImgView lim_setImageWithURL:[NSURL URLWithString:model.avatarURL] placeholderImage:[WKApp.shared config].defaultAvatar];
-+        [self.avatarImgView lim_setImageWithURL:[NSURL URLWithString:model.avatarURL] placeholderImage:[WKApp shared config].defaultAvatar];
++        [self.avatarImgView lim_setImageWithURL:[NSURL URLWithString:model.avatarURL] placeholderImage:[WKApp shared].config.defaultAvatar];
 +    }
 +}
 +
