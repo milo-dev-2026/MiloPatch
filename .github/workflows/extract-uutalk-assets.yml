@@ -37,11 +37,16 @@ jobs:
 
       - name: Build acextract
         run: |
-          git clone --depth 1 --recursive https://github.com/bartoszj/acextract.git tools/acextract || (git clone --recursive https://github.com/bartoszj/acextract.git tools/acextract)
+          ls /Applications | grep -i xcode || true
+          git clone --depth 1 --recursive https://github.com/bartoszj/acextract.git tools/acextract || true
           cd tools/acextract
-          (xcodebuild -project acextract.xcodeproj -scheme acextract -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build) \
-            || (xcodebuild -project acextract.xcodeproj -target acextract -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build) \
-            || true
+          for XC in /Applications/Xcode_16*.app /Applications/Xcode_15*.app /Applications/Xcode_14*.app /Applications/Xcode.app; do
+            [ -d "$XC" ] || continue
+            echo "trying $XC"
+            sudo xcode-select -s "$XC" || continue
+            xcodebuild -project acextract.xcodeproj -scheme acextract -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build && break
+            rm -rf build
+          done
           find build -type f -name acextract -perm +111 2>/dev/null | head -5
 
       - name: Extract images
