@@ -14,13 +14,61 @@ jobs:
       - name: Extract assets with CoreUI
         run: |
           unzip -o uutalk_assets.zip -d uutalk_cars
-          echo "=== assetutil usage ==="
-          xcrun assetutil 2>&1 | head -20
-          echo "=== info to file ==="
-          xcrun assetutil --info uutalk_cars/Assets.car > /tmp/assets_info.json 2>/dev/null
-          echo "info size: $(wc -c < /tmp/assets_info.json)"
-          head -c 1000 /tmp/assets_info.json
+          echo "=== assetutil info (first 1500 chars) ==="
+          xcrun assetutil --info uutalk_cars/Assets.car 2>/dev/null | head -c 1500
           echo ""
+          echo "=== extraction with CoreUI ==="
+          cat > /tmp/extract.py << 'PYEOF'
+          import os, objc, gc, json
+          from AppKit import NSBitmapImageRep
+
+          objc.loadBundle('CoreUI', bundle_path='/System/Library/PrivateFrameworks/CoreUI.framework', module_globals=globals())
+          CUICommonAssetStorage = objc.lookUpClass('CUICommonAssetStorage')
+
+          car_path = "uutalk_cars/Assets.car"
+          out_dir = "extracted/Assets"
+          os.makedirs(out_dir, exist_ok=True)
+
+          storage = CUICommonAssetStorage.alloc().initWithPath_(car_path)
+          names = storage.allRenditionNames()
+          print(f"names: {len(names)}")
+
+          count = 0
+          for idx, name in enumerate(names):
+              try:
+                  c_name = name.UTF8String()
+                  key = storage.renditionKeyForName_hotSpot_(c_name, None)
+                  if key is None:
+                      continue
+                  asset = storage.assetForKey_(key)
+                  if asset is None:
+                      continue
+                  image = None
+                  for sel in ['image', 'unslicedImage', 'rawImage']:
+                      try:
+                          image = getattr(asset, sel)()
+                          if image: break
+                      except: pass
+                  if image is None:
+                      del asset, key
+                      continue
+                  safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
+                  png = image.PNGRepresentation()
+                  if png:
+                      png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
+                      count += 1
+                  del image, asset, key
+                  if count % 5 == 0:
+                      gc.collect()
+              except Exception as e:
+                  print(f"  [{idx}] {name}: {e}")
+          print(f"extracted: {count} images")
+          del storage
+          gc.collect()
+          PYEOF
+          python /tmp/extract.py
+          echo "=== files ==="
+          find extracted -type f | wc -l
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
