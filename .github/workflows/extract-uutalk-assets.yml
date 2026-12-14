@@ -1,0 +1,26 @@
+name: Extract UUUTalk Assets
+on: workflow_dispatch
+jobs:
+  extract:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cartool
+        run: |
+          brew tap cartool/cartool 2>/dev/null || true
+          brew install cartool 2>/dev/null || (git clone https://github.com/steventroughton/cartool.git /tmp/cartool && cd /tmp/cartool && xcodebuild -project cartool.xcodeproj -scheme cartool -configuration Release build && cp build/Release/cartool /usr/local/bin/)
+      - name: Extract assets
+        run: |
+          mkdir -p extracted
+          unzip -o uutalk_assets.zip -d uutalk_cars
+          for car in uutalk_cars/*.car; do
+            name=$(basename "$car" .car)
+            mkdir -p "extracted/$name"
+            cartool "$car" "extracted/$name" 2>/dev/null || true
+          done
+          find extracted -type f | wc -l
+      - name: Upload extracted assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: uutalk-extracted-assets
+          path: extracted
