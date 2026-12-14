@@ -14,16 +14,16 @@ jobs:
       - name: Extract assets with CoreUI
         run: |
           unzip -o uutalk_assets.zip -d uutalk_cars
-          mkdir -p extracted
-          # Try assetutil --extract first
-          for car in uutalk_cars/*.car; do
-            name=$(basename "$car" .car)
-            mkdir -p "extracted/$name"
-            xcrun assetutil --extract "$car" --output "extracted/$name" 2>&1 | head -5
-          done
-          echo "Files extracted:"
-          find extracted -type f | wc -l
+          echo "=== assetutil help ==="
+          xcrun assetutil --help 2>&1 | head -30
+          echo "=== try extract ==="
+          mkdir -p extracted/Assets
+          xcrun assetutil --extract uutalk_cars/Assets.car --output extracted/Assets 2>&1
+          echo "exit: $?"
+          echo "=== files ==="
           find extracted -type f | head -20
+          echo "=== count ==="
+          find extracted -type f | wc -l
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
