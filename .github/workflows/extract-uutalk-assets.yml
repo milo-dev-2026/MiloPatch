@@ -6,9 +6,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install cartool
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          brew tap cartool/cartool 2>/dev/null || true
-          brew install cartool 2>/dev/null || (git clone https://github.com/steventroughton/cartool.git /tmp/cartool && cd /tmp/cartool && xcodebuild -project cartool.xcodeproj -scheme cartool -configuration Release build && cp build/Release/cartool /usr/local/bin/)
+          git clone https://x-access-token:${GH_TOKEN}@github.com/steventroughton/cartool.git /tmp/cartool
+          cd /tmp/cartool
+          xcodebuild -project cartool.xcodeproj -scheme cartool -configuration Release build
+          cp build/Release/cartool /usr/local/bin/cartool
+          cartool --help || true
       - name: Extract assets
         run: |
           mkdir -p extracted
@@ -18,7 +23,9 @@ jobs:
             mkdir -p "extracted/$name"
             cartool "$car" "extracted/$name" 2>/dev/null || true
           done
+          echo "Extracted files:"
           find extracted -type f | wc -l
+          find extracted -type f | head -50
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
