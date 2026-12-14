@@ -15,7 +15,7 @@ jobs:
         run: |
           unzip -o uutalk_assets.zip -d uutalk_cars
           cat > /tmp/extract.py << 'PYEOF'
-          import os, glob, objc
+          import os, glob, objc, gc
           from AppKit import NSBitmapImageRep
 
           objc.loadBundle('CoreUI', bundle_path='/System/Library/PrivateFrameworks/CoreUI.framework', module_globals=globals())
@@ -27,17 +27,15 @@ jobs:
               if storage is None:
                   print(f"Cannot open {car_path}")
                   return 0
-              # list methods that contain 'rendition', 'image', 'store', or 'catalog'
-              methods = [m for m in dir(storage) if any(k in m.lower() for k in ['rendition','image','store','catalog','asset'])]
-              print(f"  methods: {methods}")
               count = 0
               try:
                   keys = storage.allAssetKeys()
+                  print(f"  keys: {len(keys) if keys else 0}")
               except Exception as e:
                   print(f"  keys error: {e}")
                   keys = []
               for idx, key in enumerate(keys or []):
-                  if idx >= 50:  # limit for testing
+                  if idx >= 5:
                       break
                   try:
                       asset = storage.assetForKey_(key)
@@ -50,6 +48,7 @@ jobs:
                               if image: break
                           except: pass
                       if image is None:
+                          print(f"  [{idx}] no image, asset type={type(asset)}")
                           continue
                       name = None
                       for sel in ['name', 'renditionName']:
@@ -60,15 +59,22 @@ jobs:
                       if not name:
                           name = f"asset_{count}"
                       safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
-                      tiff = image.TIFFRepresentation()
-                      rep = NSBitmapImageRep.imageRepWithData_(tiff)
-                      png = rep.representationUsingType_properties_(4, None)
-                      png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
-                      count += 1
+                      # use PNGRepresentation directly
+                      png = image.PNGRepresentation()
+                      if png:
+                          png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
+                          count += 1
+                      else:
+                          tiff = image.TIFFRepresentation()
+                          rep = NSBitmapImageRep.imageRepWithData_(tiff)
+                          png = rep.representationUsingType_properties_(4, None)
+                          if png:
+                              png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
+                              count += 1
+                      del image, asset
+                      gc.collect()
                   except Exception as e:
-                      if count == 0:
-                          print(f"  sample error: {e}")
-                      pass
+                      print(f"  [{idx}] error: {e}")
               print(f"{os.path.basename(car_path)}: {count} images")
               return count
 
