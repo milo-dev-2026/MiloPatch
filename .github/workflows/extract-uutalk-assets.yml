@@ -14,77 +14,16 @@ jobs:
       - name: Extract assets with CoreUI
         run: |
           unzip -o uutalk_assets.zip -d uutalk_cars
-          # First use assetutil to list assets (just first 3 items)
-          xcrun assetutil --info uutalk_cars/Assets.car 2>/dev/null | head -c 2000
-          echo ""
-          echo "=== extraction ==="
-          cat > /tmp/extract.py << 'PYEOF'
-          import os, glob, objc, gc
-          from AppKit import NSBitmapImageRep
-
-          objc.loadBundle('CoreUI', bundle_path='/System/Library/PrivateFrameworks/CoreUI.framework', module_globals=globals())
-          CUICommonAssetStorage = objc.lookUpClass('CUICommonAssetStorage')
-
-          def extract_car(car_path, out_dir):
-              os.makedirs(out_dir, exist_ok=True)
-              storage = CUICommonAssetStorage.alloc().initWithPath_(car_path)
-              if storage is None:
-                  print(f"Cannot open {car_path}")
-                  return 0
-              count = 0
-              try:
-                  names = storage.allRenditionNames()
-                  print(f"  names: {len(names) if names else 0}")
-              except Exception as e:
-                  print(f"  names error: {e}")
-                  names = []
-              for idx, name in enumerate(names or []):
-                  if idx >= 3:
-                      break
-                  try:
-                      c_name = name.UTF8String()
-                      key = storage.renditionKeyForName_hotSpot_(c_name, None)
-                      if key is None:
-                          continue
-                      asset = storage.assetForKey_(key)
-                      if asset is None:
-                          continue
-                      image = None
-                      for sel in ['image', 'unslicedImage', 'rawImage']:
-                          try:
-                              image = getattr(asset, sel)()
-                              if image: break
-                          except: pass
-                      if image is None:
-                          print(f"  [{idx}] no image for {name}")
-                          del asset, key
-                          continue
-                      safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
-                      png = image.PNGRepresentation()
-                      if png:
-                          png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
-                          count += 1
-                      del image, asset, key
-                      gc.collect()
-                  except Exception as e:
-                      print(f"  [{idx}] error: {e}")
-              print(f"{os.path.basename(car_path)}: {count} images")
-              del storage
-              gc.collect()
-              return count
-
-          total = 0
-          for car in glob.glob("uutalk_cars/*.car"):
-              name = os.path.basename(car).replace(".car","")
-              if name != "Assets":
-                  continue
-              total += extract_car(car, f"extracted/{name}")
-          print(f"TOTAL: {total} images")
-          PYEOF
           mkdir -p extracted
-          python /tmp/extract.py
-          echo "Files:"
+          # Try assetutil --extract first
+          for car in uutalk_cars/*.car; do
+            name=$(basename "$car" .car)
+            mkdir -p "extracted/$name"
+            xcrun assetutil --extract "$car" --output "extracted/$name" 2>&1 | head -5
+          done
+          echo "Files extracted:"
           find extracted -type f | wc -l
+          find extracted -type f | head -20
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
