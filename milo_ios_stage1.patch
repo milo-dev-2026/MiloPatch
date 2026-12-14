@@ -1808,7 +1808,7 @@ index 4ec23ba..a0f6426 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..8ab36c2 100644
+index 0d2c7bb..10b6027 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 @@ -13,13 +13,32 @@
@@ -2119,7 +2119,7 @@ index 0d2c7bb..8ab36c2 100644
 +            innerSelf.statusLabel.text = LLangW(@"● 录制中，松开发送", innerSelf);
 +        });
 +
-+        NSString *extension = [strongSelf.movieOutput.availableFileTypes containsObject:AVFileTypeMPEG4] ? @"mp4" : @"mov";
++        NSString *extension = @"mov";
 +        NSString *fileName = [NSString stringWithFormat:@"MiloCamera-%@.%@", NSUUID.UUID.UUIDString, extension];
 +        NSURL *outputURL = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:fileName]];
 +        strongSelf.hasStartedRecording = YES;
