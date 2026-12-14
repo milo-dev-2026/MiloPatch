@@ -37,7 +37,7 @@ jobs:
 
       - name: Build acextract
         run: |
-          git clone --depth 1 https://github.com/bartoszj/acextract.git tools/acextract
+          git clone --depth 1 --recursive https://github.com/bartoszj/acextract.git tools/acextract || (git clone --recursive https://github.com/bartoszj/acextract.git tools/acextract)
           cd tools/acextract
           (xcodebuild -project acextract.xcodeproj -scheme acextract -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build) \
             || (xcodebuild -project acextract.xcodeproj -target acextract -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build) \
