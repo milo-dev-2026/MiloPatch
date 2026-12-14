@@ -14374,7 +14374,7 @@ index 0a92d9b..0000000
 -
 -@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
-index 99cac4b..82e5c9b 100644
+index 99cac4b..955248a 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
 @@ -10,22 +10,26 @@
@@ -14459,7 +14459,7 @@ index 99cac4b..82e5c9b 100644
      }
      WKCardContent *content = (WKCardContent*)model.content;
 +    NSString *avatar = [content.avatar isKindOfClass:[NSString class]] ? content.avatar : @"";
-+    NSString *uid = [content.uid isKindOfClass:[NSString class]] ? content.uid : ([content.uid isKindOfClass:[NSNumber class]] ? [content.uid stringValue] : @"");
++    NSString *uid = [content.uid isKindOfClass:[NSString class]] ? content.uid : ([content.uid isKindOfClass:[NSNumber class]] ? [(NSNumber *)content.uid stringValue] : @"");
      
 -    if(!content.avatar || [content.avatar isEqualToString:@""]) { // 头像
 -         [self.recommendAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getAvatar:content.uid]]];
