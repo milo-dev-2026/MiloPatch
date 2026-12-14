@@ -16,31 +16,40 @@ jobs:
           unzip -o uutalk_assets.zip -d uutalk_cars
           cat > /tmp/extract.py << 'PYEOF'
           import os, glob, objc
-          from AppKit import NSBitmapImageRep
+          from AppKit import NSBitmapImageRep, NSImage
 
           # Load CoreUI private framework
           objc.loadBundle('CoreUI', bundle_path='/System/Library/PrivateFrameworks/CoreUI.framework', module_globals=globals())
           CUICommonAssetStorage = objc.lookUpClass('CUICommonAssetStorage')
+          CUIThemeStore = objc.lookUpClass('CUIThemeStore')
 
           def extract_car(car_path, out_dir):
               os.makedirs(out_dir, exist_ok=True)
-              storage = CUICommonAssetStorage.alloc().initWithPath_(car_path)
-              if storage is None:
-                  print(f"Cannot open {car_path}")
-                  return 0
-              count = 0
+              store = CUIThemeStore.alloc().init()
+              store.registerThemeFromPath_(car_path)
               try:
-                  keys = storage.allAssetKeys()
+                  renditions = store.allRenditions()
               except Exception as e:
-                  print(f"keys error: {e}")
-                  keys = []
-              if not keys:
-                  return 0
-              for key in keys:
+                  print(f"renditions error: {e}")
+                  renditions = []
+              if not renditions:
+                  # fallback to storage
+                  storage = CUICommonAssetStorage.alloc().initWithPath_(car_path)
                   try:
-                      rendition = storage.renditionWithKey_(key)
-                      if rendition is None:
-                          continue
+                      keys = storage.allAssetKeys()
+                      print(f"  storage keys: {len(keys) if keys else 0}")
+                  except Exception as e:
+                      print(f"  keys error: {e}")
+                      keys = []
+                  renditions = []
+                  for key in (keys or []):
+                      try:
+                          r = storage.renditionWithKey_(key)
+                          if r: renditions.append(r)
+                      except: pass
+              count = 0
+              for rendition in (renditions or []):
+                  try:
                       image = rendition.image()
                       if image is None:
                           continue
@@ -50,12 +59,12 @@ jobs:
                       safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
                       tiff = image.TIFFRepresentation()
                       rep = NSBitmapImageRep.imageRepWithData_(tiff)
-                      png = rep.representationUsingType_properties_(4, None)  # NSBitmapImageFileTypePNG = 4
+                      png = rep.representationUsingType_properties_(4, None)
                       png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
                       count += 1
                   except Exception:
                       pass
-              print(f"{os.path.basename(car_path)}: {count} images")
+              print(f"{os.path.basename(car_path)}: {count} images (renditions={len(renditions) if renditions else 0})")
               return count
 
           total = 0
