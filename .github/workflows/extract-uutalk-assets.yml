@@ -38,19 +38,24 @@ jobs:
                   keys = []
               for key in (keys or []):
                   try:
-                      rendition = storage.renditionWithKey_(key)
-                      if rendition is None:
+                      asset = storage.assetForKey_(key)
+                      if asset is None:
                           continue
-                      # try multiple image accessors
+                      # asset may be CUIThemeRendition or CUIImage
                       image = None
-                      for sel in ['image', 'unslicedImage', 'rawImage']:
+                      for sel in ['image', 'unslicedImage', 'rawImage', 'bitmapImage']:
                           try:
-                              image = getattr(rendition, sel)()
+                              image = getattr(asset, sel)()
                               if image: break
                           except: pass
                       if image is None:
                           continue
-                      name = rendition.name()
+                      name = None
+                      for sel in ['name', 'renditionName']:
+                          try:
+                              name = getattr(asset, sel)()
+                              if name: break
+                          except: pass
                       if not name:
                           name = f"asset_{count}"
                       safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
