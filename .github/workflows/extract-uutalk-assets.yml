@@ -29,53 +29,42 @@ jobs:
                   return 0
               count = 0
               try:
-                  keys = storage.allAssetKeys()
-                  print(f"  keys: {len(keys) if keys else 0}")
+                  names = storage.allRenditionNames()
+                  print(f"  names: {len(names) if names else 0}")
               except Exception as e:
-                  print(f"  keys error: {e}")
-                  keys = []
-              for idx, key in enumerate(keys or []):
+                  print(f"  names error: {e}")
+                  names = []
+              for idx, name in enumerate(names or []):
                   if idx >= 5:
                       break
                   try:
+                      key = storage.renditionKeyForName_hotSpot_(name, None)
+                      if key is None:
+                          continue
                       asset = storage.assetForKey_(key)
                       if asset is None:
                           continue
                       image = None
-                      for sel in ['image', 'unslicedImage', 'rawImage', 'bitmapImage']:
+                      for sel in ['image', 'unslicedImage', 'rawImage']:
                           try:
                               image = getattr(asset, sel)()
                               if image: break
                           except: pass
                       if image is None:
-                          print(f"  [{idx}] no image, asset type={type(asset)}")
+                          print(f"  [{idx}] no image for {name}")
                           continue
-                      name = None
-                      for sel in ['name', 'renditionName']:
-                          try:
-                              name = getattr(asset, sel)()
-                              if name: break
-                          except: pass
-                      if not name:
-                          name = f"asset_{count}"
                       safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
-                      # use PNGRepresentation directly
                       png = image.PNGRepresentation()
                       if png:
                           png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
                           count += 1
-                      else:
-                          tiff = image.TIFFRepresentation()
-                          rep = NSBitmapImageRep.imageRepWithData_(tiff)
-                          png = rep.representationUsingType_properties_(4, None)
-                          if png:
-                              png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
-                              count += 1
-                      del image, asset
+                      del image, asset, key
                       gc.collect()
                   except Exception as e:
                       print(f"  [{idx}] error: {e}")
               print(f"{os.path.basename(car_path)}: {count} images")
+              del storage
+              gc.collect()
               return count
 
           total = 0
