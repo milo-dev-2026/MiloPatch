@@ -40,6 +40,15 @@ jobs:
           ls /Applications | grep -i xcode || true
           git clone --depth 1 --recursive https://github.com/bartoszj/acextract.git tools/acextract || true
           cd tools/acextract
+          python3 - <<'PY'
+import io
+p='acextract/CoreUI.h'
+s=open(p,encoding='utf-8').read()
+if 'CoreGraphics/CoreGraphics.h' not in s:
+    s='#import <CoreGraphics/CoreGraphics.h>\n@class CUIRenditionSliceInformation;\n'+s
+    open(p,'w',encoding='utf-8').write(s)
+print('patched header')
+PY
           for XC in /Applications/Xcode_16*.app /Applications/Xcode_15*.app /Applications/Xcode_14*.app /Applications/Xcode.app; do
             [ -d "$XC" ] || continue
             echo "trying $XC"
