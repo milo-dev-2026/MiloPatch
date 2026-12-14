@@ -20758,7 +20758,7 @@ index 1ee33d2..6631ffa 100644
  </dict>
  </plist>
 diff --git a/TangSengDaoDao/WKMainTabController.m b/TangSengDaoDao/WKMainTabController.m
-index 76d940f..d88c4f7 100644
+index 76d940f..28b6bae 100644
 --- a/TangSengDaoDao/WKMainTabController.m
 +++ b/TangSengDaoDao/WKMainTabController.m
 @@ -18,38 +18,102 @@
@@ -20805,6 +20805,7 @@ index 76d940f..d88c4f7 100644
 +        appearance.backgroundEffect = nil;
 +        appearance.shadowColor = WKTabLineColor();
 +        appearance.shadowImage = [self imageWithColor:WKTabLineColor() size:CGSizeMake(1.0f, 0.5f)];
++        appearance.selectionIndicatorImage = [self imageWithColor:[UIColor clearColor] size:CGSizeMake(1.0f, 1.0f)];
 +        [self applyTitleAttributes:appearance.stackedLayoutAppearance];
 +        [self applyTitleAttributes:appearance.inlineLayoutAppearance];
 +        [self applyTitleAttributes:appearance.compactInlineLayoutAppearance];
@@ -20830,7 +20831,6 @@ index 76d940f..d88c4f7 100644
  
 +// 标题字号 10pt，选中/未选中颜色
 +- (void)applyTitleAttributes:(UITabBarItemAppearance *)itemAppearance {
-+    itemAppearance.selectionIndicatorImage = [self imageWithColor:[UIColor clearColor] size:CGSizeMake(1.0f, 1.0f)];
 +    itemAppearance.normal.iconColor = WKTabNormalColor();
 +    itemAppearance.selected.iconColor = WKTabSelectedColor();
 +    UIFont *font = [UIFont systemFontOfSize:10.0f];
