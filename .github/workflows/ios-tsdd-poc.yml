@@ -1,4 +1,4 @@
-name: ios-tsdd-poc
+﻿name: ios-tsdd-poc
 
 on:
   workflow_dispatch:
@@ -30,8 +30,8 @@ jobs:
       - name: Apply Milo source patch and brand assets
         run: |
           cd tsdd
-          git apply --check "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
-          git apply "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
+          git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
+          git apply --binary "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
           cp "$GITHUB_WORKSPACE/milo_ios_assets/AppIcon.png" TangSengDaoDao/Assets.xcassets/AppIcon.appiconset/logox1024.png
           cp "$GITHUB_WORKSPACE/milo_ios_assets/LaunchScreen.png" TangSengDaoDao/Assets.xcassets/launch.imageset/launch@3x.png
 
