@@ -1,0 +1,127 @@
+workflows:
+  ios-tsdd-poc:
+    name: ios-tsdd-poc
+    instance_type: mac_mini_m1
+    max_build_duration: 120
+    environment:
+      xcode: latest
+      cocoapods: default
+      vars:
+        GITHUB_WORKSPACE: $CM_BUILD_DIR
+    scripts:
+      - name: Checkout Milo build files
+        script: |
+          echo "Codemagic automatically checked out $CM_BUILD_DIR"
+          git rev-parse --show-toplevel
+
+      - name: Env
+        script: |
+          xcodebuild -version
+          pod --version || true
+          sw_vers
+
+      - name: Fetch TangSengDaoDao iOS source
+        script: |
+          git clone --depth 1 https://github.com/TangSengDaoDao/TangSengDaoDaoiOS.git tsdd
+          cd tsdd
+          ls -la
+          echo "--- workspace ---"
+          ls -la TangSengDaoDaoiOS.xcworkspace || true
+          echo "--- schemes ---"
+          xcodebuild -workspace TangSengDaoDaoiOS.xcworkspace -list || true
+
+      - name: Apply Milo source patch and brand assets
+        script: |
+          cd tsdd
+          git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
+          git apply --binary "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
+          cp "$GITHUB_WORKSPACE/milo_ios_assets/AppIcon.png" TangSengDaoDao/Assets.xcassets/AppIcon.appiconset/logox1024.png
+          cp "$GITHUB_WORKSPACE/milo_ios_assets/LaunchScreen.png" TangSengDaoDao/Assets.xcassets/launch.imageset/launch@3x.png
+
+      - name: CocoaPods install
+        script: |
+          cd tsdd
+          pod install --no-repo-update || pod install --repo-update
+          ls -la TangSengDaoDaoiOS.xcworkspace
+
+      - name: Patch bundle id and display name
+        script: |
+          cd tsdd
+          PB=TangSengDaoDaoiOS.xcodeproj/project.pbxproj
+          sed -i '' 's/com\.xinbida\.tangsengdaodao\.NotificationService/com.milo.im.NotificationService/g' $PB
+          sed -i '' 's/com\.xinbida\.tangsengdaodao\.NotificationContent/com.milo.im.NotificationContent/g' $PB
+          sed -i '' 's/com\.xinbida\.tangsengdaodao/com.milo.im/g' $PB
+          grep "PRODUCT_BUNDLE_IDENTIFIER" $PB | sort -u
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" TangSengDaoDao/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" TangSengDaoDao/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName Milo" TangSengDaoDao/Info.plist || true
+
+      - name: Add Milo share extension target
+        script: |
+          cd tsdd
+          ruby milo_share_target.rb TangSengDaoDaoiOS.xcodeproj
+
+      - name: Patch AFNetworking private header
+        script: |
+          cd tsdd
+          for F in Pods/AFNetworking/AFNetworking/AFNetworkReachabilityManager.m Pods/AFNetworking/AFNetworking/AFHTTPSessionManager.m; do
+            sed -i '' '\|#import <netinet6/in6.h>|d' $F || true
+            sed -i '' '\|#include <netinet6/in6.h>|d' $F || true
+            grep -n "netinet6/in6.h" $F && exit 1 || true
+          done
+          echo "netinet6 imports removed"
+
+      - name: Build unsigned
+        script: |
+          cd tsdd
+          set -o pipefail
+          xcodebuild \
+            -workspace TangSengDaoDaoiOS.xcworkspace \
+            -scheme WuKongChatiOS \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/dd" \
+            MARKETING_VERSION=2.4.22 \
+            CURRENT_PROJECT_VERSION=$(date +%Y%m%d%H%M) \
+            IPHONEOS_DEPLOYMENT_TARGET=13.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            > build.log 2>&1 || { \
+              echo "=== BUILD FAILED, error lines ==="; \
+              grep -n "error:" build.log | head -40; \
+              echo "=== tail ==="; \
+              tail -n 60 build.log; \
+              exit 1; \
+            }
+          tail -n 15 build.log
+
+      - name: Package IPA
+        script: |
+          cd tsdd
+          APP=$(find dd/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          ls -la "$APP" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" "$APP/Info.plist" || true
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry MiloTsdd-unsigned.ipa Payload
+          ls -lh MiloTsdd-unsigned.ipa
+
+      - name: Upload artifacts
+        script: |
+          echo "Codemagic collects the files declared in the artifacts section"
+          ls -lh tsdd/out/MiloTsdd-unsigned.ipa tsdd/build.log || true
+    artifacts:
+      - "**/*.ipa"
+      - tsdd/build.log
+    triggering:
+      # Manual builds are available via Start build in the Codemagic UI.
+      events:
+        - push
+      branch_patterns:
+        - pattern: master
+          include: true
+          source: true
