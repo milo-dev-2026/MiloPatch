@@ -1,11 +1,11 @@
-﻿name: ios-tsdd-poc
+name: ios-tsdd-poc
 
 on:
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     timeout-minutes: 120
     steps:
       - name: Checkout Milo build files
