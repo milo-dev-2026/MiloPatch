@@ -30,7 +30,7 @@ jobs:
                   return 0
               count = 0
               try:
-                  keys = storage.allRenditionKeys()
+                  keys = storage.allAssetKeys()
               except Exception as e:
                   print(f"keys error: {e}")
                   keys = []
