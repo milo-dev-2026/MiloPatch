@@ -1135,7 +1135,7 @@ index 0000000..328caff
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
 new file mode 100644
-index 0000000..26dbe23
+index 0000000..bfa3ac4
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
 @@ -0,0 +1,738 @@
@@ -1320,7 +1320,7 @@ index 0000000..26dbe23
 +    NSNumber *sex = channelInfo.extra[@"sex"];
 +    self.sexImgView.hidden = !sex || (sex.integerValue != 0 && sex.integerValue != 1);
 +    if(!self.sexImgView.hidden) {
-+        [self.sexImgView setImage:[self imageName:sex.integerValue == 0 ? @"Common/Index/SexWoman" : @"Common/Index/SexMan"]];
++        [self.sexImgView setImage:[[WKApp shared] loadImage:(sex.integerValue == 0 ? @"Common/Index/SexWoman" : @"Common/Index/SexMan") moduleID:@"WuKongBase"]];
 +    }
 +    self.footerView.hidden = [self isSelf];
 +    self.moreBtn.hidden = [self isSelf] || [self isFriend];
@@ -4263,7 +4263,7 @@ index 0964bdc..b84a67c 100644
      }else{
          [self.emojiService recentEmoji:emoji];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
-index 6a50d5b..ac20c9b 100644
+index 6a50d5b..adfe349 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
 @@ -7,16 +7,24 @@
@@ -4283,7 +4283,7 @@ index 6a50d5b..ac20c9b 100644
 -#import "WKStickerManager.h"
 +#import "WuKongBase.h"
 +#import "WKStickerContentView.h"
-+#import "WKGifContent.h"
++#import "WKGIFContent.h"
 +
 +#define WKEmojiPanelHeight 290.0f // 表情面板高度
 +#define WKEmojiToolBarHeight 44.0f // 底部工具条高度
@@ -5075,14 +5075,14 @@ index 46d7365..4201bb8 100644
  
  @end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
-index 8f3c06d..d004051 100644
+index 8f3c06d..8385a8d 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
 @@ -6,12 +6,231 @@
  //
  
  #import "WKStickerContentView.h"
-+#import "WKGifContent.h"
++#import "WKGIFContent.h"
 +#import "WuKongBase.h"
 +#import <SDWebImage/SDWebImage.h>
 +
@@ -16333,22 +16333,22 @@ index 84e9843..0000000
 -
 -@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.h
-deleted file mode 100644
-index 8795115..0000000
+index 8795115..b9c0224 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.h
-+++ /dev/null
-@@ -1,33 +0,0 @@
--//
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.h
+@@ -1,32 +1,15 @@
+ //
 -//  WKGIFContent.h
--//  WuKongBase
--//
++//  WKGifContent.h
+ //  WuKongBase
+ //
 -//  Created by tt on 2020/2/2.
 -//
--
--#import <WuKongIMSDK/WuKongIMSDK.h>
--
--NS_ASSUME_NONNULL_BEGIN
--
+ 
+ #import <WuKongIMSDK/WuKongIMSDK.h>
+ 
+ NS_ASSUME_NONNULL_BEGIN
+ 
 -@interface WKGIFContent : WKMessageContent
 -//GIF的地址
 -@property(nonatomic,copy) NSString *url;
@@ -16360,31 +16360,32 @@ index 8795115..0000000
 -
 -/**
 - 初始化
--
++@interface WKGifContent : WKImageContent
+ 
 - @param url gif的url地址
 - @param width gif宽度
 - @param height gif高度
 - @return <#return value description#>
 - */
 -+(instancetype) initWithURL:(NSString*)url width:(NSInteger)width height:(NSInteger)height;
--
--@end
--
--NS_ASSUME_NONNULL_END
+++ (instancetype)initWithURL:(NSString *)url width:(CGFloat)width height:(CGFloat)height;
+ 
+ @end
+ 
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.m
-deleted file mode 100644
-index 75105ca..0000000
+index 75105ca..2befc08 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.m
-+++ /dev/null
-@@ -1,42 +0,0 @@
--//
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFContent.m
+@@ -1,42 +1,41 @@
+ //
 -//  WKGIFContent.m
--//  WuKongBase
--//
++//  WKGifContent.m
+ //  WuKongBase
+ //
 -//  Created by tt on 2020/2/2.
 -//
--
--#import "WKGIFContent.h"
+ 
+ #import "WKGIFContent.h"
 -#import "WuKongBase.h"
 -@implementation WKGIFContent
 -
@@ -16393,32 +16394,55 @@ index 75105ca..0000000
 -    content.url = url;
 -    content.width = width;
 -    content.height = height;
--    return content;
--}
--
++#import <math.h>
++
++@implementation WKGifContent
++
+++ (instancetype)initWithURL:(NSString *)url width:(CGFloat)width height:(CGFloat)height {
++    WKGifContent *content = [WKGifContent new];
++    content.remoteUrl = url ?: @"";
++    content.width = isfinite(width) && width > 0.0f ? width : 100.0f;
++    content.height = isfinite(height) && height > 0.0f ? height : 100.0f;
+     return content;
+ }
+ 
 -- (void)decodeWithJSON:(NSDictionary *)contentDic {
 -    self.url = contentDic[@"url"];
 -    self.width = contentDic[@"width"]?[contentDic[@"width"] integerValue]:100;
 -    self.height = contentDic[@"height"]?[contentDic[@"height"] integerValue]:100;
--}
--
+++ (NSNumber *)contentType {
++    return @(WK_GIF);
+ }
+ 
 -- (NSDictionary *)encodeWithJSON {
 -    NSMutableDictionary *dataDict = [NSMutableDictionary dictionary];
 -    [dataDict setObject:self.url?:@"" forKey:@"url"];
 -    [dataDict setObject:@(self.width) forKey:@"width"];
 -    [dataDict setObject:@(self.height) forKey:@"height"];
 -    return dataDict;
--}
--
++- (void)decodeWithJSON:(NSDictionary *)contentDic {
++    [super decodeWithJSON:contentDic];
++    if(!isfinite(self.width) || self.width <= 0.0f) {
++        self.width = 100.0f;
++    }
++    if(!isfinite(self.height) || self.height <= 0.0f) {
++        self.height = 100.0f;
++    }
+ }
+ 
 -+(NSNumber*) contentType {
 -    return @(WK_GIF);
--}
--
++- (NSString *)conversationDigest {
++    return @"[表情]";
+ }
+ 
 -- (NSString *)conversationDigest {
 -    return LLang(@"[表情]");
--}
--
--@end
++- (NSString *)searchableWord {
++    return @"[表情]";
+ }
+ 
+ @end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFMessageCell.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGIFMessageCell.h
 deleted file mode 100644
 index 24cda41..0000000
@@ -16521,75 +16545,6 @@ index 1cc29e7..0000000
 -    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
 -}
 -@end
-diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGifContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGifContent.h
-new file mode 100644
-index 0000000..b9c0224
---- /dev/null
-+++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGifContent.h
-@@ -0,0 +1,16 @@
-+//
-+//  WKGifContent.h
-+//  WuKongBase
-+//
-+
-+#import <WuKongIMSDK/WuKongIMSDK.h>
-+
-+NS_ASSUME_NONNULL_BEGIN
-+
-+@interface WKGifContent : WKImageContent
-+
-++ (instancetype)initWithURL:(NSString *)url width:(CGFloat)width height:(CGFloat)height;
-+
-+@end
-+
-+NS_ASSUME_NONNULL_END
-diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGifContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGifContent.m
-new file mode 100644
-index 0000000..9e90165
---- /dev/null
-+++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKGifContent.m
-@@ -0,0 +1,41 @@
-+//
-+//  WKGifContent.m
-+//  WuKongBase
-+//
-+
-+#import "WKGifContent.h"
-+#import <math.h>
-+
-+@implementation WKGifContent
-+
-++ (instancetype)initWithURL:(NSString *)url width:(CGFloat)width height:(CGFloat)height {
-+    WKGifContent *content = [WKGifContent new];
-+    content.remoteUrl = url ?: @"";
-+    content.width = isfinite(width) && width > 0.0f ? width : 100.0f;
-+    content.height = isfinite(height) && height > 0.0f ? height : 100.0f;
-+    return content;
-+}
-+
-++ (NSNumber *)contentType {
-+    return @(WK_GIF);
-+}
-+
-+- (void)decodeWithJSON:(NSDictionary *)contentDic {
-+    [super decodeWithJSON:contentDic];
-+    if(!isfinite(self.width) || self.width <= 0.0f) {
-+        self.width = 100.0f;
-+    }
-+    if(!isfinite(self.height) || self.height <= 0.0f) {
-+        self.height = 100.0f;
-+    }
-+}
-+
-+- (NSString *)conversationDigest {
-+    return @"[表情]";
-+}
-+
-+- (NSString *)searchableWord {
-+    return @"[表情]";
-+}
-+
-+@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKImageMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKImageMessageCell.m
 index e044852..c5b0c03 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKImageMessageCell.m
@@ -23032,7 +22987,7 @@ index d80397c..8c606f4 100644
  -(BOOL) isSystemAccount:(NSString*)uid;
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-index 07f43fa..1e0faf9 100644
+index 07f43fa..95f2061 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 @@ -30,10 +30,17 @@
@@ -23101,7 +23056,7 @@ index 07f43fa..1e0faf9 100644
  #import <Bugly/Bugly.h>
  #import "WKMyInviteCodeVC.h"
  #import "WKProhibitwordsService.h"
-+#import "WKGifContent.h"
++#import "WKGIFContent.h"
 +#import "WKReactionBaseView.h"
 +#import "WKMessageUtil.h"
  
