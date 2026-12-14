@@ -14,6 +14,17 @@ jobs:
       - name: Extract assets with CoreUI
         run: |
           unzip -o uutalk_assets.zip -d uutalk_cars
+          # First use assetutil to list assets
+          echo "=== assetutil info for Assets.car ==="
+          xcrun assetutil --info uutalk_cars/Assets.car 2>/dev/null | python3 -c "
+import sys, json
+try:
+    data = json.load(sys.stdin)
+    for item in data[:10]:
+        print(item.get('Name','?'), item.get('AssetType','?'), item.get('Scale','?'))
+except Exception as e:
+    print(f'parse error: {e}')
+"
           cat > /tmp/extract.py << 'PYEOF'
           import os, glob, objc, gc
           from AppKit import NSBitmapImageRep
@@ -35,10 +46,11 @@ jobs:
                   print(f"  names error: {e}")
                   names = []
               for idx, name in enumerate(names or []):
-                  if idx >= 5:
+                  if idx >= 3:
                       break
                   try:
-                      key = storage.renditionKeyForName_hotSpot_(name.UTF8String(), None)
+                      c_name = name.UTF8String()
+                      key = storage.renditionKeyForName_hotSpot_(c_name, None)
                       if key is None:
                           continue
                       asset = storage.assetForKey_(key)
@@ -52,6 +64,7 @@ jobs:
                           except: pass
                       if image is None:
                           print(f"  [{idx}] no image for {name}")
+                          del asset, key
                           continue
                       safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
                       png = image.PNGRepresentation()
@@ -70,7 +83,6 @@ jobs:
           total = 0
           for car in glob.glob("uutalk_cars/*.car"):
               name = os.path.basename(car).replace(".car","")
-              # only process main Assets.car for quick test
               if name != "Assets":
                   continue
               total += extract_car(car, f"extracted/{name}")
