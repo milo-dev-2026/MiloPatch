@@ -5,15 +5,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install cartool
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install acextract
         run: |
-          git clone https://x-access-token:${GH_TOKEN}@github.com/steventroughton/cartool.git /tmp/cartool
-          cd /tmp/cartool
-          xcodebuild -project cartool.xcodeproj -scheme cartool -configuration Release build
-          cp build/Release/cartool /usr/local/bin/cartool
-          cartool --help || true
+          git clone https://github.com/bartoszj/acextract.git /tmp/acextract
+          cd /tmp/acextract
+          swift build -c release
+          cp .build/release/acextract /usr/local/bin/acextract
+          acextract --help || true
       - name: Extract assets
         run: |
           mkdir -p extracted
@@ -21,11 +19,11 @@ jobs:
           for car in uutalk_cars/*.car; do
             name=$(basename "$car" .car)
             mkdir -p "extracted/$name"
-            cartool "$car" "extracted/$name" 2>/dev/null || true
+            acextract -i "$car" -o "extracted/$name" 2>/dev/null || true
           done
           echo "Extracted files:"
           find extracted -type f | wc -l
-          find extracted -type f | head -50
+          find extracted -type f | head -80
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
