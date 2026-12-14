@@ -10,37 +10,32 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install pyobjc
-        run: pip install pyobjc-framework-CoreUI pyobjc-framework-Cocoa
+        run: pip install pyobjc
       - name: Extract assets with CoreUI
         run: |
           unzip -o uutalk_assets.zip -d uutalk_cars
           cat > /tmp/extract.py << 'PYEOF'
-          import os, sys, glob
-          sys.path.insert(0, '/tmp')
-          import objc
-          from Foundation import NSData, NSBitmapImageRep, NSBitmapImageFileTypePNG
-          from CoreUI import CUICommonAssetStorage, CUIThemeRendition, CUIThemeStore
-          from Cocoa import NSBitmapImageFileTypePNG
+          import os, glob, objc
+          from Foundation import NSData, NSBitmapImageRep
+
+          # Load CoreUI private framework
+          objc.loadBundle('CoreUI', bundle_path='/System/Library/PrivateFrameworks/CoreUI.framework', module_globals=globals())
+          CUICommonAssetStorage = objc.lookUpClass('CUICommonAssetStorage')
 
           def extract_car(car_path, out_dir):
               os.makedirs(out_dir, exist_ok=True)
               storage = CUICommonAssetStorage.alloc().initWithPath_(car_path)
               if storage is None:
                   print(f"Cannot open {car_path}")
-                  return
-              store = CUIThemeStore.alloc().init()
-              # Use the storage directly
+                  return 0
+              count = 0
               try:
                   keys = storage.allRenditionKeys()
-              except:
-                  keys = None
+              except Exception as e:
+                  print(f"keys error: {e}")
+                  keys = []
               if not keys:
-                  # try asset keys
-                  try:
-                      keys = storage.allAssetKeys()
-                  except:
-                      keys = []
-              count = 0
+                  return 0
               for key in keys:
                   try:
                       rendition = storage.renditionWithKey_(key)
@@ -49,27 +44,30 @@ jobs:
                       image = rendition.image()
                       if image is None:
                           continue
-                      name = rendition.name() or f"asset_{count}"
-                      # sanitize name
+                      name = rendition.name()
+                      if not name:
+                          name = f"asset_{count}"
                       safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
                       tiff = image.TIFFRepresentation()
                       rep = NSBitmapImageRep.imageRepWithData_(tiff)
-                      png = rep.representationUsingType_properties_(NSBitmapImageFileTypePNG, None)
+                      png = rep.representationUsingType_properties_(4, None)  # NSBitmapImageFileTypePNG = 4
                       png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
                       count += 1
-                  except Exception as e:
+                  except Exception:
                       pass
-              print(f"{car_path}: extracted {count} images")
+              print(f"{os.path.basename(car_path)}: {count} images")
+              return count
 
+          total = 0
           for car in glob.glob("uutalk_cars/*.car"):
               name = os.path.basename(car).replace(".car","")
-              extract_car(car, f"extracted/{name}")
+              total += extract_car(car, f"extracted/{name}")
+          print(f"TOTAL: {total} images")
           PYEOF
           mkdir -p extracted
           python /tmp/extract.py
-          echo "Total files:"
+          echo "Files:"
           find extracted -type f | wc -l
-          find extracted -type f | head -50
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
