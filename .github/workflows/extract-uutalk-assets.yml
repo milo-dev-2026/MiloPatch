@@ -5,25 +5,71 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install acextract
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pyobjc
+        run: pip install pyobjc-framework-CoreUI pyobjc-framework-Cocoa
+      - name: Extract assets with CoreUI
         run: |
-          git clone https://github.com/bartoszj/acextract.git /tmp/acextract
-          cd /tmp/acextract
-          swift build -c release
-          cp .build/release/acextract /usr/local/bin/acextract
-          acextract --help || true
-      - name: Extract assets
-        run: |
-          mkdir -p extracted
           unzip -o uutalk_assets.zip -d uutalk_cars
-          for car in uutalk_cars/*.car; do
-            name=$(basename "$car" .car)
-            mkdir -p "extracted/$name"
-            acextract -i "$car" -o "extracted/$name" 2>/dev/null || true
-          done
-          echo "Extracted files:"
+          cat > /tmp/extract.py << 'PYEOF'
+          import os, sys, glob
+          sys.path.insert(0, '/tmp')
+          import objc
+          from Foundation import NSData, NSBitmapImageRep, NSBitmapImageFileTypePNG
+          from CoreUI import CUICommonAssetStorage, CUIThemeRendition, CUIThemeStore
+          from Cocoa import NSBitmapImageFileTypePNG
+
+          def extract_car(car_path, out_dir):
+              os.makedirs(out_dir, exist_ok=True)
+              storage = CUICommonAssetStorage.alloc().initWithPath_(car_path)
+              if storage is None:
+                  print(f"Cannot open {car_path}")
+                  return
+              store = CUIThemeStore.alloc().init()
+              # Use the storage directly
+              try:
+                  keys = storage.allRenditionKeys()
+              except:
+                  keys = None
+              if not keys:
+                  # try asset keys
+                  try:
+                      keys = storage.allAssetKeys()
+                  except:
+                      keys = []
+              count = 0
+              for key in keys:
+                  try:
+                      rendition = storage.renditionWithKey_(key)
+                      if rendition is None:
+                          continue
+                      image = rendition.image()
+                      if image is None:
+                          continue
+                      name = rendition.name() or f"asset_{count}"
+                      # sanitize name
+                      safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in str(name))
+                      tiff = image.TIFFRepresentation()
+                      rep = NSBitmapImageRep.imageRepWithData_(tiff)
+                      png = rep.representationUsingType_properties_(NSBitmapImageFileTypePNG, None)
+                      png.writeToFile_atomically_(os.path.join(out_dir, safe + ".png"), True)
+                      count += 1
+                  except Exception as e:
+                      pass
+              print(f"{car_path}: extracted {count} images")
+
+          for car in glob.glob("uutalk_cars/*.car"):
+              name = os.path.basename(car).replace(".car","")
+              extract_car(car, f"extracted/{name}")
+          PYEOF
+          mkdir -p extracted
+          python /tmp/extract.py
+          echo "Total files:"
           find extracted -type f | wc -l
-          find extracted -type f | head -80
+          find extracted -type f | head -50
       - name: Upload extracted assets
         uses: actions/upload-artifact@v4
         with:
