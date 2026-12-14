@@ -639,6 +639,662 @@ index 4121af5..0000000
 -}
 -
 -@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.h
+new file mode 100644
+index 0000000..328caff
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.h
+@@ -0,0 +1,23 @@
++//
++//  WKUserCardVC.h
++//  WuKongBase
++//
++//  个人名片页（UUUTalk 名片卡样式）：大封面 + 头像 + 昵称/ID/签名 + 底部发消息、音视频通话
++//
++
++#import "WKBaseVC.h"
++#import "WKUserInfoVM.h"
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKUserCardVC : WKBaseVC
++
++@property(nonatomic,strong) NSString *uid; // 用户的唯一ID
++
++@property(nonatomic,copy) NSString *vercode; // 加好友的验证码
++
++@property(nonatomic,strong,nullable) WKChannel *fromChannel; // 从那个频道进入的名片页
++
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
+new file mode 100644
+index 0000000..2402bbc
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
+@@ -0,0 +1,621 @@
++//
++//  WKUserCardVC.m
++//  WuKongBase
++//
++//  个人名片页（UUUTalk 名片卡样式）
++//
++
++#import "WKUserCardVC.h"
++#import "WuKongBase.h"
++#import "WKActionSheetView2.h"
++#import "WKWebViewVC.h"
++#import "WKInputVC.h"
++#import "WKConversationVC.h"
++#import "WKAvatarUtil.h"
++
++#define WKUserCardCoverHeight 200.0f
++#define WKUserCardAvatarSize 80.0f
++#define WKUserCardAvatarBorder 3.0f
++#define WKUserCardAvatarLeft 20.0f
++#define WKUserCardContentLeftSpace 20.0f
++#define WKUserCardContentRightSpace 20.0f
++#define WKUserCardButtonHeight 44.0f
++#define WKUserCardButtonSpace 12.0f
++#define WKUserCardButtonLeftSpace 16.0f
++#define WKUserCardButtonBottomSpace 10.0f
++
++@interface WKUserCardVC ()<WKUserInfoVMDelegate>
++
++@property(nonatomic,strong) WKUserInfoVM *cardVM;
++
++@property(nonatomic,strong) UIView *coverView; // 顶部封面
++@property(nonatomic,strong) UIImageView *coverImgView; // 封面（头像放大）
++@property(nonatomic,strong) UIVisualEffectView *coverBlurView; // 封面模糊层
++@property(nonatomic,strong) UIView *coverMaskView; // 封面渐变层
++@property(nonatomic,strong) CAGradientLayer *coverGradientLayer; // 封面渐变
++
++@property(nonatomic,strong) UIView *avatarWrapView; // 头像白边容器
++@property(nonatomic,strong) UIImageView *avatarImgView;
++@property(nonatomic,strong) UIImageView *vipImgView;
++
++@property(nonatomic,strong) UILabel *nameLbl; // 昵称
++@property(nonatomic,strong) UILabel *idLbl; // ID
++@property(nonatomic,strong) UIButton *copyBtn; // 复制ID
++@property(nonatomic,strong) UILabel *signLbl; // 个性签名
++
++@property(nonatomic,strong) UIView *footerView;
++@property(nonatomic,strong) UIButton *messageBtn; // 发消息
++@property(nonatomic,strong) UIButton *callBtn; // 音视频通话
++
++@property(nonatomic,strong) UIButton *moreBtn; // 右上更多（加好友/拉黑/举报等）
++
++@end
++
++@implementation WKUserCardVC
++
++- (void)viewDidLoad {
++    [super viewDidLoad];
++    
++    self.title = LLang(@"个人名片");
++    
++    [self.view addSubview:self.coverView];
++    [self.coverView addSubview:self.coverImgView];
++    [self.coverView addSubview:self.coverBlurView];
++    [self.coverView addSubview:self.coverMaskView];
++    
++    [self.view addSubview:self.avatarWrapView];
++    [self.avatarWrapView addSubview:self.avatarImgView];
++    [self.view addSubview:self.vipImgView];
++    
++    [self.view addSubview:self.nameLbl];
++    [self.view addSubview:self.idLbl];
++    [self.view addSubview:self.copyBtn];
++    [self.view addSubview:self.signLbl];
++    
++    [self.view addSubview:self.footerView];
++    [self.footerView addSubview:self.messageBtn];
++    [self.footerView addSubview:self.callBtn];
++    
++    self.rightView = self.moreBtn;
++    
++    self.cardVM = [WKUserInfoVM new];
++    self.cardVM.uid = self.uid;
++    self.cardVM.fromChannel = self.fromChannel;
++    [self.cardVM initData];
++    
++    // 先用本地缓存的频道信息渲染
++    WKChannelInfo *cacheInfo = [[WKSDK shared].channelManager getChannelInfo:[WKChannel personWithChannelID:self.uid]];
++    if(cacheInfo) {
++        self.cardVM.channelInfo = cacheInfo;
++    }
++    [self refreshUI];
++    
++    __weak typeof(self) weakSelf = self;
++    [self.cardVM loadPersonChannelInfo:self.uid completion:^{
++        [weakSelf refreshUI];
++    }];
++}
++
++- (void)viewDidLayoutSubviews {
++    [super viewDidLayoutSubviews];
++    
++    CGFloat width = self.view.lim_width;
++    CGFloat navBottom = self.navigationBar.lim_bottom;
++    
++    // 封面
++    self.coverView.frame = CGRectMake(0.0f, navBottom, width, WKUserCardCoverHeight);
++    self.coverImgView.frame = self.coverView.bounds;
++    self.coverBlurView.frame = self.coverView.bounds;
++    self.coverMaskView.frame = self.coverView.bounds;
++    self.coverGradientLayer.frame = self.coverMaskView.bounds;
++    
++    // 头像（80 + 3pt 白边）
++    CGFloat avatarWrapSize = WKUserCardAvatarSize + WKUserCardAvatarBorder*2.0f;
++    CGFloat avatarTop = self.coverView.lim_bottom - avatarWrapSize/2.0f;
++    self.avatarWrapView.frame = CGRectMake(WKUserCardAvatarLeft, avatarTop, avatarWrapSize, avatarWrapSize);
++    self.avatarImgView.frame = CGRectMake(WKUserCardAvatarBorder, WKUserCardAvatarBorder, WKUserCardAvatarSize, WKUserCardAvatarSize);
++    
++    // VIP 角标（头像右下）
++    CGFloat vipWidth = 26.0f;
++    CGFloat vipHeight = 13.0f;
++    self.vipImgView.frame = CGRectMake(self.avatarWrapView.lim_right - vipWidth - 2.0f, self.avatarWrapView.lim_bottom - vipHeight - 2.0f, vipWidth, vipHeight);
++    
++    // 昵称 / ID / 签名
++    CGFloat textLeft = WKUserCardContentLeftSpace;
++    CGFloat textWidth = width - WKUserCardContentLeftSpace - WKUserCardContentRightSpace;
++    if(textWidth < 0) {
++        textWidth = 0;
++    }
++    
++    self.nameLbl.frame = CGRectMake(textLeft, self.avatarWrapView.lim_bottom + 10.0f, textWidth, 28.0f);
++    
++    CGFloat idWidth = [self idTextWidth];
++    if(idWidth > textWidth) {
++        idWidth = textWidth;
++    }
++    self.idLbl.frame = CGRectMake(textLeft, self.nameLbl.lim_bottom + 4.0f, idWidth, 18.0f);
++    
++    [self.copyBtn.titleLabel sizeToFit];
++    self.copyBtn.frame = CGRectMake(self.idLbl.lim_right + 8.0f, self.idLbl.lim_top, self.copyBtn.titleLabel.lim_width, self.idLbl.lim_height);
++    self.copyBtn.hidden = (self.idLbl.lim_right + 8.0f + self.copyBtn.lim_width > width - WKUserCardContentRightSpace);
++    
++    self.signLbl.frame = CGRectMake(textLeft, self.idLbl.lim_bottom + 12.0f, textWidth, 18.0f);
++    
++    // 底部按钮
++    CGFloat bottomInset = 0.0f;
++    if(@available(iOS 11.0, *)) {
++        bottomInset = self.view.safeAreaInsets.bottom;
++    }
++    CGFloat footerHeight = WKUserCardButtonBottomSpace*2.0f + WKUserCardButtonHeight + bottomInset;
++    self.footerView.frame = CGRectMake(0.0f, self.view.lim_height - footerHeight, width, footerHeight);
++    
++    CGFloat buttonWidth = (width - WKUserCardButtonLeftSpace*2.0f - WKUserCardButtonSpace)/2.0f;
++    if(buttonWidth < 0) {
++        buttonWidth = 0;
++    }
++    self.messageBtn.frame = CGRectMake(WKUserCardButtonLeftSpace, WKUserCardButtonBottomSpace, buttonWidth, WKUserCardButtonHeight);
++    self.callBtn.frame = CGRectMake(self.messageBtn.lim_right + WKUserCardButtonSpace, WKUserCardButtonBottomSpace, buttonWidth, WKUserCardButtonHeight);
++}
++
++#pragma mark - 数据刷新
++
++- (void)refreshUI {
++    WKChannelInfo *channelInfo = self.cardVM.channelInfo;
++    
++    NSString *name = channelInfo.displayName.length>0?channelInfo.displayName:@"";
++    if(name.length == 0) {
++        name = channelInfo.remark.length>0?channelInfo.remark:channelInfo.name;
++    }
++    self.nameLbl.text = name?:@"";
++    
++    self.idLbl.text = [self idText];
++    
++    NSString *signature = channelInfo.extra[@"signature"];
++    if(![signature isKindOfClass:NSString.class] || signature.length == 0) {
++        signature = channelInfo.extra[@"sign"];
++    }
++    if(![signature isKindOfClass:NSString.class] || signature.length == 0) {
++        signature = LLang(@"暂无个性签名");
++    }
++    self.signLbl.text = signature;
++    
++    NSString *avatarUrl = channelInfo.logo.length>0?[WKAvatarUtil getFullAvatarWIthPath:channelInfo.logo]:[WKAvatarUtil getAvatar:self.uid];
++    [self.avatarImgView lim_setImageWithURL:[NSURL URLWithString:avatarUrl] placeholderImage:[WKApp shared].config.defaultAvatar];
++    [self.coverImgView lim_setImageWithURL:[NSURL URLWithString:avatarUrl]];
++    
++    BOOL vip = [[WKApp shared].config miloIsVIPChannelInfo:channelInfo];
++    self.vipImgView.hidden = !vip;
++    if(vip) {
++        self.vipImgView.image = [[WKApp shared].config miloVIPBadgeImage];
++    }
++    
++    // 自己的名片不显示操作按钮
++    self.footerView.hidden = [self isSelf];
++    
++    [self.view setNeedsLayout];
++    [self updateTheme];
++}
++
++- (NSString *)idText {
++    WKChannelInfo *channelInfo = self.cardVM.channelInfo;
++    NSString *shortNo = [channelInfo extraValueForKey:WKChannelExtraKeyShortNo];
++    if(![shortNo isKindOfClass:NSString.class] || shortNo.length == 0) {
++        shortNo = self.uid;
++    }
++    return [NSString stringWithFormat:@"ID: %@",shortNo?:@""];
++}
++
++- (CGFloat)idTextWidth {
++    CGSize size = [self.idLbl.text sizeWithAttributes:@{NSFontAttributeName:self.idLbl.font}];
++    return size.width;
++}
++
++- (void)updateTheme {
++    BOOL dark = [WKApp shared].config.style == WKSystemStyleDark;
++    self.view.backgroundColor = [WKApp shared].config.backgroundColor;
++    // 昵称 #3C4047（深色模式跟随主题）
++    self.nameLbl.textColor = dark?[WKApp shared].config.defaultTextColor:[UIColor colorWithRed:60.0f/255.0f green:64.0f/255.0f blue:71.0f/255.0f alpha:1.0f];
++    // ID、个性签名 #8A8A8E（深色模式跟随主题）
++    UIColor *grayColor = dark?[WKApp shared].config.tipColor:[UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f];
++    self.idLbl.textColor = grayColor;
++    self.signLbl.textColor = grayColor;
++    self.footerView.backgroundColor = [WKApp shared].config.backgroundColor;
++    self.avatarWrapView.backgroundColor = [WKApp shared].config.cellBackgroundColor;
++}
++
++- (void)viewConfigChange:(WKViewConfigChangeType)type {
++    [super viewConfigChange:type];
++    if(type == WKViewConfigChangeTypeStyle || type == WKViewConfigChangeTypeLang) {
++        [self updateTheme];
++    }
++}
++
++#pragma mark - 事件
++
++- (BOOL)isSelf {
++    return [self.uid isEqualToString:[WKApp shared].loginInfo.uid];
++}
++
++- (BOOL)isFriend {
++    return self.cardVM.channelInfo.follow == WKChannelInfoFollowFriend;
++}
++
++- (NSString *)vercode {
++    if(_vercode.length>0) {
++        return _vercode;
++    }
++    return [self.cardVM.channelInfo extraValueForKey:WKChannelExtraKeyVercode]?:@"";
++}
++
++- (void)copyIdPressed {
++    NSString *shortNo = [self.cardVM.channelInfo extraValueForKey:WKChannelExtraKeyShortNo];
++    NSString *text = (shortNo && [shortNo isKindOfClass:NSString.class] && shortNo.length>0)?shortNo:self.uid;
++    if(text.length == 0) {
++        return;
++    }
++    [UIPasteboard generalPasteboard].string = text;
++    [self.view showHUDWithHide:LLang(@"已复制")];
++}
++
++- (void)messageBtnPressed {
++    if(self.uid.length == 0) {
++        return;
++    }
++    [[WKNavigationManager shared] popToRootViewControllerAnimated:NO];
++    WKConversationVC *vc = [WKConversationVC new];
++    vc.channel = [WKChannel personWithChannelID:self.uid];
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++}
++
++- (void)callBtnPressed {
++    if(self.uid.length == 0) {
++        return;
++    }
++    WKChannel *channel = [WKChannel personWithChannelID:self.uid];
++    videoCallSupportInvoke invoke = [[WKApp shared] invoke:WKPOINT_VIDEOCALL_SUPPORT_FNC param:@{@"channel":channel}];
++    if(!invoke) {
++        [self.view showHUDWithHide:LLang(@"对方暂不支持通话")];
++        return;
++    }
++    invoke(channel,WKCallTypeAudio);
++}
++
++- (void)morePressed {
++    if(self.cardVM.channelInfo == nil) {
++        return;
++    }
++    __weak typeof(self) weakSelf = self;
++    WKActionSheetView2 *sheet = [WKActionSheetView2 initWithCancel:nil];
++    
++    if(![self isSelf]) {
++        [sheet addItem:[WKActionSheetButtonItem2 initWithTitle:LLang(@"发消息") onClick:^{
++            [sheet hide];
++            [weakSelf messageBtnPressed];
++        }]];
++    }
++    if(![self isSelf] && ![self isFriend]) {
++        [sheet addItem:[WKActionSheetButtonItem2 initWithTitle:LLang(@"添加好友") onClick:^{
++            [sheet hide];
++            [weakSelf addFriendPressed];
++        }]];
++    }
++    if([self isFriend]) {
++        [sheet addItem:[WKActionSheetButtonItem2 initWithTitle:LLang(@"设置备注") onClick:^{
++            [sheet hide];
++            [weakSelf updateRemarkPressed];
++        }]];
++        [sheet addItem:[WKActionSheetButtonItem2 initWithTitle:LLang(@"解除好友关系") onClick:^{
++            [sheet hide];
++            [weakSelf userInfoVMFreeFriend:weakSelf.cardVM];
++        }]];
++    }
++    if(![self isSelf]) {
++        BOOL blacklist = self.cardVM.channelInfo.status == WKChannelStatusBlacklist;
++        [sheet addItem:[WKActionSheetButtonItem2 initWithTitle:blacklist?LLang(@"拉出黑名单"):LLang(@"拉入黑名单") onClick:^{
++            [sheet hide];
++            if(blacklist) {
++                [weakSelf userInfoVMRemoveBlacklist:weakSelf.cardVM];
++            }else {
++                [weakSelf userInfoVMAddBlacklist:weakSelf.cardVM];
++            }
++        }]];
++        [sheet addItem:[WKActionSheetButtonItem2 initWithTitle:LLang(@"投诉") onClick:^{
++            [sheet hide];
++            [weakSelf userInfoVMReport:weakSelf.cardVM];
++        }]];
++    }
++    [sheet show];
++}
++
++- (void)addFriendPressed {
++    __weak typeof(self) weakSelf = self;
++    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"" message:LLang(@"你需要发送验证码申请，等对方通过") preferredStyle:UIAlertControllerStyleAlert];
++    [alertController addAction:[UIAlertAction actionWithTitle:LLang(@"取消") style:UIAlertActionStyleDefault handler:nil]];
++    [alertController addAction:[UIAlertAction actionWithTitle:LLang(@"确定") style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
++        UITextField *remarkFD = alertController.textFields.firstObject;
++        [weakSelf.cardVM applyFriend:weakSelf.uid remark:remarkFD.text vercode:[weakSelf vercode]].then(^{
++            [weakSelf.view showHUDWithHide:LLang(@"发送成功！")];
++        }).catch(^(NSError *error){
++            [weakSelf.view showHUDWithHide:error.domain];
++        });
++    }]];
++    [alertController addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
++        textField.text = [NSString stringWithFormat:LLang(@"我是%@"),[WKApp shared].loginInfo.extra[@"name"]];
++    }];
++    [self presentViewController:alertController animated:YES completion:nil];
++}
++
++- (void)updateRemarkPressed {
++    __weak typeof(self) weakSelf = self;
++    WKInputVC *inputVC = [WKInputVC new];
++    inputVC.title = LLang(@"修改备注");
++    inputVC.maxLength = 10;
++    NSString *name = self.cardVM.channelInfo.name;
++    if(self.cardVM.channelInfo.remark.length>0) {
++        name = self.cardVM.channelInfo.remark;
++    }
++    inputVC.defaultValue = name;
++    [inputVC setOnFinish:^(NSString * _Nonnull value) {
++        [weakSelf.cardVM updateRemark:value?:@""].then(^{
++            weakSelf.cardVM.channelInfo.remark = value;
++            [[WKSDK shared].channelManager updateChannelInfo:weakSelf.cardVM.channelInfo];
++            [[WKNavigationManager shared] popViewControllerAnimated:YES];
++            [weakSelf refreshUI];
++        }).catch(^(NSError *error){
++            [[[WKNavigationManager shared] topViewController].view showHUDWithHide:error.domain];
++        });
++    }];
++    [[WKNavigationManager shared] pushViewController:inputVC animated:YES];
++}
++
++#pragma mark - WKUserInfoVMDelegate
++
++- (void)userInfoVMFreeFriend:(WKUserInfoVM *)vm {
++    __weak typeof(self) weakSelf = self;
++    NSString *name = vm.channelInfo.displayName?:@"";
++    WKActionSheetView2 *sheet = [WKActionSheetView2 initWithTip:[NSString stringWithFormat:LLang(@"将联系人“%@”删除，同时删除与该联系人的聊天记录"),name]];
++    [sheet addItem:[WKActionSheetButtonItem2 initWithAlertTitle:LLang(@"删除联系人") onClick:^{
++        [sheet hide];
++        [weakSelf.cardVM deleteFriend].then(^{
++            WKChannel *channel = [WKChannel personWithChannelID:weakSelf.uid];
++            [[WKSDK shared].channelManager deleteChannelInfo:channel];
++            [[WKSDK shared].conversationManager deleteConversation:channel];
++            [[WKMessageManager shared] clearMessages:channel];
++            [[WKNavigationManager shared] popToRootViewControllerAnimated:YES];
++        }).catch(^(NSError *error){
++            [[[WKNavigationManager shared] topViewController].view showHUDWithHide:error.domain];
++        });
++    }]];
++    [sheet show];
++}
++
++- (void)userInfoVMAddBlacklist:(WKUserInfoVM *)vm {
++    __weak typeof(self) weakSelf = self;
++    WKActionSheetView2 *sheet = [WKActionSheetView2 initWithTip:LLang(@"加入黑名单，你将不再收到对方的消息。")];
++    [sheet addItem:[WKActionSheetButtonItem2 initWithAlertTitle:LLang(@"确认") onClick:^{
++        [sheet hide];
++        [weakSelf.view showHUD];
++        [weakSelf.cardVM addBlacklist].then(^{
++            [weakSelf.view hideHud];
++            WKChannel *channel = [WKChannel personWithChannelID:weakSelf.uid];
++            [[WKSDK shared].conversationManager deleteConversation:channel];
++            weakSelf.cardVM.channelInfo.status = WKChannelStatusBlacklist;
++            [[WKSDK shared].channelManager updateChannelInfo:weakSelf.cardVM.channelInfo];
++            [[WKNavigationManager shared] popToRootViewControllerAnimated:YES];
++        }).catch(^(NSError *error){
++            [weakSelf.view hideHud];
++            [weakSelf.view showHUDWithHide:error.domain];
++        });
++    }]];
++    [sheet show];
++}
++
++- (void)userInfoVMRemoveBlacklist:(WKUserInfoVM *)vm {
++    __weak typeof(self) weakSelf = self;
++    [self.view showHUD];
++    [self.cardVM deleteBlacklist].then(^{
++        [weakSelf.view hideHud];
++        WKChannel *channel = [WKChannel personWithChannelID:weakSelf.uid];
++        weakSelf.cardVM.channelInfo.status = WKChannelStatusNormal;
++        [[WKSDK shared].channelManager updateChannelInfo:weakSelf.cardVM.channelInfo];
++        [[WKSDK shared].conversationManager recoveryConversation:channel];
++        [[WKNavigationManager shared] popToRootViewControllerAnimated:YES];
++    }).catch(^(NSError *error){
++        [weakSelf.view hideHud];
++        [weakSelf.view showHUDWithHide:error.domain];
++    });
++}
++
++- (void)userInfoVMReport:(WKUserInfoVM *)vm {
++    WKWebViewVC *vc = [[WKWebViewVC alloc] init];
++    vc.title = LLang(@"投诉");
++    vc.url = [NSURL URLWithString:[WKApp shared].config.reportUrl];
++    vc.channel = [WKChannel personWithChannelID:self.uid];
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++}
++
++- (void)userInfoVMUpdateRemark:(WKUserInfoVM *)vm {
++    [self updateRemarkPressed];
++}
++
++#pragma mark - 子视图
++
++- (UIView *)coverView {
++    if(!_coverView) {
++        _coverView = [[UIView alloc] init];
++        _coverView.clipsToBounds = YES;
++        _coverView.userInteractionEnabled = NO;
++        [_coverView setBackgroundColor:[UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f]];
++    }
++    return _coverView;
++}
++
++- (UIImageView *)coverImgView {
++    if(!_coverImgView) {
++        _coverImgView = [[UIImageView alloc] init];
++        _coverImgView.contentMode = UIViewContentModeScaleAspectFill;
++        _coverImgView.clipsToBounds = YES;
++    }
++    return _coverImgView;
++}
++
++- (UIVisualEffectView *)coverBlurView {
++    if(!_coverBlurView) {
++        UIBlurEffect *effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleLight];
++        _coverBlurView = [[UIVisualEffectView alloc] initWithEffect:effect];
++        _coverBlurView.alpha = 0.9f;
++    }
++    return _coverBlurView;
++}
++
++- (UIView *)coverMaskView {
++    if(!_coverMaskView) {
++        _coverMaskView = [[UIView alloc] init];
++        _coverMaskView.userInteractionEnabled = NO;
++        [_coverMaskView.layer addSublayer:self.coverGradientLayer];
++    }
++    return _coverMaskView;
++}
++
++- (CAGradientLayer *)coverGradientLayer {
++    if(!_coverGradientLayer) {
++        _coverGradientLayer = [CAGradientLayer layer];
++        _coverGradientLayer.colors = @[
++            (id)[UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:0.15f].CGColor,
++            (id)[UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:0.65f].CGColor,
++        ];
++        _coverGradientLayer.startPoint = CGPointMake(0.0f, 0.0f);
++        _coverGradientLayer.endPoint = CGPointMake(0.0f, 1.0f);
++    }
++    return _coverGradientLayer;
++}
++
++- (UIView *)avatarWrapView {
++    if(!_avatarWrapView) {
++        _avatarWrapView = [[UIView alloc] init];
++        _avatarWrapView.layer.masksToBounds = YES;
++        _avatarWrapView.layer.cornerRadius = 12.0f + WKUserCardAvatarBorder;
++        _avatarWrapView.layer.borderWidth = 0.5f;
++        _avatarWrapView.layer.borderColor = [UIColor colorWithWhite:0.0f alpha:0.06f].CGColor;
++    }
++    return _avatarWrapView;
++}
++
++- (UIImageView *)avatarImgView {
++    if(!_avatarImgView) {
++        _avatarImgView = [[UIImageView alloc] init];
++        _avatarImgView.layer.masksToBounds = YES;
++        _avatarImgView.layer.cornerRadius = 12.0f;
++        _avatarImgView.contentMode = UIViewContentModeScaleAspectFill;
++    }
++    return _avatarImgView;
++}
++
++- (UIImageView *)vipImgView {
++    if(!_vipImgView) {
++        _vipImgView = [[UIImageView alloc] init];
++        _vipImgView.contentMode = UIViewContentModeScaleAspectFit;
++        _vipImgView.hidden = YES;
++    }
++    return _vipImgView;
++}
++
++- (UILabel *)nameLbl {
++    if(!_nameLbl) {
++        _nameLbl = [[UILabel alloc] init];
++        _nameLbl.font = [UIFont boldSystemFontOfSize:20.0f];
++        _nameLbl.numberOfLines = 1;
++        _nameLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++        _nameLbl.textColor = [UIColor colorWithRed:60.0f/255.0f green:64.0f/255.0f blue:71.0f/255.0f alpha:1.0f];
++    }
++    return _nameLbl;
++}
++
++- (UILabel *)idLbl {
++    if(!_idLbl) {
++        _idLbl = [[UILabel alloc] init];
++        _idLbl.font = [UIFont systemFontOfSize:13.0f];
++        _idLbl.numberOfLines = 1;
++        _idLbl.textColor = [UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f];
++    }
++    return _idLbl;
++}
++
++- (UIButton *)copyBtn {
++    if(!_copyBtn) {
++        _copyBtn = [UIButton buttonWithType:UIButtonTypeCustom];
++        [_copyBtn setTitle:LLang(@"复制") forState:UIControlStateNormal];
++        [_copyBtn.titleLabel setFont:[UIFont systemFontOfSize:13.0f]];
++        [_copyBtn setTitleColor:[UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f] forState:UIControlStateNormal];
++        [_copyBtn addTarget:self action:@selector(copyIdPressed) forControlEvents:UIControlEventTouchUpInside];
++    }
++    return _copyBtn;
++}
++
++- (UILabel *)signLbl {
++    if(!_signLbl) {
++        _signLbl = [[UILabel alloc] init];
++        _signLbl.font = [UIFont systemFontOfSize:13.0f];
++        _signLbl.numberOfLines = 1;
++        _signLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++        _signLbl.textColor = [UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f];
++    }
++    return _signLbl;
++}
++
++- (UIView *)footerView {
++    if(!_footerView) {
++        _footerView = [[UIView alloc] init];
++    }
++    return _footerView;
++}
++
++- (UIButton *)messageBtn {
++    if(!_messageBtn) {
++        _messageBtn = [UIButton buttonWithType:UIButtonTypeCustom];
++        [_messageBtn setTitle:LLang(@"发消息") forState:UIControlStateNormal];
++        [_messageBtn.titleLabel setFont:[UIFont systemFontOfSize:16.0f]];
++        [_messageBtn setTitleColor:[UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f] forState:UIControlStateNormal];
++        [_messageBtn setBackgroundColor:[UIColor colorWithRed:234.0f/255.0f green:241.0f/255.0f blue:255.0f/255.0f alpha:1.0f]];
++        _messageBtn.layer.masksToBounds = YES;
++        _messageBtn.layer.cornerRadius = WKUserCardButtonHeight/2.0f;
++        [_messageBtn addTarget:self action:@selector(messageBtnPressed) forControlEvents:UIControlEventTouchUpInside];
++    }
++    return _messageBtn;
++}
++
++- (UIButton *)callBtn {
++    if(!_callBtn) {
++        _callBtn = [UIButton buttonWithType:UIButtonTypeCustom];
++        [_callBtn setTitle:LLang(@"音视频通话") forState:UIControlStateNormal];
++        [_callBtn.titleLabel setFont:[UIFont systemFontOfSize:16.0f]];
++        [_callBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
++        [_callBtn setBackgroundColor:[UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f]];
++        _callBtn.layer.masksToBounds = YES;
++        _callBtn.layer.cornerRadius = WKUserCardButtonHeight/2.0f;
++        [_callBtn addTarget:self action:@selector(callBtnPressed) forControlEvents:UIControlEventTouchUpInside];
++    }
++    return _callBtn;
++}
++
++- (UIButton *)moreBtn {
++    if(!_moreBtn) {
++        _moreBtn = [UIButton buttonWithType:UIButtonTypeCustom];
++        _moreBtn.frame = CGRectMake(0.0f, 0.0f, 44.0f, 44.0f);
++        UIImage *image = nil;
++        if(@available(iOS 13.0, *)) {
++            image = [UIImage systemImageNamed:@"ellipsis"];
++        }
++        if(image) {
++            [_moreBtn setImage:[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
++        }else {
++            [_moreBtn setTitle:@"..." forState:UIControlStateNormal];
++            [_moreBtn setTitleColor:WKApp.shared.config.navBarButtonColor forState:UIControlStateNormal];
++        }
++        [_moreBtn setTintColor:WKApp.shared.config.navBarButtonColor];
++        [_moreBtn addTarget:self action:@selector(morePressed) forControlEvents:UIControlEventTouchUpInside];
++    }
++    return _moreBtn;
++}
++
++@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVC.m
 index a312e77..8c7af55 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVC.m
@@ -780,6 +1436,34 @@ index a312e77..8c7af55 100644
  // 添加好友
  -(void) addFriendPressed {
      UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"" message:LLang(@"你需要发送验证码申请，等对方通过") preferredStyle:UIAlertControllerStyleAlert];
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVM.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVM.m
+index 32c3f85..40ee33a 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVM.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVM.m
+@@ -39,6 +39,7 @@
+ @property (nonatomic, strong) NSString *vercode;
+ @property (nonatomic, strong) NSString *sourceDesc;
+ @property (nonatomic, strong) NSString *remark;
++@property (nonatomic, strong) NSString *signature;
+ @property (nonatomic, assign) NSInteger isUploadAvatar;
+ @property (nonatomic, assign) NSInteger status;
+ @property (nonatomic, assign) BOOL robot;
+@@ -486,6 +487,7 @@
+     info.extra[@"sex"] = @(user.sex);
+     
+     [info setExtraValue:user.shortNo?:@"" forKey:WKChannelExtraKeyShortNo];
++    [info setExtraValue:user.signature?:@"" forKey:@"signature"];
+     [info setExtraValue:user.sourceDesc?:@"" forKey:WKChannelExtraKeySource];
+     [info setExtraValue:user.vercode?:@"" forKey:WKChannelExtraKeyVercode];
+     [info setSettingValue:user.screenshot forKey:WKChannelExtraKeyScreenshot];
+@@ -536,6 +538,7 @@
+     u.vercode = [dictory objectForKey:@"vercode"] ?: @"";
+     u.sourceDesc = [dictory objectForKey:@"source_desc"] ?: @"";
+     u.remark = [dictory objectForKey:@"remark"] ?: @"";
++    u.signature = [dictory objectForKey:@"signature"] ?: ([dictory objectForKey:@"sign"] ?: @"");
+     u.isUploadAvatar = [[dictory objectForKey:@"is_upload_avatar"] integerValue];
+     u.status = [[dictory objectForKey:@"status"] integerValue];
+     u.robot = [[dictory objectForKey:@"robot"] boolValue];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKFuncGroupView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKFuncGroupView.m
 index 6710885..2f03c3b 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKFuncGroupView.m
@@ -961,12 +1645,14 @@ index 4ec23ba..a0f6426 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..08e607a 100644
+index 0d2c7bb..295d768 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-@@ -14,12 +14,27 @@
+@@ -13,13 +13,29 @@
+ #import "WuKongBase.h"
  #import "WKConversationContext.h"
  #import "WKCardContent.h"
++#import "WKLocationContent.h"
  #import "WKFuncGroupEditVC.h"
 +#import "WKMiloNoteListVC.h"
 +#import "WKMiloFavoriteVC.h"
@@ -992,7 +1678,7 @@ index 0d2c7bb..08e607a 100644
  @implementation WKPanelDefaultFuncItem
  
  -(NSString*) sid {
-@@ -29,12 +44,25 @@
+@@ -29,12 +45,25 @@
  - (nonnull WKFuncItemButton *)itemButton:(WKConversationInputPanel*)inputPanel {
      self.inputPanel = inputPanel;
      WKFuncItemButton *btn = [[WKFuncItemButton alloc] init];
@@ -1019,7 +1705,7 @@ index 0d2c7bb..08e607a 100644
  -(void) onPressed:(WKFuncItemButton*)btn {
      [self.inputPanel switchPanel:[self panelID]];
  }
-@@ -78,7 +106,7 @@
+@@ -78,7 +107,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -1028,7 +1714,7 @@ index 0d2c7bb..08e607a 100644
  }
  
  - (NSString *)panelID {
-@@ -97,15 +125,20 @@
+@@ -97,15 +126,20 @@
  @end
  @implementation WKPanelMentionFuncItem
  
@@ -1051,7 +1737,7 @@ index 0d2c7bb..08e607a 100644
  }
  
  
-@@ -136,7 +169,7 @@
+@@ -136,7 +170,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -1060,7 +1746,7 @@ index 0d2c7bb..08e607a 100644
  }
  
  - (NSString *)panelID {
-@@ -164,7 +197,7 @@
+@@ -164,7 +198,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -1069,7 +1755,7 @@ index 0d2c7bb..08e607a 100644
  }
  
  -(void) onPressed:(UIButton*)btn {
-@@ -257,3 +290,343 @@
+@@ -257,3 +291,385 @@
  
  @end
  
@@ -1355,6 +2041,9 @@ index 0d2c7bb..08e607a 100644
 +/// 确认后发送位置
 +-(void) confirmSendLocation:(CLLocation*)location context:(id<WKConversationContext>)context;
 +
++/// 以标准位置消息（content type: WK_LOCATION）发送
++-(void) sendLocation:(CLLocation*)location title:(NSString*)title address:(NSString*)address context:(id<WKConversationContext>)context;
++
 +@end
 +
 +@implementation WKPanelLocationFuncItem
@@ -1405,9 +2094,48 @@ index 0d2c7bb..08e607a 100644
 +        if(buttonIdx != 1) {
 +            return;
 +        }
-+        // 工程内暂无独立的位置消息类型，按约定发文字位置
-+        NSString *content = [NSString stringWithFormat:@"[位置] %@",coordinate];
-+        [context sendMessage:[[WKTextContent alloc] initWithContent:content]];
++        [weakSelf sendLocation:location title:LLangW(@"我的位置",weakSelf) address:coordinate context:context];
++    }];
++}
++
++-(void) sendLocation:(CLLocation*)location title:(NSString*)title address:(NSString*)address context:(id<WKConversationContext>)context {
++    if(!location || !context) {
++        return;
++    }
++    __weak typeof(self) weakSelf = self;
++    NSString *coordinate = [NSString stringWithFormat:@"%.6f,%.6f",location.coordinate.latitude,location.coordinate.longitude];
++    NSString *finalTitle = title.length>0?title:LLangW(@"我的位置",weakSelf);
++    NSString *finalAddress = address.length>0?address:coordinate;
++
++    // 反地理编码仅用于补充标题和地址，失败时仍以坐标发送标准位置消息
++    __weak id<WKConversationContext> weakContext = context;
++    static CLGeocoder *geocoder = nil;
++    if(!geocoder) {
++        geocoder = [[CLGeocoder alloc] init];
++    }
++    [geocoder reverseGeocodeLocation:location completionHandler:^(NSArray<CLPlacemark *> * _Nullable placemarks, NSError * _Nullable error) {
++        CLPlacemark *placemark = placemarks.firstObject;
++        __block NSString *placeTitle = finalTitle;
++        __block NSString *placeAddress = finalAddress;
++        if(placemark && !error) {
++            if(placemark.name.length>0) {
++                placeTitle = placemark.name;
++            }
++            NSMutableString *addressText = [NSMutableString string];
++            if(placemark.locality.length>0) {
++                [addressText appendString:placemark.locality];
++            }
++            if(placemark.subLocality.length>0 && ![addressText containsString:placemark.subLocality]) {
++                [addressText appendString:placemark.subLocality];
++            }
++            if(placemark.thoroughfare.length>0) {
++                [addressText appendString:placemark.thoroughfare];
++            }
++            if(addressText.length>0) {
++                placeAddress = addressText;
++            }
++        }
++        [weakContext sendMessage:[WKLocationContent locationContent:location.coordinate.latitude lng:location.coordinate.longitude title:placeTitle address:placeAddress]];
 +    }];
 +}
 +
@@ -1825,47 +2553,299 @@ index b3b8b9b..2a87222 100644
  }
  
  -(UIImage*) imageName:(NSString*)name {
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.h
+index f4e87ba..56aa3fb 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.h
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.h
+@@ -16,6 +16,15 @@ NS_ASSUME_NONNULL_BEGIN
+ // emoji点击
+ @property(nonatomic,copy) void(^onEmoji)(WKEmotion *emoji);
+ 
++/// 是否把「最近使用」作为独立分段显示（默认 YES；聊天页表情面板用底部工具条切换，故关闭）
++@property(nonatomic,assign) BOOL showsRecentSection;
++
++/// 是否只显示「最近使用」的表情
++@property(nonatomic,assign) BOOL recentOnly;
++
++/// 重新加载表情
++-(void) reload;
++
+ 
+ @end
+ 
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.m
+index 0964bdc..cbc6cbf 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiContentView.m
+@@ -12,6 +12,13 @@
+ #import "UIView+WK.h"
+ #import "WKEmojiCollectionTitleHeader.h"
+ #import "WuKongBase.h"
++
++#define WKEmojiGridColumnCount 7 // 每行表情个数
++#define WKEmojiGridItemSize 32.0f // 表情尺寸（32x32）
++#define WKEmojiGridLineSpacing 14.0f // 行距
++#define WKEmojiGridHorizontalSpace 12.0f // 左右边距
++#define WKEmojiGridVerticalSpace 10.0f // 上下边距
++
+ @interface WKEmojiContentView ()<UICollectionViewDataSource,UICollectionViewDelegate>
+ 
+ @property(nonatomic,strong) UICollectionView *collectionView;
+@@ -27,6 +34,7 @@
+ {
+     self = [super init];
+     if (self) {
++        _showsRecentSection = YES;
+         self.emojiService = [WKEmoticonService new];
+         [self addSubview:self.collectionView];
+         [self setBackgroundColor:[UIColor whiteColor]];
+@@ -39,26 +47,24 @@
+ -(UICollectionViewFlowLayout *)newGridLayout
+ {
+     UICollectionViewFlowLayout *layout = [UICollectionViewFlowLayout new];
++    layout.scrollDirection = UICollectionViewScrollDirectionVertical;
+     
+-//    layout.itemSpacing = 10;
+-//    layout.lineSpacing = 10;
+-//    layout.lineSize = 0;
+-//    layout.lineItemCount = 7;
+-//    layout.scrollDirection = UICollectionViewScrollDirectionVertical;
+-//    layout.sectionsStartOnNewLine = NO;
+-    
+-    NSInteger num = 7;
+-    CGFloat itemSpaceing = 10.0f;
++    CGFloat itemSize = WKEmojiGridItemSize;
++    CGFloat horizontalSpace = WKEmojiGridHorizontalSpace;
++    CGFloat contentWidth = WKScreenWidth - horizontalSpace * 2.0f;
++    CGFloat itemSpacing = (contentWidth - itemSize * WKEmojiGridColumnCount) / (WKEmojiGridColumnCount - 1);
++    if(itemSpacing < 0.0f) {
++        itemSpacing = 0.0f;
++    }
+     
+-    CGSize itemSize = CGSizeMake((WKScreenWidth-itemSpaceing*(num+1))/num, (WKScreenWidth-itemSpaceing*(num+1))/num);
+-    layout.itemSize = itemSize;
+-    layout.minimumLineSpacing = itemSpaceing;
+-    layout.minimumInteritemSpacing = itemSpaceing;
+-    if(self.emojiService.recentEmotions.count >0) {
++    layout.itemSize = CGSizeMake(itemSize, itemSize);
++    layout.minimumLineSpacing = WKEmojiGridLineSpacing;
++    layout.minimumInteritemSpacing = floor(itemSpacing);
++    layout.sectionInset = UIEdgeInsetsMake(WKEmojiGridVerticalSpace, horizontalSpace, WKEmojiGridVerticalSpace, horizontalSpace);
++    if(self.showsRecentSection && self.emojiService.recentEmotions.count >0) {
+         layout.headerReferenceSize = CGSizeMake(WKScreenWidth, 30.0f);
+     }
+     
+-    
+     return layout;
+ }
+ 
+@@ -67,13 +73,18 @@
+      self.collectionView.lim_size = self.lim_size;
+ }
+ 
++-(void) reload {
++    [self.collectionView reloadData];
++    [self.collectionView setContentOffset:CGPointZero animated:NO];
++}
++
+ -(UICollectionView*) collectionView {
+     if(!_collectionView) {
+         _collectionView = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 0, self.frame.size.width, self.frame.size.height) collectionViewLayout:[self newGridLayout]];
+         _collectionView.dataSource = self;
+         _collectionView.delegate = self;
+         [_collectionView setBackgroundColor:[UIColor clearColor]];
+-        [_collectionView setContentInset:UIEdgeInsetsMake(10, 10.0f, 10.0f, 10.0f)];
++        [_collectionView setContentInset:UIEdgeInsetsZero];
+         [_collectionView registerClass:[WKEmojiCell class] forCellWithReuseIdentifier:[WKEmojiCell reuseIdentifier]];
+         [_collectionView registerClass:[WKEmojiCollectionTitleHeader class] forSupplementaryViewOfKind:UICollectionElementKindSectionHeader withReuseIdentifier:@"WKEmojiCollectionTitleHeader"];
+     }
+@@ -87,12 +98,21 @@
+     return self.emojiService.recentEmotions.count != 0;
+ }
+ 
+-- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+-   
+-    if(section == 0 && [self hasRecentEmotion]) {
+-        return self.emojiService.recentEmotions.count;
++/// 指定分段的表情数据
++-(NSArray*) emotionsForSection:(NSInteger)section {
++    if(section == 0 && self.showsRecentSection && [self hasRecentEmotion]) {
++        return self.emojiService.recentEmotions;
++    }
++    if(!self.showsRecentSection && self.recentOnly) {
++        NSArray *recentEmotions = self.emojiService.recentEmotions;
++        // 没有最近使用的表情时退回全部表情，避免出现空白网格
++        return recentEmotions.count > 0 ? recentEmotions : self.emojiService.emotions;
+     }
+-    return self.emojiService.emotions.count;
++    return self.emojiService.emotions;
++}
++
++- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
++    return [self emotionsForSection:section].count;
+ }
+ 
+ - (UICollectionReusableView *)collectionView:(UICollectionView *)collectionView viewForSupplementaryElementOfKind:(NSString *)kind atIndexPath:(NSIndexPath *)indexPath {
+@@ -109,10 +129,10 @@
+ }
+ - (NSInteger)numberOfSectionsInCollectionView:(UICollectionView *)collectionView
+ {
+-    if(![self hasRecentEmotion]) {
+-        return 1;
++    if(self.showsRecentSection && [self hasRecentEmotion]) {
++        return 2;
+     }
+-  return 2;
++  return 1;
+ }
+  
+ 
+@@ -124,25 +144,23 @@
+     return cell;
+ }
+ -(void)collectionView:(UICollectionView *)collectionView willDisplayCell:(WKEmojiCell *)cell forItemAtIndexPath:(NSIndexPath *)indexPath{
+-    WKEmotion *emoji ;
+-    if(indexPath.section == 0 && [self hasRecentEmotion]) {
+-        emoji = [self.emojiService.recentEmotions objectAtIndex:indexPath.row];
+-    }else{
+-        emoji = [self.emojiService.emotions objectAtIndex:indexPath.row];
++    NSArray *emotions = [self emotionsForSection:indexPath.section];
++    if(indexPath.row >= emotions.count) {
++        return;
+     }
++    id<WKPEmotion> emoji = [emotions objectAtIndex:indexPath.row];
+     
+     [cell setEmoji: [self.emojiService emojiImageNamed:emoji.faceImageName]];
+ }
+ 
+ - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+-    WKEmotion *emoji ;
+-    if(indexPath.section == 0 &&  [self hasRecentEmotion]) {
+-        emoji = [self.emojiService.recentEmotions objectAtIndex:indexPath.row];
+-    }else{
+-        emoji = [self.emojiService.emotions objectAtIndex:indexPath.row];
++    NSArray *emotions = [self emotionsForSection:indexPath.section];
++    if(indexPath.row >= emotions.count) {
++        return;
+     }
++    id<WKPEmotion> emoji = [emotions objectAtIndex:indexPath.row];
+     if(self.onEmoji) {
+-        self.onEmoji(emoji);
++        self.onEmoji((WKEmotion*)emoji);
+         [self.emojiService recentEmoji:emoji];
+     }else{
+         [self.emojiService recentEmoji:emoji];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
-index 6a50d5b..a42f79f 100644
+index 6a50d5b..b76f5f8 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
-@@ -16,7 +16,6 @@
+@@ -7,16 +7,22 @@
+ 
+ #import "WKEmojiPanel.h"
+ #import "WKConstant.h"
+-#import "WKCollectionViewGridLayout.h"
+-#import "WKEmojiCell.h"
+-#import "WKTabPageView.h"
+-#import "WKResource.h"
+-#import "WKApp.h"
+ #import "WKEmojiContentView.h"
  #import "WKEmoticonService.h"
  #import "WKInputChangeTextRespondProto.h"
++#import "WKApp.h"
  #import "UIView+WK.h"
 -#import "WKStickerManager.h"
++#import "WuKongBase.h"
++
++#define WKEmojiPanelHeight 290.0f // 表情面板高度
++#define WKEmojiToolBarHeight 44.0f // 底部工具条高度
++#define WKEmojiToolButtonWidth 36.0f // 工具条按钮宽度
++#define WKEmojiToolButtonLeftSpace 8.0f // 工具条左侧留白
++#define WKEmojiToolButtonSpacing 14.0f // 工具条按钮间距
++#define WKEmojiToolIconSize 22.0f // 工具条图标大小
++#define WKEmojiSendButtonWidth 80.0f // 发送按钮宽度
++#define WKEmojiSendButtonHeight 36.0f // 发送按钮高度
++#define WKEmojiSendButtonRightSpace 12.0f // 发送按钮右侧留白
  
  
  @interface WKEmojiInputChangeTextRespondResult : NSObject<WKInputChangeRespondResult>
-@@ -111,14 +110,12 @@
+@@ -111,13 +117,53 @@
  @end
  
  
 -@interface WKEmojiPanel () <WKTabPageViewDelegate,WKStickerManagerDelegate>
-+@interface WKEmojiPanel () <WKTabPageViewDelegate>
++#pragma mark - 底部工具条
++
++// 工具条项
++typedef NS_ENUM(NSInteger, WKEmojiToolItem) {
++    WKEmojiToolItemAdd = 0, // +（添加表情包）
++    WKEmojiToolItemEmoji, // 笑脸（所有表情）
++    WKEmojiToolItemFavorite, // 红心（收藏）
++    WKEmojiToolItemSticker, // 贴纸
++    WKEmojiToolItemRecent, // 时钟（最近使用）
++};
++
++// 工具条图标：SF Symbol（模板图，颜色随选中状态变化）
++static UIImage * WKEmojiToolIcon(NSString *name) {
++    if(@available(iOS 13.0, *)) {
++        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:WKEmojiToolIconSize weight:UIImageSymbolWeightRegular];
++        UIImage *image = [UIImage systemImageNamed:name withConfiguration:config];
++        if(image) {
++            return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
++        }
++    }
++    return nil;
++}
++
++// #8A8A8E 工具条未选中颜色
++static UIColor * WKEmojiToolNormalColor(void) {
++    return [UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f];
++}
++
++// #3F74FC 发送按钮颜色
++static UIColor * WKEmojiSendNormalColor(void) {
++    return [UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f];
++}
++
++// 输入框无内容时的发送按钮颜色
++static UIColor * WKEmojiSendDisabledColor(void) {
++    return [UIColor colorWithRed:200.0f/255.0f green:204.0f/255.0f blue:212.0f/255.0f alpha:1.0f];
++}
++
++@interface WKEmojiPanel ()
++
++@property(nonatomic,strong) WKEmojiContentView *emojiContentView; // 表情网格
  
- @property(nonatomic,strong) WKTabPageView *tabPageVIew;
+-@property(nonatomic,strong) WKTabPageView *tabPageVIew;
++@property(nonatomic,strong) UIView *toolBar; // 底部工具条
  
- @property(nonatomic,strong) NSArray<WKStickerContentView*> *panelContentNewList;
+-@property(nonatomic,strong) NSArray<WKStickerContentView*> *panelContentNewList;
++@property(nonatomic,strong) UIButton *sendBtn; // 发送按钮
  
 -@property(nonatomic,strong) UIButton *stickerStoreBtn;
--
++@property(nonatomic,strong) NSMutableArray<UIButton*> *toolButtons; // 工具条按钮
+ 
  @end
  
- @implementation WKEmojiPanel
-@@ -127,63 +124,20 @@
+@@ -126,181 +172,201 @@
+ -(instancetype) initWithContext:(id<WKConversationContext>)context {
      self = [super initWithContext:context];
      if (self) {
-         [self.contentView addSubview:self.tabPageVIew];
+-        [self.contentView addSubview:self.tabPageVIew];
 -        if([self hasStickerStore]) {
 -            [self.tabPageVIew addSubview:self.stickerStoreBtn];
 -        }
 -        
-         self.panelContentNewList = [[WKApp shared] invokes:WKPOINT_CATEGORY_PANELCONTENT param:nil];
+-        self.panelContentNewList = [[WKApp shared] invokes:WKPOINT_CATEGORY_PANELCONTENT param:nil];
 -        
 -        [[WKStickerManager shared] addDelegate:self];
 -        
 -       
++        [self.contentView addSubview:self.emojiContentView];
++        [self addSubview:self.toolBar];
++        [self.toolBar addSubview:self.sendBtn];
++        [self setupToolButtons];
++        [self applyBackgroundColor];
++        [self selectToolItem:WKEmojiToolItemEmoji];
      }
      return self;
  }
@@ -1878,20 +2858,52 @@ index 6a50d5b..a42f79f 100644
 -{
 -    [[WKStickerManager shared] removeDelegate:self];
 -}
--
- -(WKTabPageView*) tabPageVIew {
-     if(!_tabPageVIew) {
-         _tabPageVIew = [[WKTabPageView alloc] initWithFrame:CGRectMake(0, 0, WKScreenWidth, 0)];
-         _tabPageVIew.delegate = self;
++#pragma mark - 界面布局
+ 
+--(WKTabPageView*) tabPageVIew {
+-    if(!_tabPageVIew) {
+-        _tabPageVIew = [[WKTabPageView alloc] initWithFrame:CGRectMake(0, 0, WKScreenWidth, 0)];
+-        _tabPageVIew.delegate = self;
 -        if([self hasStickerStore]) {
 -            [_tabPageVIew setTabbarScrollViewLeftSpace:44.0f];
 -        }else {
 -            [_tabPageVIew setTabbarScrollViewLeftSpace:0.0f];
--        }
++-(void) layoutPanel:(CGFloat)height {
++    // 表情面板固定高度（底部工具条 44 + 表情网格）
++    [super layoutPanel:WKEmojiPanelHeight];
++    
++    CGFloat toolBarTop = self.lim_height - WKEmojiToolBarHeight;
++    self.toolBar.frame = CGRectMake(0.0f, toolBarTop, self.lim_width, WKEmojiToolBarHeight);
++    CGFloat contentHeight = toolBarTop - self.contentView.lim_top;
++    if(contentHeight < 0.0f) {
++        contentHeight = 0.0f;
++    }
++    self.emojiContentView.frame = CGRectMake(0.0f, 0.0f, self.contentView.lim_width, contentHeight);
++    
++    // 工具条按钮从左侧依次排列，窄屏时自动压缩间距，避免和发送按钮重叠
++    CGFloat spacing = WKEmojiToolButtonSpacing;
++    CGFloat availableWidth = self.lim_width - WKEmojiSendButtonRightSpace - WKEmojiSendButtonWidth - WKEmojiToolButtonLeftSpace * 2.0f;
++    CGFloat needWidth = self.toolButtons.count * WKEmojiToolButtonWidth + (self.toolButtons.count - 1) * spacing;
++    if(self.toolButtons.count > 1 && needWidth > availableWidth) {
++        spacing = (availableWidth - self.toolButtons.count * WKEmojiToolButtonWidth) / (self.toolButtons.count - 1);
++        if(spacing < 0.0f) {
++            spacing = 0.0f;
+         }
 -        
-+        [_tabPageVIew setTabbarScrollViewLeftSpace:0.0f];
      }
-     return _tabPageVIew;
+-    return _tabPageVIew;
++    CGFloat leftSpace = WKEmojiToolButtonLeftSpace;
++    for (UIButton *btn in self.toolButtons) {
++        btn.frame = CGRectMake(leftSpace, 0.0f, WKEmojiToolButtonWidth, WKEmojiToolBarHeight);
++        leftSpace = btn.lim_right + spacing;
++    }
++    
++    self.sendBtn.frame = CGRectMake(self.lim_width - WKEmojiSendButtonRightSpace - WKEmojiSendButtonWidth,
++                                    (WKEmojiToolBarHeight - WKEmojiSendButtonHeight) / 2.0f,
++                                    WKEmojiSendButtonWidth,
++                                    WKEmojiSendButtonHeight);
++    
++    [self refreshSendButtonState];
  }
  
 -- (UIButton *)stickerStoreBtn {
@@ -1900,26 +2912,66 @@ index 6a50d5b..a42f79f 100644
 -        [_stickerStoreBtn setImage:[self imageName:@"Conversation/Panel/IconStickerStore"] forState:UIControlStateNormal];
 -        _stickerStoreBtn.lim_left = 15.0f;
 -        [_stickerStoreBtn addTarget:self action:@selector(stickerStorePressed) forControlEvents:UIControlEventTouchUpInside];
--    }
++-(void) applyBackgroundColor {
++    UIColor *color = [UIColor whiteColor];
++    if([WKApp shared].config.style == WKSystemStyleDark) {
++        color = [WKApp shared].config.cellBackgroundColor;
+     }
 -    return _stickerStoreBtn;
--}
--
++    [self setBackgroundColor:color];
++    [self.contentView setBackgroundColor:color];
++    [self.toolBar setBackgroundColor:color];
++    [self.emojiContentView setBackgroundColor:color];
+ }
+ 
 --(void) stickerStorePressed {
 -    [[WKApp shared] invoke:WKPOINT_TO_STICKER_STORE param:nil];
--}
--
++#pragma mark - 子视图
++
++-(WKEmojiContentView*) emojiContentView {
++    if(!_emojiContentView) {
++        _emojiContentView = [[WKEmojiContentView alloc] init];
++        _emojiContentView.context = self.context;
++        // 最近使用改由底部工具条切换，网格不再显示分段标题
++        _emojiContentView.showsRecentSection = NO;
++        __weak typeof(self) weakSelf = self;
++        [_emojiContentView setOnEmoji:^(WKEmotion * _Nonnull emoji) {
++            [weakSelf.context inputInsertText:emoji.faceName];
++            [weakSelf refreshSendButtonState];
++        }];
++    }
++    return _emojiContentView;
+ }
+ 
 -- (void)layoutSubviews {
 -    [super layoutSubviews];
 -    
 -    self.stickerStoreBtn.lim_top = self.tabPageVIew.lim_bottom - 46.0f + (46.0f/2.0f - self.stickerStoreBtn.lim_height/2.0f);
 -    
--}
--
- -(void) layoutPanel:(CGFloat)height {
-     [super layoutPanel:height];
-     
-@@ -192,20 +146,6 @@
-     
++-(UIView*) toolBar {
++    if(!_toolBar) {
++        _toolBar = [[UIView alloc] init];
++    }
++    return _toolBar;
+ }
+ 
+--(void) layoutPanel:(CGFloat)height {
+-    [super layoutPanel:height];
+-    
+-    self.tabPageVIew.frame = self.contentView.bounds;
+-    
+-    
++-(UIButton*) sendBtn {
++    if(!_sendBtn) {
++        _sendBtn = [[UIButton alloc] init];
++        [_sendBtn setTitle:LLang(@"发送") forState:UIControlStateNormal];
++        [_sendBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
++        _sendBtn.titleLabel.font = [UIFont systemFontOfSize:15.0f];
++        _sendBtn.layer.masksToBounds = YES;
++        _sendBtn.layer.cornerRadius = WKEmojiSendButtonHeight / 2.0f;
++        [_sendBtn addTarget:self action:@selector(sendPressed) forControlEvents:UIControlEventTouchUpInside];
++    }
++    return _sendBtn;
  }
  
 -#pragma mark -- WKStickerManagerDelegate
@@ -1933,12 +2985,187 @@ index 6a50d5b..a42f79f 100644
 -
 -    });
 -   
--}
--
--
- #pragma mark - WKTabPageViewDelegate
++-(NSMutableArray<UIButton*>*) toolButtons {
++    if(!_toolButtons) {
++        _toolButtons = [NSMutableArray array];
++    }
++    return _toolButtons;
+ }
  
- /**
+-
+-#pragma mark - WKTabPageViewDelegate
+-
+-/**
+- 获取指定下标的正文视图
+- 
+- @param tabPageView <#tabPageView description#>
+- @param suggestContentFrame 建议正文视图的frame
+- @param index 下标
+- @return 正文视图
+- */
+--(UIView*) tabPageView:(WKTabPageView*) tabPageView suggestContentFrame:(CGRect)suggestContentFrame atIndex:(NSInteger)index {
+-
+-    return [self newContentView:suggestContentFrame index:index];
++-(void) setupToolButtons {
++    NSArray<NSString*> *icons = @[@"plus", @"face.smiling", @"heart", @"face.dashed", @"clock"];
++    NSArray<NSString*> *titles = @[@"+", @"☺", @"♥", @"▣", @"◷"];
++    for (NSInteger i = 0; i < icons.count; i++) {
++        UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
++        btn.tag = i;
++        UIImage *icon = WKEmojiToolIcon(icons[i]);
++        if(icon) {
++            [btn setImage:icon forState:UIControlStateNormal];
++            btn.imageView.contentMode = UIViewContentModeScaleAspectFit;
++        }else {
++            // 低版本系统没有 SF Symbol，用字形兜底
++            [btn setTitle:titles[i] forState:UIControlStateNormal];
++            btn.titleLabel.font = [UIFont systemFontOfSize:WKEmojiToolIconSize];
++        }
++        btn.tintColor = WKEmojiToolNormalColor();
++        [btn addTarget:self action:@selector(toolItemPressed:) forControlEvents:UIControlEventTouchUpInside];
++        [self.toolBar addSubview:btn];
++        [self.toolButtons addObject:btn];
++    }
+ }
+ 
+--(UIView*) newContentView:(CGRect)suggestContentFrame index:(NSInteger) index {
+-
+-    WKStickerContentView *contentView =self.panelContentNewList[index];
+-    contentView.frame = suggestContentFrame;
+-    contentView.context = self.context;
+-    [contentView setBackgroundColor:[WKApp shared].config.backgroundColor];
+-   
+-    [contentView loadData];
+-    return contentView;
++#pragma mark - 工具条
++
++-(void) toolItemPressed:(UIButton*) btn {
++    switch (btn.tag) {
++        case WKEmojiToolItemAdd:
++            [self addStickerPack];
++            break;
++        case WKEmojiToolItemFavorite:
++        case WKEmojiToolItemSticker:
++            [self showTip:LLang(@"该表情分类暂未开放")];
++            break;
++        default:
++            [self selectToolItem:btn.tag];
++            break;
++    }
+ }
+ 
+-/**
+- 获取指定下标的tab视图
+- 
+- @param tabPageView <#tabPageView description#>
+- @param suggestTabFrame 建议bar的frame
+- @param index 下标
+- @return bar视图
+- */
+--(UIView*) tabPageView:(WKTabPageView*)tabPageView suggestTabFrame:(CGRect)suggestTabFrame atIndex:(NSInteger) index {
+-   
+-    return [self newTaView:suggestTabFrame atIndex:index];
++-(void) selectToolItem:(NSInteger) index {
++    for (UIButton *btn in self.toolButtons) {
++        // + 不是表情分类，一直是未选中颜色
++        UIColor *color = WKEmojiToolNormalColor();
++        if(btn.tag != WKEmojiToolItemAdd && btn.tag == index) {
++            color = [UIColor blackColor];
++        }
++        btn.tintColor = color;
++        [btn setTitleColor:color forState:UIControlStateNormal];
++    }
++    self.emojiContentView.recentOnly = (index == WKEmojiToolItemRecent);
++    [self.emojiContentView reload];
+ }
+ 
+--(UIView*) newTaView:(CGRect)suggestTabFrame atIndex:(NSInteger)index{
+-    WKStickerContentView *contentView =self.panelContentNewList[index];
+-    UIView *view = [[UIView alloc] initWithFrame:CGRectMake(suggestTabFrame.origin.x+(index==0?10:10.0f), suggestTabFrame.origin.y, 37.0f, 37.0f)];
+-    view.layer.masksToBounds = YES;
+-    view.layer.cornerRadius = 10.0f;
+-    CGFloat iconHeight =view.lim_height - 5.0f - 5.0f;
+-    CGFloat iconWidth =view.lim_width - 5.0f - 5.0f;
+-    
+-    if(contentView.customTabView){
+-        contentView.customTabView.frame = CGRectMake(view.frame.size.width/2.0f - iconWidth/2.0f,view.frame.size.height/2.0f - iconHeight/2.0f, iconWidth, iconHeight);
+-        [view addSubview:contentView.customTabView];
+-    }else  if([contentView tabIcon]) {
+-        UIImageView *imgView = [[UIImageView alloc] initWithFrame:CGRectMake(view.frame.size.width/2.0f - iconWidth/2.0f,view.frame.size.height/2.0f - iconHeight/2.0f, iconWidth, iconHeight)];
+-        imgView.image =[contentView tabIcon];
+-        [view addSubview:imgView];
++-(void) addStickerPack {
++    id result = [[WKApp shared] invoke:WKPOINT_TO_STICKER_STORE param:nil];
++    if(!result) {
++        [self showTip:LLang(@"表情商店暂未开放")];
+     }
+-    
+-    return view;
+ }
+ 
+--(UIImage*) imageName:(NSString*)name {
+-    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
+-//    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
+-}
+-+(UIImage*) imageName:(NSString*)name {
+-    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
+-//    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
+-}
+-/**
+- tab数量
+- 
+- @param tabPageView <#tabPageView description#>
+- @return <#return value description#>
+- */
+--(NSInteger) numOfTabPageView:(WKTabPageView*)tabPageView {
+-    return self.panelContentNewList?self.panelContentNewList.count:0;
++-(void) showTip:(NSString*)tip {
++    UIView *view = [WKNavigationManager shared].topViewController.view;
++    if(view) {
++        [view showHUDWithHide:tip];
++    }
+ }
+ 
+-// 发送按钮点击
+-- (void)didSendOfTabPageView:(nonnull WKTabPageView *)tabPageView {
+-    [self.context inputTextToSend];
+-}
++#pragma mark - 发送
+ 
+--(void) didSelectOfTabPageView:(WKTabPageView*)tabPageView index:(NSInteger)index {
+-    for (NSInteger i=0; i<self.panelContentNewList.count; i++) {
+-        WKStickerContentView *contentView = self.panelContentNewList[i];
+-        
+-        if(index == i) {
+-            contentView.selected = true;
+-        }else {
+-            contentView.selected = false;
++-(BOOL) hasInputText {
++    if([self.context respondsToSelector:@selector(inputText)]) {
++        NSString *text = [self.context inputText];
++        if(text.length > 0) {
++            return YES;
+         }
+     }
++    return NO;
++}
+ 
++-(void) refreshSendButtonState {
++    BOOL enabled = [self hasInputText];
++    self.sendBtn.enabled = enabled;
++    [self.sendBtn setBackgroundColor:enabled?WKEmojiSendNormalColor():WKEmojiSendDisabledColor()];
+ }
+ 
++-(void) sendPressed {
++    if(![self hasInputText]) {
++        return;
++    }
++    [self.context inputTextToSend];
++    [self refreshSendButtonState];
++}
+ 
+ @end
+ 
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerBigViewModal.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerBigViewModal.h
 deleted file mode 100644
 index 3e8b9a5..0000000
@@ -6207,13 +7434,80 @@ index 32198c9..3435e98 100644
  }
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m
-index 4ca44e3..fd7ad90 100644
+index 4ca44e3..5cf20e0 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m
-@@ -283,6 +283,94 @@
+@@ -167,6 +167,7 @@
+                     @"value":self.channelInfo&&self.channelInfo.name?self.channelInfo.name:@"",
+                     @"showBottomLine":@(NO),
+                     @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onClick":^{
+                         if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnGroupNameClick:)]) {
+                             [weakSelf.delegate settingOnGroupNameClick:weakSelf];
+@@ -234,9 +235,10 @@
+             @"items":@[
+                 @{
+                     @"class":WKLabelItemModel.class,
+-                    @"label":LLang(@"查找聊天内容"),
++                    @"label":LLang(@"查找聊天记录"),
+                     @"showBottomLine":@(NO),
+                     @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onClick":^{
+                         WKGlobalSearchResultController *vc = [WKGlobalSearchResultController new];
+                         vc.channel = weakSelf.channel;
+@@ -245,12 +247,13 @@
+                 }
+             ]
          };
-     } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89400];
+-    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89600];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89200];
      
+     
+     [[WKApp shared] setMethod:@"channelsetting.mute" handler:^id _Nullable(id  _Nonnull param) {
+         return @{
+-            @"height":WKSectionHeight,
++            @"height":@(10.0f),
++            @"remark":LLang(@"开启后收到消息不再提醒"),
+             @"items":@[
+                 @{
+                     @"class":WKSwitchItemModel.class,
+@@ -258,31 +261,126 @@
+                     @"on":@(self.channelInfo?self.channelInfo.mute:false),
+                     @"showBottomLine":@(NO),
+                     @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onSwitch":^(BOOL on){
+                         [[WKChannelSettingManager shared] channel:self.channel mute:on];
+                     }
+                 }
+             ]
+         };
+-    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89500];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89600];
+     
+     [[WKApp shared] setMethod:@"channelsetting.top" handler:^id _Nullable(id  _Nonnull param) {
+         return @{
+-            @"height":@(0.0f),
++            @"height":@(10.0f),
++            @"remark":LLang(@"置顶后该会话会显示在消息列表顶部"),
+             @"items":@[
+                 @{
+                     @"class":WKSwitchItemModel.class,
+                     @"label":LLang(@"置顶聊天"),
+                     @"on":@(self.channelInfo?self.channelInfo.stick:false),
+                     @"showBottomLine":@(NO),
++                    @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onSwitch":^(BOOL on){
+                         [[WKChannelSettingManager shared] channel:self.channel stick:on];
+                     }
+                 }
+             ]
+         };
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89650];
++    
 +    [[WKApp shared] setMethod:@"channelsetting.chatpwd" handler:^id _Nullable(id  _Nonnull param) {
 +        return @{
 +            @"height":@(0.0f),
@@ -6223,49 +7517,50 @@ index 4ca44e3..fd7ad90 100644
 +                    @"label":LLang(@"聊天密码"),
 +                    @"on":@([[WKChannelSettingManager shared] chatPwdOn:weakSelf.channel]),
 +                    @"showBottomLine":@(NO),
++                    @"cellHeight":@(56.0f),
 +                    @"onSwitch":^(BOOL on){
 +                        [[WKChannelSettingManager shared] channel:weakSelf.channel chatPwdOn:on];
 +                    }
 +                }
 +            ]
 +        };
-+    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89350];
-+    
+     } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89400];
+     
 +    [[WKApp shared] setMethod:@"channelsetting.receipt" handler:^id _Nullable(id  _Nonnull param) {
 +        return @{
-+            @"height":@(10.0f),
-+            @"remark":LLang(@"开启后，发送的聊天信息会提示已读未读情况"),
++            @"height":@(0.0f),
 +            @"items":@[
 +                @{
 +                    @"class":WKSwitchItemModel.class,
 +                    @"label":LLang(@"消息回执"),
 +                    @"on":@([[WKChannelSettingManager shared] receipt:weakSelf.channel]),
 +                    @"showBottomLine":@(NO),
++                    @"cellHeight":@(56.0f),
 +                    @"onSwitch":^(BOOL on){
 +                        [[WKChannelSettingManager shared] channel:weakSelf.channel receipt:on];
 +                    }
 +                }
 +            ]
 +        };
-+    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89320];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:88960];
 +    
 +    [[WKApp shared] setMethod:@"channelsetting.flame" handler:^id _Nullable(id  _Nonnull param) {
 +        return @{
-+            @"height":@(10.0f),
-+            @"remark":LLang(@"对方阅读消息后，根据设置的时间自动销毁"),
++            @"height":@(0.0f),
 +            @"items":@[
 +                @{
 +                    @"class":WKSwitchItemModel.class,
 +                    @"label":LLang(@"阅后即焚"),
 +                    @"on":@(weakSelf.channelInfo?weakSelf.channelInfo.flame:false),
 +                    @"showBottomLine":@(NO),
++                    @"cellHeight":@(56.0f),
 +                    @"onSwitch":^(BOOL on){
 +                        [[WKChannelSettingManager shared] channel:weakSelf.channel flame:on];
 +                    }
 +                }
 +            ]
 +        };
-+    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89290];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:88950];
 +    
 +    [[WKApp shared] setMethod:@"channelsetting.chatbackground" handler:^id _Nullable(id  _Nonnull param) {
 +        return @{
@@ -6277,13 +7572,14 @@ index 4ca44e3..fd7ad90 100644
 +                    @"value":@"",
 +                    @"showBottomLine":@(NO),
 +                    @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
 +                    @"onClick":^{
 +                        // 入口占位
 +                    }
 +                }
 +            ]
 +        };
-+    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89260];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89100];
 +    
 +    [[WKApp shared] setMethod:@"channelsetting.notifysetting" handler:^id _Nullable(id  _Nonnull param) {
 +        return @{
@@ -6294,18 +7590,69 @@ index 4ca44e3..fd7ad90 100644
 +                    @"label":LLang(@"消息通知设置"),
 +                    @"value":@"",
 +                    @"showBottomLine":@(NO),
++                    @"cellHeight":@(56.0f),
 +                    @"onClick":^{
 +                        // 入口占位
 +                    }
 +                }
 +            ]
 +        };
-+    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89230];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89000];
 +    
      [[WKApp shared] setMethod:@"channelsetting.groupsave" handler:^id _Nullable(id  _Nonnull param) {
          WKChannel *channel = param[@"channel"];
          if(channel.channelType != WK_GROUP) {
-@@ -396,6 +484,7 @@
+@@ -297,6 +395,7 @@
+                     @"on":@(self.channelInfo?self.channelInfo.save:false),
+                     @"showBottomLine":@(NO),
+                     @"bottomLeftSpace":@(0.0f),
++                    @"cellHeight":@(56.0f),
+                     @"onSwitch":^(BOOL on){
+                         [[WKChannelSettingManager shared] group:self.channel.channelId save:on];
+ 
+@@ -304,7 +403,7 @@
+                 }
+             ]
+         };
+-    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89300];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89500];
+     
+     
+     
+@@ -324,6 +423,7 @@
+                     @"value":nameInGroup?:@"",
+                     @"showBottomLine":@(NO),
+                     @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onClick":^{
+                         if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnGroupNoticeClick:)]) {
+                             [weakSelf.delegate settingOnNickNameInGroup:weakSelf];
+@@ -333,7 +433,7 @@
+                ]
+ 
+         };
+-    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89100];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:89350];
+     
+    
+     
+@@ -352,6 +452,7 @@
+                     @"showBottomLine":@(NO),
+                     @"bottomLeftSpace":@(0.0f),
+                     @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onClick":^{
+                         if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnBlacklist:action:)]) {
+                            [weakSelf.delegate settingOnBlacklist:weakSelf action:self.channelInfo && self.channelInfo.status != WKChannelStatusBlacklist];
+@@ -378,6 +479,7 @@
+                     @"showBottomLine":@(NO),
+                     @"bottomLeftSpace":@(0.0f),
+                     @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onClick":^{
+                        if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnReport:)]) {
+                            [weakSelf.delegate settingOnReport:weakSelf];
+@@ -396,9 +498,11 @@
                  @{
                      @"class":WKButtonItemModel.class,
                      @"title":LLang(@"清空聊天记录"),
@@ -6313,6 +7660,27 @@ index 4ca44e3..fd7ad90 100644
                      @"showBottomLine":@(NO),
                      @"bottomLeftSpace":@(0.0f),
                      @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onClick":^{
+                         if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnClearMessages:)]) {
+                             [weakSelf.delegate settingOnClearMessages:weakSelf];
+@@ -408,7 +512,7 @@
+                ]
+ 
+         };
+-    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:88800];
++    } category:WKPOINT_CATEGORY_CHANNELSETTING sort:88000];
+     
+     [[WKApp shared] setMethod:@"channelsetting.groupexit" handler:^id _Nullable(id  _Nonnull param) {
+         WKChannel *channel = param[@"channel"];
+@@ -424,6 +528,7 @@
+                     @"showBottomLine":@(NO),
+                     @"bottomLeftSpace":@(0.0f),
+                     @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
+                     @"onClick":^{
+                            if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnGroupExit:)]) {
+                                [weakSelf.delegate settingOnGroupExit:weakSelf];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.h
 new file mode 100644
 index 0000000..14c3763
@@ -7185,10 +8553,10 @@ index 0000000..92be85e
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m
 new file mode 100644
-index 0000000..b287ff6
+index 0000000..3559546
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,156 @@
 +//
 +//  WKAboutVC.m
 +//  WuKongBase
@@ -7265,7 +8633,8 @@ index 0000000..b287ff6
 +    [view addSubview:nameLbl];
 +
 +    UILabel *versionLbl = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 146.0f, WKScreenWidth, 18.0f)];
-+    versionLbl.text = @"Version 2.4.22";
++    NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
++    versionLbl.text = [NSString stringWithFormat:@"Version %@", version ?: @""];
 +    versionLbl.font = [UIFont systemFontOfSize:13.0f];
 +    [versionLbl setTextColor:[UIColor colorWithHexString:@"#8A8A8E"]];
 +    [versionLbl setTextAlignment:NSTextAlignmentCenter];
@@ -9526,7 +10895,7 @@ index 0000000..51a4696
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
-index 82a83c3..014875b 100644
+index 82a83c3..6b60acb 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
 @@ -7,6 +7,13 @@
@@ -9592,7 +10961,7 @@ index 82a83c3..014875b 100644
      }
      return _meHeader;
  }
-@@ -90,14 +109,60 @@
+@@ -90,14 +109,62 @@
  
  @end
  
@@ -9646,7 +11015,9 @@ index 82a83c3..014875b 100644
 -@property(nonatomic,strong) UIImageView *bgImgView;
 -@property(nonatomic,strong) UIButton *detailBtn;
 +@property(nonatomic,strong) CAGradientLayer *gradientLayer; // 头部渐变背景
-+@property(nonatomic,strong) UILabel *watermarkLbl; // 「V」水印
++@property(nonatomic,strong) UIView *watermarkClipView; // 水印裁切容器（只裁切在头部范围内）
++@property(nonatomic,strong) UIView *watermarkView; // 品牌图形水印（「U」形）
++@property(nonatomic,strong) CAShapeLayer *watermarkShapeLayer; // 水印描边
 +@property(nonatomic,strong) UIButton *gridBtn; // 四宫格
 +@property(nonatomic,strong) UIView *avatarBox; // 头像容器（圆角 12）
 +@property(nonatomic,strong) WKImageView *avatarImgView; // 头像
@@ -9659,13 +11030,13 @@ index 82a83c3..014875b 100644
  
  @end
  @implementation WKeHeader
-@@ -105,11 +170,15 @@
+@@ -105,11 +172,15 @@
  -(instancetype) initWithFrame:(CGRect)frame {
      self = [super initWithFrame:frame];
      if(self) {
 -        [self addSubview:self.bgImgView];
 +        [self.layer addSublayer:self.gradientLayer];
-+        [self addSubview:self.watermarkLbl];
++        [self addSubview:self.watermarkClipView];
 +        [self addSubview:self.gridBtn];
          [self addSubview:self.avatarBox];
          [self.avatarBox addSubview:self.avatarImgView];
@@ -9677,7 +11048,7 @@ index 82a83c3..014875b 100644
          [self reloadData];
           [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(avatarUpdate:) name:WKNOTIFY_USER_AVATAR_UPDATE object:nil];
      }
-@@ -123,74 +192,185 @@
+@@ -123,74 +194,220 @@
  -(void) avatarUpdate:(NSNotification*)noti {
      NSDictionary *data = noti.object;
      if(data && data[@"uid"] && [[WKApp shared].loginInfo.uid isEqualToString:data[@"uid"]]) {
@@ -9716,18 +11087,16 @@ index 82a83c3..014875b 100644
 -        _detailBtn.lim_left = self.lim_width - 15.0f - _detailBtn.lim_width;
 -        [_detailBtn addTarget:self action:@selector(meInfoPressed) forControlEvents:UIControlEventTouchUpInside];
 -        [_detailBtn sizeToFit];
-+- (UILabel *)watermarkLbl {
-+    if(!_watermarkLbl) {
-+        _watermarkLbl = [[UILabel alloc] initWithFrame:CGRectZero];
-+        _watermarkLbl.text = @"V";
-+        _watermarkLbl.font = [UIFont boldSystemFontOfSize:160.0f];
-+        [_watermarkLbl setTextColor:[[UIColor whiteColor] colorWithAlphaComponent:0.3f]];
-+        [_watermarkLbl setTextAlignment:NSTextAlignmentRight];
-+        _watermarkLbl.backgroundColor = [UIColor clearColor];
-+        _watermarkLbl.userInteractionEnabled = NO;
++- (UIView *)watermarkClipView {
++    if(!_watermarkClipView) {
++        _watermarkClipView = [[UIView alloc] initWithFrame:CGRectZero];
++        _watermarkClipView.backgroundColor = [UIColor clearColor];
++        _watermarkClipView.clipsToBounds = YES;
++        _watermarkClipView.userInteractionEnabled = NO;
++        [_watermarkClipView addSubview:self.watermarkView];
      }
 -    return _detailBtn;
-+    return _watermarkLbl;
++    return _watermarkClipView;
  }
  
 --(void) reloadData {
@@ -9735,6 +11104,28 @@ index 82a83c3..014875b 100644
 -    self.nameLbl.textColor = [WKApp shared].config.defaultTextColor;
 -    self.nameLbl.text = [WKApp shared].loginInfo.extra[@"name"];
 -    [self.nameLbl sizeToFit];
++- (UIView *)watermarkView {
++    if(!_watermarkView) {
++        _watermarkView = [[UIView alloc] initWithFrame:CGRectZero];
++        _watermarkView.backgroundColor = [UIColor clearColor];
++        _watermarkView.userInteractionEnabled = NO;
++        [_watermarkView.layer addSublayer:self.watermarkShapeLayer];
++    }
++    return _watermarkView;
++}
++
++- (CAShapeLayer *)watermarkShapeLayer {
++    if(!_watermarkShapeLayer) {
++        _watermarkShapeLayer = [CAShapeLayer layer];
++        _watermarkShapeLayer.fillColor = [UIColor clearColor].CGColor;
++        _watermarkShapeLayer.strokeColor = [[UIColor whiteColor] colorWithAlphaComponent:0.2f].CGColor; // 白色 20%
++        _watermarkShapeLayer.lineWidth = 30.0f;
++        _watermarkShapeLayer.lineCap = kCALineCapRound;
++        _watermarkShapeLayer.lineJoin = kCALineJoinRound;
++    }
++    return _watermarkShapeLayer;
++}
++
 +- (UIButton *)gridBtn {
 +    if(!_gridBtn) {
 +        _gridBtn = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -9877,8 +11268,23 @@ index 82a83c3..014875b 100644
 +    // 渐变背景（延伸到状态栏区域）
 +    self.gradientLayer.frame = CGRectMake(0.0f, -statusHeight, width, self.lim_height + statusHeight);
 +
-+    // 「V」水印（右侧，白色 30% 透明，超出头部的部分裁掉）
-+    self.watermarkLbl.frame = CGRectMake(width - 170.0f, -30.0f, 170.0f, self.lim_height + 30.0f);
++    // 品牌图形水印（右对齐、垂直居中偏下，超出头部的部分裁掉）
++    CGFloat watermarkSide = 160.0f;
++    self.watermarkClipView.frame = CGRectMake(0.0f, 0.0f, width, self.lim_height);
++    self.watermarkView.frame = CGRectMake(width - watermarkSide, (self.lim_height - watermarkSide)/2.0f + 24.0f, watermarkSide, watermarkSide);
++    self.watermarkShapeLayer.frame = self.watermarkView.bounds;
++    CGFloat lineWidth = self.watermarkShapeLayer.lineWidth;
++    CGFloat inset = lineWidth/2.0f + 2.0f;
++    CGFloat watermarkLeft = inset;
++    CGFloat watermarkRight = watermarkSide - inset;
++    CGFloat radius = (watermarkRight - watermarkLeft)/2.0f;
++    CGFloat armBottom = watermarkSide - inset - radius;
++    UIBezierPath *watermarkPath = [UIBezierPath bezierPath];
++    [watermarkPath moveToPoint:CGPointMake(watermarkLeft, 18.0f)];
++    [watermarkPath addLineToPoint:CGPointMake(watermarkLeft, armBottom)];
++    [watermarkPath addArcWithCenter:CGPointMake((watermarkLeft + watermarkRight)/2.0f, armBottom) radius:radius startAngle:M_PI endAngle:0.0f clockwise:NO];
++    [watermarkPath addLineToPoint:CGPointMake(watermarkRight, 18.0f)];
++    self.watermarkShapeLayer.path = watermarkPath.CGPath;
 +
 +    // 四宫格（右 20，上 20，22x22）
 +    self.gridBtn.frame = CGRectMake(width - 20.0f - 22.0f, 20.0f, 22.0f, 22.0f);
@@ -9901,7 +11307,7 @@ index 82a83c3..014875b 100644
  }
  
  #pragma mark - 事件
-@@ -199,6 +379,19 @@
+@@ -199,6 +416,19 @@
      [[WKNavigationManager shared] pushViewController:[WKMeInfoVC new] animated:YES];
  }
  
@@ -10233,10 +11639,10 @@ index 0000000..821d9a4
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKPrivacySettingVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKPrivacySettingVC.m
 new file mode 100644
-index 0000000..63a6333
+index 0000000..48d307a
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKPrivacySettingVC.m
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,349 @@
 +//
 +//  WKPrivacySettingVC.m
 +//  WuKongBase
@@ -10244,7 +11650,10 @@ index 0000000..63a6333
 +//  隐私设置（E04-2）
 +//  组1：屏幕保护 / 好友验证开关 / 允许ID搜索 + 说明
 +//  组2：接收陌生人消息 / 接收陌生人音视频通话 + 说明
-+//  开关状态保存在 NSUserDefaults；关闭“接收陌生人消息”时联动关闭陌生人音视频
++//  好友验证（friend_verify）、允许ID搜索（search_by_short）走 TSDD 用户设置接口
++//  （GET / PUT user/my/setting），进入页面拉取一次回填，修改成功提示「已保存」、失败回滚；
++//  接收陌生人消息 / 陌生人音视频服务端无接口，仍存本地 NSUserDefaults；
++//  关闭“接收陌生人消息”时联动关闭陌生人音视频
 +//
 +
 +#import "WKPrivacySettingVC.h"
@@ -10261,17 +11670,47 @@ index 0000000..63a6333
 +#define kPrivacyStrangerMsgKey  @"MiloPrivacyStrangerMessage"
 +#define kPrivacyStrangerAVKey   @"MiloPrivacyStrangerAV"
 +
++// TSDD 服务端用户设置字段（PUT / GET user/my/setting，值为 0/1）
++#define kPrivacyServerFriendVerifyKey @"friend_verify"   // 加好友验证
++#define kPrivacyServerSearchKey       @"search_by_short" // 允许被搜索（按编号/ID 搜索）
++
 +@interface WKPrivacySettingVM : WKBaseTableVM
++
++// 加好友验证：服务端 friend_verify
++@property(nonatomic,assign) BOOL friendVerify;
++// 允许 ID 搜索：服务端 search_by_short
++@property(nonatomic,assign) BOOL searchByID;
++// 接收陌生人消息：服务端无接口，仅本地存储
++@property(nonatomic,assign) BOOL strangerMessage;
++// 接收陌生人音视频：服务端无接口，仅本地存储
++@property(nonatomic,assign) BOOL strangerAV;
++
++// 保存结果回调（YES 成功 / NO 失败），由页面弹提示
++@property(nonatomic,copy) void(^onSaveResult)(BOOL success);
 +
 +@end
 +
 +@implementation WKPrivacySettingVM
 +
++- (instancetype)init {
++    self = [super init];
++    if(self) {
++        // 本地缓存作为默认值：服务端没有下发对应字段时沿用
++        self.friendVerify = [self boolValueForKey:kPrivacyFriendVerifyKey defaultValue:NO];
++        self.searchByID = [self boolValueForKey:kPrivacyIDSearchKey defaultValue:YES];
++        self.strangerMessage = [self boolValueForKey:kPrivacyStrangerMsgKey defaultValue:YES];
++        self.strangerAV = self.strangerMessage && [self boolValueForKey:kPrivacyStrangerAVKey defaultValue:YES];
++        // 服务端设置（登录时下发的 setting）优先
++        [self applyServerSetting:[self cachedServerSetting]];
++    }
++    return self;
++}
++
 +- (NSArray<NSDictionary *> *)tableSectionMaps {
 +    __weak typeof(self) weakSelf = self;
 +
-+    BOOL strangerMessageOn = [self boolValueForKey:kPrivacyStrangerMsgKey defaultValue:YES];
-+    BOOL strangerAVOn = strangerMessageOn && [self boolValueForKey:kPrivacyStrangerAVKey defaultValue:YES];
++    BOOL strangerMessageOn = self.strangerMessage;
++    BOOL strangerAVOn = strangerMessageOn && self.strangerAV;
 +
 +    return @[
 +            @{
@@ -10281,18 +11720,30 @@ index 0000000..63a6333
 +                            [[WKNavigationManager shared] pushViewController:[WKScreenProtectVC new] animated:YES];
 +                        }],
 +                        [self switchItemWithTitle:LLang(@"好友验证开关")
-+                                               on:[self boolValueForKey:kPrivacyFriendVerifyKey defaultValue:NO]
++                                               on:self.friendVerify
 +                                          enabled:YES
 +                                        roundTop:NO roundBottom:NO
 +                                         onSwitch:^(BOOL on) {
-+                            [weakSelf setBoolValue:on forKey:kPrivacyFriendVerifyKey];
++                            // 服务端接口：friend_verify
++                            [weakSelf updateServerSwitch:on
++                                                     key:kPrivacyServerFriendVerifyKey
++                                                localKey:kPrivacyFriendVerifyKey
++                                                   apply:^(BOOL value) {
++                                weakSelf.friendVerify = value;
++                            }];
 +                        }],
 +                        [self switchItemWithTitle:LLang(@"允许ID搜索")
-+                                               on:[self boolValueForKey:kPrivacyIDSearchKey defaultValue:YES]
++                                               on:self.searchByID
 +                                          enabled:YES
 +                                        roundTop:NO roundBottom:NO
 +                                         onSwitch:^(BOOL on) {
-+                            [weakSelf setBoolValue:on forKey:kPrivacyIDSearchKey];
++                            // 服务端接口：search_by_short（允许被搜索）
++                            [weakSelf updateServerSwitch:on
++                                                     key:kPrivacyServerSearchKey
++                                                localKey:kPrivacyIDSearchKey
++                                                   apply:^(BOOL value) {
++                                weakSelf.searchByID = value;
++                            }];
 +                        }],
 +                        [self descItemWithTitle:LLang(@"关闭后，其他用户将不能通过上述信息搜索好友") roundTop:NO roundBottom:YES],
 +                ],
@@ -10305,9 +11756,12 @@ index 0000000..63a6333
 +                                          enabled:YES
 +                                        roundTop:YES roundBottom:NO
 +                                         onSwitch:^(BOOL on) {
++                            // 服务端无接口：仅本地存储
++                            weakSelf.strangerMessage = on;
 +                            [weakSelf setBoolValue:on forKey:kPrivacyStrangerMsgKey];
 +                            if(!on) {
 +                                // 关闭陌生人消息后，自动关闭陌生人音视频
++                                weakSelf.strangerAV = NO;
 +                                [weakSelf setBoolValue:NO forKey:kPrivacyStrangerAVKey];
 +                            }
 +                            [weakSelf reloadData];
@@ -10317,6 +11771,8 @@ index 0000000..63a6333
 +                                          enabled:strangerMessageOn
 +                                        roundTop:NO roundBottom:NO
 +                                         onSwitch:^(BOOL on) {
++                            // 服务端无接口：仅本地存储
++                            weakSelf.strangerAV = on;
 +                            [weakSelf setBoolValue:on forKey:kPrivacyStrangerAVKey];
 +                        }],
 +                        [self descItemWithTitle:LLang(@"关闭接收陌生人消息后，自动关闭陌生人音视频功能") roundTop:NO roundBottom:YES],
@@ -10379,6 +11835,98 @@ index 0000000..63a6333
 +    return itemDict;
 +}
 +
++#pragma mark - 服务端用户设置
++
++- (NSDictionary *) cachedServerSetting {
++    id setting = [WKApp shared].loginInfo.extra[@"setting"];
++    return [setting isKindOfClass:NSDictionary.class] ? setting : @{};
++}
++
++/// 把服务端设置回填到开关（同时更新本地缓存，离线进入也不丢状态）
++- (void) applyServerSetting:(NSDictionary *)settingDict {
++    if(![settingDict isKindOfClass:NSDictionary.class]) {
++        return;
++    }
++    id friendVerify = settingDict[kPrivacyServerFriendVerifyKey];
++    if(friendVerify) {
++        self.friendVerify = [friendVerify boolValue];
++        [self setBoolValue:self.friendVerify forKey:kPrivacyFriendVerifyKey];
++    }
++    id searchByID = settingDict[kPrivacyServerSearchKey];
++    if(searchByID) {
++        self.searchByID = [searchByID boolValue];
++        [self setBoolValue:self.searchByID forKey:kPrivacyIDSearchKey];
++    }
++}
++
++/// 进入页面时拉取一次服务端设置：GET user/my/setting
++/// 服务端未提供该接口时请求失败，沿用登录下发的 setting 缓存
++- (void) refreshFromServer {
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] GET:@"user/my/setting" parameters:nil].then(^(id responseObj) {
++        [weakSelf applyServerSettingResponse:responseObj];
++        [weakSelf reloadData];
++    }).catch(^(NSError *error) {
++        [weakSelf reloadData];
++    });
++}
++
++- (void) applyServerSettingResponse:(id)responseObj {
++    if(![responseObj isKindOfClass:NSDictionary.class]) {
++        return;
++    }
++    NSDictionary *responseDict = (NSDictionary *)responseObj;
++    id setting = responseDict[@"setting"];
++    NSDictionary *settingDict = [setting isKindOfClass:NSDictionary.class] ? setting : responseDict;
++    // 只取认识的字段，避免把其他结构写进本地 setting 缓存
++    NSMutableDictionary *stateDict = [NSMutableDictionary dictionary];
++    for(NSString *key in @[kPrivacyServerFriendVerifyKey, kPrivacyServerSearchKey]) {
++        id value = settingDict[key];
++        if(value) {
++            stateDict[key] = value;
++        }
++    }
++    if(stateDict.count == 0) {
++        return;
++    }
++    NSMutableDictionary *mergedDict = [NSMutableDictionary dictionaryWithDictionary:[self cachedServerSetting]];
++    [mergedDict addEntriesFromDictionary:stateDict];
++    [WKApp shared].loginInfo.extra[@"setting"] = mergedDict;
++    [[WKApp shared].loginInfo save];
++    [self applyServerSetting:mergedDict];
++}
++
++/// 保存服务端设置：PUT user/my/setting，成功回写缓存并提示，失败回滚开关并提示
++- (void) updateServerSwitch:(BOOL)on key:(NSString *)key localKey:(NSString *)localKey apply:(void(^)(BOOL value))apply {
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] PUT:@"user/my/setting" parameters:@{key:(on?@(1):@(0))}].then(^{
++        if(apply) {
++            apply(on);
++        }
++        [weakSelf setBoolValue:on forKey:localKey];
++        [weakSelf cacheServerSettingKey:key on:on];
++        if(weakSelf.onSaveResult) {
++            weakSelf.onSaveResult(YES);
++        }
++    }).catch(^(NSError *error) {
++        // 保存失败：回滚开关状态
++        if(apply) {
++            apply(!on);
++        }
++        [weakSelf reloadData];
++        if(weakSelf.onSaveResult) {
++            weakSelf.onSaveResult(NO);
++        }
++    });
++}
++
++- (void) cacheServerSettingKey:(NSString *)key on:(BOOL)on {
++    NSMutableDictionary *settingDict = [NSMutableDictionary dictionaryWithDictionary:[self cachedServerSetting]];
++    settingDict[key] = on?@(1):@(0);
++    [WKApp shared].loginInfo.extra[@"setting"] = settingDict;
++    [[WKApp shared].loginInfo save];
++}
++
 +#pragma mark - 本地开关存储
 +
 +- (BOOL) boolValueForKey:(NSString*)key defaultValue:(BOOL)defaultValue {
@@ -10405,9 +11953,20 @@ index 0000000..63a6333
 +{
 +    self = [super init];
 +    if (self) {
-+        self.viewModel = [WKPrivacySettingVM new];
++        WKPrivacySettingVM *viewModel = [WKPrivacySettingVM new];
++        __weak typeof(self) weakSelf = self;
++        viewModel.onSaveResult = ^(BOOL success) {
++            [weakSelf.view showMsg:(success ? LLang(@"已保存") : LLang(@"保存失败，请稍后重试"))];
++        };
++        self.viewModel = viewModel;
 +    }
 +    return self;
++}
++
++- (void)viewWillAppear:(BOOL)animated {
++    [super viewWillAppear:animated];
++    // 进入页面时从服务端拉取一次用户设置回填开关
++    [(WKPrivacySettingVM *)self.viewModel refreshFromServer];
 +}
 +
 +- (void)viewDidLoad {
@@ -11236,28 +12795,6 @@ index 0000000..f6c80c7
 +    }
 +    [topVC.view showHUDWithHide:@"功能开发中"];
 +}
-diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.h
-deleted file mode 100644
-index 4505d2e..0000000
---- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.h
-+++ /dev/null
-@@ -1,16 +0,0 @@
--//
--//  WKWebClientInfoVC.h
--//  WuKongBase
--//
--//  Created by tt on 2021/8/24.
--//
--
--#import <WuKongBase/WuKongBase.h>
--
--NS_ASSUME_NONNULL_BEGIN
--
--@interface WKWebClientInfoVC : WKBaseVC
--
--@end
--
--NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.m
 deleted file mode 100644
 index 0a92d9b..0000000
@@ -11512,6 +13049,221 @@ index 0a92d9b..0000000
 -}
 -
 -@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
+index 99cac4b..0c437cf 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
+@@ -10,22 +10,26 @@
+ #import "WKCardContent.h"
+ #import "WKAvatarUtil.h"
+ 
+-#define WKCardTopContainerHeight 68.0f
+-#define WKCardBottomContainerHeight 20.0f
++#define WKCardWidth 260.0f
++#define WKCardHeight 88.0f
++#define WKCardAvatarSize 44.0f
++#define WKCardAvatarLeftSpace 12.0f
++#define WKCardAvatarRightSpace 12.0f
++#define WKCardLineWidth 1.0f
++#define WKCardTextLeftSpace 12.0f
++#define WKCardTextRightSpace 12.0f
+ 
+ @interface WKCardCell ()
+-@property(nonatomic,strong) UIView *cardTopContainer;
+-@property(nonatomic,strong) UIView *cardBottomContainer;
+-@property(nonatomic,strong) UIImageView *recommendAvatarImgView;
+-@property(nonatomic,strong) UILabel *recommendNameLbl;
+-@property(nonatomic,strong) UILabel *flagLbl;
+-@property(nonatomic,strong) UIView *lineView;
++@property(nonatomic,strong) UIImageView *cardAvatarImgView;
++@property(nonatomic,strong) UILabel *cardNameLbl;
++@property(nonatomic,strong) UILabel *cardFlagLbl;
++@property(nonatomic,strong) UIView *cardLineView;
+ @end
+ 
+ @implementation WKCardCell
+ 
+ + (CGSize)contentSizeForMessage:(WKMessageModel *)model {
+-    return CGSizeMake(250.0f,WKCardTopContainerHeight+WKCardBottomContainerHeight);
++    return CGSizeMake(WKCardWidth,WKCardHeight);
+ }
+ 
+ 
+@@ -35,35 +39,12 @@
+     
+ 
+     self.messageContentView.layer.masksToBounds = YES;
+-    self.messageContentView.layer.cornerRadius = 4.0f;
+-    
+-    self.cardTopContainer = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, WKCardTopContainerHeight)];
+-    self.cardTopContainer.userInteractionEnabled = NO; // 设为NO 让事件传递下去
+-    [self.messageContentView addSubview:self.cardTopContainer];
+-    
+-    self.cardBottomContainer = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, WKCardBottomContainerHeight)];
+-    self.cardBottomContainer.userInteractionEnabled = NO;
+-    [self.messageContentView addSubview:self.cardBottomContainer];
+-    
+-    self.recommendAvatarImgView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 48.0f, 48.0f)];
+-    self.recommendAvatarImgView.layer.masksToBounds = YES;
+-    self.recommendAvatarImgView.layer.cornerRadius = 2.0f;
+-    [self.cardTopContainer addSubview:self.recommendAvatarImgView];
+-    
+-    self.recommendNameLbl = [[UILabel alloc] init];
+-    [self.cardTopContainer addSubview:self.recommendNameLbl];
+-    
+-    self.flagLbl = [[UILabel alloc] init];
+-    self.flagLbl.text = LLang(@"个人名片");
+-    [self.flagLbl setFont:[UIFont systemFontOfSize:10.0f]];
+-    [self.flagLbl setTextColor:[UIColor grayColor]];
+-    [self.flagLbl sizeToFit];
+-    [self.cardBottomContainer addSubview:self.flagLbl];
+-    
+-    self.lineView = [[UIView alloc] init];
+-    self.lineView.lim_height = 0.5f;
+-    [self.cardBottomContainer addSubview:self.lineView];
++    self.messageContentView.layer.cornerRadius = 8.0f;
+     
++    [self.messageContentView addSubview:self.cardAvatarImgView];
++    [self.messageContentView addSubview:self.cardLineView];
++    [self.messageContentView addSubview:self.cardNameLbl];
++    [self.messageContentView addSubview:self.cardFlagLbl];
+ }
+ 
+ - (void)refresh:(WKMessageModel *)model {
+@@ -75,50 +56,54 @@
+     WKCardContent *content = (WKCardContent*)model.content;
+     
+     if(!content.avatar || [content.avatar isEqualToString:@""]) { // 头像
+-         [self.recommendAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getAvatar:content.uid]]];
++         [self.cardAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getAvatar:content.uid]]];
+     } else {
+-        [self.recommendAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getFullAvatarWIthPath:content.avatar]]];
++        [self.cardAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getFullAvatarWIthPath:content.avatar]]];
+     }
+    
+-    self.recommendNameLbl.text = content.name;
++    self.cardNameLbl.text = content.name;
+     
+     [self.messageContentView setBackgroundColor:[WKApp shared].config.cellBackgroundColor];
+-    if([WKApp shared].config.style == WKSystemStyleDark) {
+-        [self.lineView setBackgroundColor:[UIColor colorWithRed:16.0f/255.0f green:16.0f/255.0f blue:16.0f/255.0f alpha:1.0f]];
+-    }else{
+-        [self.lineView setBackgroundColor:[UIColor colorWithRed:250.0f/255.0f green:250.0f/255.0f blue:250.0f/255.0f alpha:1.0]];
+-    }
++    self.cardLineView.backgroundColor = [WKApp shared].config.lineColor;
+     
+-    self.recommendNameLbl.textColor = [WKApp shared].config.messageRecvTextColor;
++    self.cardNameLbl.textColor = [WKApp shared].config.messageRecvTextColor;
++    self.cardFlagLbl.textColor = [WKApp shared].config.tipColor;
+     
+ }
+ 
+ - (void)layoutSubviews {
+     [super layoutSubviews];
+     
+-    self.cardTopContainer.lim_width = self.messageContentView.lim_width;
+-    
+-    self.cardBottomContainer.lim_width = self.messageContentView.lim_width;
+-    self.cardBottomContainer.lim_top = self.cardTopContainer.lim_bottom;
+-    
+-    self.recommendAvatarImgView.lim_top = self.cardTopContainer.lim_height/2.0f - self.recommendAvatarImgView.lim_height/2.0f;
+-    self.recommendAvatarImgView.lim_left = 10.0f;
+-    
+-    CGFloat nameLeftSpace = 10.0f;
+-    CGFloat nameRightSpace = 10.0f;
+-    self.recommendNameLbl.lim_height = 20.0f;
+-    self.recommendNameLbl.lim_top = self.cardTopContainer.lim_height/2.0f - self.recommendNameLbl.lim_height/2.0f;
+-    self.recommendNameLbl.lim_left = self.recommendAvatarImgView.lim_right + nameLeftSpace;
+-    self.recommendNameLbl.lim_width = self.messageContentView.lim_width - self.recommendAvatarImgView.lim_right - nameLeftSpace - nameRightSpace;
+-
+-    
+-    self.lineView.lim_top = 0.0f;
+-    self.lineView.lim_left = self.recommendAvatarImgView.lim_left;
+-    self.lineView.lim_width = self.messageContentView.lim_width - 20.0f;
+-    
+-    self.flagLbl.lim_top = self.lineView.lim_bottom + 4.0f;
+-    self.flagLbl.lim_left = self.lineView.lim_left;
+-    
++    CGFloat cardWidth = self.messageContentView.lim_width;
++    CGFloat cardHeight = self.messageContentView.lim_height;
++    
++    // 头像
++    self.cardAvatarImgView.lim_width = WKCardAvatarSize;
++    self.cardAvatarImgView.lim_height = WKCardAvatarSize;
++    self.cardAvatarImgView.lim_left = WKCardAvatarLeftSpace;
++    self.cardAvatarImgView.lim_top = cardHeight/2.0f - WKCardAvatarSize/2.0f;
++    
++    // 头像右侧竖线
++    self.cardLineView.lim_width = WKCardLineWidth;
++    self.cardLineView.lim_height = cardHeight - 24.0f;
++    self.cardLineView.lim_left = self.cardAvatarImgView.lim_right + WKCardAvatarRightSpace;
++    self.cardLineView.lim_top = cardHeight/2.0f - self.cardLineView.lim_height/2.0f;
++    
++    // 昵称与「个人名片」
++    CGFloat textLeft = self.cardLineView.lim_right + WKCardTextLeftSpace;
++    CGFloat textWidth = cardWidth - textLeft - WKCardTextRightSpace;
++    if(textWidth < 0) {
++        textWidth = 0;
++    }
++    self.cardNameLbl.lim_left = textLeft;
++    self.cardNameLbl.lim_width = textWidth;
++    self.cardNameLbl.lim_height = 20.0f;
++    self.cardNameLbl.lim_top = cardHeight/2.0f - 19.0f;
++    
++    self.cardFlagLbl.lim_left = textLeft;
++    self.cardFlagLbl.lim_width = textWidth;
++    self.cardFlagLbl.lim_height = 17.0f;
++    self.cardFlagLbl.lim_top = self.cardNameLbl.lim_bottom + 1.0f;
+ }
+ 
+ 
+@@ -140,6 +125,46 @@
+     }];
+ }
+ 
++#pragma mark - 子视图
++
++- (UIImageView *)cardAvatarImgView {
++    if(!_cardAvatarImgView) {
++        _cardAvatarImgView = [[UIImageView alloc] init];
++        _cardAvatarImgView.layer.masksToBounds = YES;
++        _cardAvatarImgView.layer.cornerRadius = 6.0f;
++        _cardAvatarImgView.contentMode = UIViewContentModeScaleAspectFill;
++    }
++    return _cardAvatarImgView;
++}
++
++- (UIView *)cardLineView {
++    if(!_cardLineView) {
++        _cardLineView = [[UIView alloc] init];
++    }
++    return _cardLineView;
++}
++
++- (UILabel *)cardNameLbl {
++    if(!_cardNameLbl) {
++        _cardNameLbl = [[UILabel alloc] init];
++        [_cardNameLbl setFont:[[WKApp shared].config appFontOfSize:15.0f]];
++        _cardNameLbl.numberOfLines = 1;
++        _cardNameLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++    }
++    return _cardNameLbl;
++}
++
++- (UILabel *)cardFlagLbl {
++    if(!_cardFlagLbl) {
++        _cardFlagLbl = [[UILabel alloc] init];
++        _cardFlagLbl.text = LLang(@"个人名片");
++        [_cardFlagLbl setFont:[[WKApp shared].config appFontOfSize:13.0f]];
++        _cardFlagLbl.numberOfLines = 1;
++        _cardFlagLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++    }
++    return _cardFlagLbl;
++}
++
+ -(UIImage*) imageName:(NSString*)name {
+     return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
+ //    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKEmojiStickerCell.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKEmojiStickerCell.h
 deleted file mode 100644
 index 2d0fb3b..0000000
@@ -11789,6 +13541,335 @@ index 1cc29e7..0000000
 -    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
 -}
 -@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKImageMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKImageMessageCell.m
+index e044852..def5089 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKImageMessageCell.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKImageMessageCell.m
+@@ -19,6 +19,8 @@
+ #import "WKKeyboardService.h"
+ 
+ #define flameImageSize CGSizeMake(150.0f, 150.0f)
++#define WK_IMAGE_MAX_SIZE 200.0f // 图片最大展示尺寸
++#define WK_IMAGE_CORNER_RADIUS 10.0f
+ 
+ @interface WKImageMessageCell ()
+ @property(nonatomic,strong) UIImageView *imgView;
+@@ -44,7 +46,13 @@
+         return flameImageSize;
+     }
+     
+-    CGSize size = [UIImage lim_sizeWithImageOriginSize:CGSizeMake(imageContent.width, imageContent.height)];
++    CGSize size = [UIImage lim_sizeWithImageOriginSize:CGSizeMake(imageContent.width, imageContent.height) maxLength:WK_IMAGE_MAX_SIZE];
++    // 严格限制最大 200x200，等比缩放不变形
++    CGFloat maxSide = MAX(size.width, size.height);
++    if(maxSide > WK_IMAGE_MAX_SIZE) {
++        CGFloat rate = WK_IMAGE_MAX_SIZE/maxSide;
++        size = CGSizeMake(size.width*rate, size.height*rate);
++    }
+     if(size.height <= 0) {
+         size.height = 80.0f;
+     }
+@@ -84,7 +92,7 @@
+ -(void) initUI {
+     [super initUI];
+     
+-    CGFloat imageViewRadius = 5.0f;
++    CGFloat imageViewRadius = WK_IMAGE_CORNER_RADIUS;
+     
+     self.imgView = [[WKImageView alloc] init];
+     self.imgView.layer.masksToBounds = YES;
+@@ -166,6 +174,8 @@
+     // 更新上传进度
+     [self updateProgress];
+     
++    // 右下角半透明黑底时间条：12pt 白字
++    self.trailingView.timeLbl.font = [UIFont systemFontOfSize:12.0f];
+    
+ }
+ 
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationCell.h
+similarity index 52%
+rename from Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.h
+rename to Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationCell.h
+index 4505d2e..5243afe 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKWebClientInfoVC.h
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationCell.h
+@@ -1,15 +1,13 @@
+ //
+-//  WKWebClientInfoVC.h
++//  WKLocationCell.h
+ //  WuKongBase
+ //
+-//  Created by tt on 2021/8/24.
+-//
+ 
+ #import <WuKongBase/WuKongBase.h>
+ 
+ NS_ASSUME_NONNULL_BEGIN
+ 
+-@interface WKWebClientInfoVC : WKBaseVC
++@interface WKLocationCell : WKMessageCell
+ 
+ @end
+ 
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationCell.m
+new file mode 100644
+index 0000000..7acc135
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationCell.m
+@@ -0,0 +1,164 @@
++//
++//  WKLocationCell.m
++//  WuKongBase
++//
++
++#import "WKLocationCell.h"
++#import "WKLocationContent.h"
++#import "WuKongBase.h"
++
++#define WKLocationCardWidth 260.0f
++#define WKLocationCardHeight 120.0f
++#define WKLocationMapHeight 72.0f
++#define WKLocationTextLeftSpace 12.0f
++#define WKLocationTextRightSpace 12.0f
++
++@interface WKLocationCell ()
++
++@property(nonatomic,strong) UILabel *titleLbl;
++@property(nonatomic,strong) UILabel *addressLbl;
++@property(nonatomic,strong) UIView *mapBox;
++@property(nonatomic,strong) UIImageView *mapIconView;
++
++@end
++
++@implementation WKLocationCell
++
+++ (CGSize)contentSizeForMessage:(WKMessageModel *)model {
++    return CGSizeMake(WKLocationCardWidth, WKLocationCardHeight);
++}
++
++- (void)initUI {
++    [super initUI];
++    
++    self.messageContentView.layer.masksToBounds = YES;
++    self.messageContentView.layer.cornerRadius = 8.0f;
++    
++    [self.messageContentView addSubview:self.titleLbl];
++    [self.messageContentView addSubview:self.addressLbl];
++    [self.messageContentView addSubview:self.mapBox];
++    [self.mapBox addSubview:self.mapIconView];
++}
++
++- (void)refresh:(WKMessageModel *)model {
++    [super refresh:model];
++    
++    WKLocationContent *content = (WKLocationContent*)model.content;
++    self.titleLbl.text = content.title.length>0?content.title:LLang(@"[位置]");
++    self.addressLbl.text = content.address?:@"";
++    
++    [self.messageContentView setBackgroundColor:[WKApp shared].config.cellBackgroundColor];
++    self.titleLbl.textColor = [WKApp shared].config.messageRecvTextColor;
++    self.addressLbl.textColor = [WKApp shared].config.tipColor;
++    
++    if([WKApp shared].config.style == WKSystemStyleDark) {
++        [self.mapBox setBackgroundColor:[UIColor colorWithRed:44.0f/255.0f green:44.0f/255.0f blue:46.0f/255.0f alpha:1.0f]];
++        self.mapIconView.tintColor = [UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f];
++    }else{
++        [self.mapBox setBackgroundColor:[UIColor colorWithRed:242.0f/255.0f green:242.0f/255.0f blue:245.0f/255.0f alpha:1.0f]];
++        self.mapIconView.tintColor = [UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f];
++    }
++}
++
++- (void)layoutSubviews {
++    [super layoutSubviews];
++    
++    CGFloat width = self.messageContentView.lim_width;
++    CGFloat textWidth = width - WKLocationTextLeftSpace - WKLocationTextRightSpace;
++    if(textWidth < 0) {
++        textWidth = 0;
++    }
++    
++    self.titleLbl.lim_left = WKLocationTextLeftSpace;
++    self.titleLbl.lim_top = 8.0f;
++    self.titleLbl.lim_width = textWidth;
++    self.titleLbl.lim_height = 20.0f;
++    
++    self.addressLbl.lim_left = WKLocationTextLeftSpace;
++    self.addressLbl.lim_top = self.titleLbl.lim_bottom + 2.0f;
++    self.addressLbl.lim_width = textWidth;
++    self.addressLbl.lim_height = 16.0f;
++    
++    self.mapBox.lim_left = 0.0f;
++    self.mapBox.lim_top = self.messageContentView.lim_height - WKLocationMapHeight;
++    self.mapBox.lim_width = width;
++    self.mapBox.lim_height = WKLocationMapHeight;
++    
++    self.mapIconView.lim_width = 26.0f;
++    self.mapIconView.lim_height = 26.0f;
++    self.mapIconView.lim_left = self.mapBox.lim_width/2.0f - self.mapIconView.lim_width/2.0f;
++    self.mapIconView.lim_top = self.mapBox.lim_height/2.0f - self.mapIconView.lim_height/2.0f;
++}
++
++#pragma mark - 子视图
++
++- (UILabel *)titleLbl {
++    if(!_titleLbl) {
++        _titleLbl = [[UILabel alloc] init];
++        [_titleLbl setFont:[[WKApp shared].config appFontOfSize:15.0f]];
++        _titleLbl.numberOfLines = 1;
++        _titleLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++    }
++    return _titleLbl;
++}
++
++- (UILabel *)addressLbl {
++    if(!_addressLbl) {
++        _addressLbl = [[UILabel alloc] init];
++        [_addressLbl setFont:[[WKApp shared].config appFontOfSize:13.0f]];
++        _addressLbl.numberOfLines = 1;
++        _addressLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++    }
++    return _addressLbl;
++}
++
++- (UIView *)mapBox {
++    if(!_mapBox) {
++        _mapBox = [[UIView alloc] init];
++        _mapBox.userInteractionEnabled = NO; // 事件交给消息Cell处理
++    }
++    return _mapBox;
++}
++
++- (UIImageView *)mapIconView {
++    if(!_mapIconView) {
++        _mapIconView = [[UIImageView alloc] init];
++        _mapIconView.contentMode = UIViewContentModeScaleAspectFit;
++        UIImage *icon = nil;
++        if(@available(iOS 13.0, *)) {
++            icon = [UIImage systemImageNamed:@"mappin.circle.fill"];
++        }
++        _mapIconView.image = icon;
++    }
++    return _mapIconView;
++}
++
++#pragma mark - 事件
++
++- (BOOL)respondContentSingleTap {
++    return true;
++}
++
++- (void)onTap {
++    [super onTap];
++    if(!self.messageModel) {
++        return;
++    }
++    WKLocationContent *content = (WKLocationContent*)self.messageModel.content;
++    if(content.lat == 0.0f && content.lng == 0.0f) {
++        return;
++    }
++    NSString *title = [content.title stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]]?:@"";
++    NSString *urlString = [NSString stringWithFormat:@"maps://?ll=%.6f,%.6f&q=%@",content.lat,content.lng,title];
++    NSURL *url = [NSURL URLWithString:urlString];
++    if(!url) {
++        return;
++    }
++    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
++}
++
+++(BOOL) hiddenBubble {
++    return YES;
++}
++
++@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationContent.h
+new file mode 100644
+index 0000000..67af807
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationContent.h
+@@ -0,0 +1,28 @@
++//
++//  WKLocationContent.h
++//  WuKongBase
++//
++
++#import <WuKongIMSDK/WuKongIMSDK.h>
++#import "WKConstant.h"
++
++NS_ASSUME_NONNULL_BEGIN
++
++/// 位置消息（标准 content type: WK_LOCATION = 6，与安卓端 location 消息互通）
++@interface WKLocationContent : WKMessageContent
++
++/// 初始化
++/// @param lat 纬度
++/// @param lng 经度
++/// @param title 位置标题
++/// @param address 详细地址
+++(WKLocationContent*) locationContent:(double)lat lng:(double)lng title:(NSString*)title address:(NSString*)address;
++
++@property(nonatomic,assign) double lat; // 纬度
++@property(nonatomic,assign) double lng; // 经度
++@property(nonatomic,copy) NSString *title; // 位置标题
++@property(nonatomic,copy) NSString *address; // 详细地址
++
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationContent.m
+new file mode 100644
+index 0000000..8fdc127
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLocationContent.m
+@@ -0,0 +1,48 @@
++//
++//  WKLocationContent.m
++//  WuKongBase
++//
++
++#import "WKLocationContent.h"
++#import "WuKongBase.h"
++
++@implementation WKLocationContent
++
+++(WKLocationContent*) locationContent:(double)lat lng:(double)lng title:(NSString*)title address:(NSString*)address {
++    WKLocationContent *content = [WKLocationContent new];
++    content.lat = lat;
++    content.lng = lng;
++    content.title = title?:@"";
++    content.address = address?:@"";
++    return content;
++}
++
++- (NSDictionary *)encodeWithJSON {
++    NSMutableDictionary *dict = [NSMutableDictionary new];
++    dict[@"lat"] = @(self.lat);
++    dict[@"lng"] = @(self.lng);
++    dict[@"title"] = self.title?:@"";
++    dict[@"address"] = self.address?:@"";
++    return dict;
++}
++
++- (void)decodeWithJSON:(NSDictionary *)contentDic {
++    self.lat = [contentDic[@"lat"] doubleValue];
++    self.lng = [contentDic[@"lng"] doubleValue];
++    self.title = contentDic[@"title"]?:@"";
++    self.address = contentDic[@"address"]?:@"";
++}
++
+++(NSNumber*) contentType {
++    return @(WK_LOCATION);
++}
++
++- (NSString *)conversationDigest {
++    return LLang(@"[位置]");
++}
++
++- (NSString *)searchableWord {
++    return @"[位置]";
++}
++
++@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLottieStickerCell.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKLottieStickerCell.h
 deleted file mode 100644
 index bd5a261..0000000
@@ -12126,18 +14207,76 @@ index ee8cb09..a70eb71 100644
  
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMessageRevokeCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMessageRevokeCell.m
-index c0b7ae9..7f7d74c 100644
+index c0b7ae9..3c09786 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMessageRevokeCell.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMessageRevokeCell.m
-@@ -39,7 +39,7 @@
+@@ -8,6 +8,9 @@
+ #import "WKMessageRevokeCell.h"
+ #import "WuKongBase.h"
+ #import "WKTipLabel.h"
++// 撤回提示：居中小灰字，无气泡底
++#define WK_REVOKE_TIP_FONT_SIZE 12.0f
++
+ @interface WKMessageRevokeCell ()
+ @property(nonatomic,strong) WKTipLabel *tipTextLbl;
+ @property(nonatomic,strong) WKMessageModel *messageModel;
+@@ -38,10 +41,11 @@
+     
      self.tipTextLbl = [[WKTipLabel alloc] init];
      [self.tipTextLbl setTextAlignment:NSTextAlignmentCenter];
-     [self.tipTextLbl setFont:[UIFont systemFontOfSize:[WKApp shared].config.messageTipTimeFontSize]];
+-    [self.tipTextLbl setFont:[UIFont systemFontOfSize:[WKApp shared].config.messageTipTimeFontSize]];
 -    [self.tipTextLbl setTextColor:[UIColor grayColor]];
-+    [self.tipTextLbl setTextColor:[UIColor colorWithRed:180.0f/255.0f green:182.0f/255.0f blue:189.0f/255.0f alpha:1.0f]]; // #B4B6BD
++    [self.tipTextLbl setFont:[UIFont systemFontOfSize:WK_REVOKE_TIP_FONT_SIZE]];
++    [self.tipTextLbl setTextColor:[UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f]]; // #8A8A8E
      self.tipTextLbl.layer.masksToBounds = YES;
-     self.tipTextLbl.layer.cornerRadius = 10.0f;
+-    self.tipTextLbl.layer.cornerRadius = 10.0f;
++    self.tipTextLbl.layer.cornerRadius = 0.0f;
++    [self.tipTextLbl setBackgroundColor:[UIColor clearColor]];
      self.tipTextLbl.userInteractionEnabled = YES;
+     [self.tipTextLbl addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTipClick:)]];
+     [self.contentView addSubview:self.tipTextLbl];
+@@ -55,8 +59,8 @@
+     self.messageModel = model;
+     
+     self.tipTextLbl.attributedText =[self getTip];
+-    
+-    [self.tipTextLbl setBackgroundColor:[WKApp shared].config.cellBackgroundColor];
++    // 无气泡底
++    [self.tipTextLbl setBackgroundColor:[UIColor clearColor]];
+ }
+ 
+ 
+@@ -125,8 +129,12 @@
+             }
+             return   [NSString stringWithFormat:LLang(@"%@撤回了成员\"%@\"的一条消息"),name,memberFromName];
+         }
+-        return   [NSString stringWithFormat:LLang(@"%@撤回了一条消息"),name];
++        return   LLang(@"你撤回了一条消息");
+     }else{
++        // 单聊：不显示具体昵称
++        if(message.channel && message.channel.channelType == WK_PERSON) {
++            return LLang(@"对方撤回了一条消息");
++        }
+         WKChannel *revokerChannel = [WKChannel personWithChannelID:revoker];
+         WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:revokerChannel];
+          if(channelInfo) {
+@@ -135,7 +143,6 @@
+              name = @"--";
+              [[WKSDK shared].channelManager fetchChannelInfo:revokerChannel];
+          }
+-        name = [NSString stringWithFormat:@"\"%@\"",name];
+         
+         if(![revoker isEqualToString:message.fromUid]) {
+             return [NSString stringWithFormat:LLang(@"%@撤回了一条成员消息"),name];
+@@ -162,7 +169,7 @@
+     NSMutableParagraphStyle *style = [[NSParagraphStyle defaultParagraphStyle] mutableCopy];
+     style.lineBreakMode = NSLineBreakByWordWrapping;
+     style.alignment = NSTextAlignmentCenter;
+-    NSAttributedString *string = [[NSAttributedString alloc]initWithString:text attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:[WKApp shared].config.messageTipTimeFontSize], NSParagraphStyleAttributeName:style}];
++    NSAttributedString *string = [[NSAttributedString alloc]initWithString:text attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:WK_REVOKE_TIP_FONT_SIZE], NSParagraphStyleAttributeName:style}];
+     CGSize size =  [string boundingRectWithSize:CGSizeMake(maxWidth, MAXFLOAT) options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading context:nil].size;
+     return size;
+ }
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMessageStickerCell.swift b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMessageStickerCell.swift
 deleted file mode 100644
 index d239530..0000000
@@ -12814,18 +14953,54 @@ index ed9e063..0000000
 -}
 -@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m
-index f014616..6f8a8c0 100644
+index f014616..11f59ab 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m
-@@ -131,7 +131,7 @@
+@@ -26,6 +26,7 @@
+ @implementation WKSystemMessageCell
+ 
+ #define WK_SYSTEM_TEXT_SPACE 60.0f
++#define WK_SYSTEM_TIP_FONT_SIZE 12.0f // 系统提示文字大小
+ 
+ #define WK_INVITE_LEFT_SPACE 15.0f // 群聊邀请确认左边距离
+ #define WK_INVITE_RIGHT_SPACE 20.0f // 群聊邀请确认右边距离
+@@ -70,7 +71,7 @@
+         self.inviteIconImgView.hidden = YES;
+         self.inviteWaitSureBtn.hidden = YES;
+     }
+-    [self.tipTextBoxView setBackgroundColor:[WKApp shared].config.cellBackgroundColor];
++    [self.tipTextBoxView setBackgroundColor:[UIColor colorWithRed:242.0f/255.0f green:243.0f/255.0f blue:245.0f/255.0f alpha:1.0f]]; // #F2F3F5
+ }
+ 
+ 
+@@ -112,6 +113,7 @@
+      }
+    
+     self.tipTextBoxView.lim_left = self.lim_width/2.0f - self.tipTextBoxView.lim_width/2.0f;
++    self.tipTextBoxView.layer.cornerRadius = self.tipTextBoxView.lim_height/2.0f; // 胶囊圆角
+     
+     self.tipTextLbl.lim_size = self.tipTextBoxView.lim_size;
+     
+@@ -130,8 +132,8 @@
+     if(!_tipTextLbl) {
          _tipTextLbl = [[WKTipLabel alloc] init];
          [_tipTextLbl setTextAlignment:NSTextAlignmentCenter];
-         [_tipTextLbl setFont:[UIFont systemFontOfSize:[WKApp shared].config.messageTipTimeFontSize]];
+-        [_tipTextLbl setFont:[UIFont systemFontOfSize:[WKApp shared].config.messageTipTimeFontSize]];
 -        [_tipTextLbl setTextColor:[UIColor grayColor]];
-+        [_tipTextLbl setTextColor:[UIColor colorWithRed:180.0f/255.0f green:182.0f/255.0f blue:189.0f/255.0f alpha:1.0f]]; // #B4B6BD
++        [_tipTextLbl setFont:[UIFont systemFontOfSize:WK_SYSTEM_TIP_FONT_SIZE]];
++        [_tipTextLbl setTextColor:[UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f]]; // #8A8A8E
          [_tipTextLbl setNumberOfLines:0];
          _tipTextLbl.lineBreakMode = NSLineBreakByWordWrapping;
  
+@@ -189,7 +191,7 @@
+     NSMutableParagraphStyle *style = [[NSParagraphStyle defaultParagraphStyle] mutableCopy];
+     style.lineBreakMode = NSLineBreakByWordWrapping;
+     style.alignment = NSTextAlignmentCenter;
+-   NSAttributedString *string = [[NSAttributedString alloc]initWithString:text attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:[WKApp shared].config.messageTipTimeFontSize], NSParagraphStyleAttributeName:style}];
++   NSAttributedString *string = [[NSAttributedString alloc]initWithString:text attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:WK_SYSTEM_TIP_FONT_SIZE], NSParagraphStyleAttributeName:style}];
+     CGSize size =  [string boundingRectWithSize:CGSizeMake(maxWidth, MAXFLOAT) options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading context:nil].size;
+     return size;
+ }
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKTimeHeaderView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKTimeHeaderView.m
 index 9e0c54b..43fd98b 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKTimeHeaderView.m
@@ -12868,6 +15043,218 @@ index 10a3fe5..ceca825 100644
      }
     
      if(self.messageModel.remoteExtra.isEdit) {
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKVoiceMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKVoiceMessageCell.m
+index 3d45a41..0730c23 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKVoiceMessageCell.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKVoiceMessageCell.m
+@@ -10,6 +10,40 @@
+ #import "WKBadgeView.h"
+ #import "WKAudioWaveformView.h"
+ #import <WuKongBase/WuKongBase-Swift.h>
++
++// 语音气泡：高 40（正文 24 + 上下边距 8+8）、最小宽 80（正文最小 56 + 左右边距 12+12）
++#define WK_VOICE_BUBBLE_HEIGHT 40.0f
++#define WK_VOICE_CONTENT_HEIGHT (WK_VOICE_BUBBLE_HEIGHT - 16.0f)
++#define WK_VOICE_CONTENT_MIN_WIDTH 56.0f
++#define WK_VOICE_ICON_WIDTH 14.0f
++#define WK_VOICE_ICON_HEIGHT 16.0f
++#define WK_VOICE_DURATION_FONT_SIZE 14.0f
++#define WK_VOICE_ICON_LEFT 4.0f
++#define WK_VOICE_ICON_DURATION_SPACE 6.0f
++
++// 播放三角（播放中显示暂停双竖线），自绘避免不同资源版本图标差异
++static UIImage *WKVoicePlayStateImage(BOOL playing, UIColor *color) {
++    CGSize size = CGSizeMake(WK_VOICE_ICON_WIDTH, WK_VOICE_ICON_HEIGHT);
++    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size];
++    return [renderer imageWithActions:^(UIGraphicsImageRendererContext * _Nonnull context) {
++        [color setFill];
++        if(playing) {
++            CGFloat barWidth = 4.0f;
++            UIBezierPath *leftBar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1.5f, 2.0f, barWidth, size.height - 4.0f) cornerRadius:1.0f];
++            [leftBar fill];
++            UIBezierPath *rightBar = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(size.width - 1.5f - barWidth, 2.0f, barWidth, size.height - 4.0f) cornerRadius:1.0f];
++            [rightBar fill];
++        }else {
++            UIBezierPath *path = [UIBezierPath bezierPath];
++            [path moveToPoint:CGPointMake(2.0f, 1.5f)];
++            [path addLineToPoint:CGPointMake(size.width - 1.0f, size.height/2.0f)];
++            [path addLineToPoint:CGPointMake(2.0f, size.height - 1.5f)];
++            [path closePath];
++            [path fill];
++        }
++    }];
++}
++
+ @interface WKVoiceMessageCell ()
+ @property(nonatomic, strong) UIImageView *voiceImageView;
+ @property(nonatomic, strong) UILabel *durationLabel;
+@@ -31,16 +65,17 @@
+ 
+ @implementation WKVoiceMessageCell
+ 
+++ (NSString *)durationText:(NSInteger)second {
++    NSInteger safeSecond = MAX(0, second);
++    return [NSString stringWithFormat:@"%02ld:%02ld", safeSecond/60, safeSecond%60];
++}
++
+ + (CGSize)contentSizeForMessage:(WKMessageModel *)model {
+     WKVoiceContent *voiceContent = (WKVoiceContent*)model.content;
+-    CGFloat value =
+-    2 * atan((voiceContent.second- 1) / 10.0) / M_PI;
+-    NSInteger audioContentMinWidth = (170);
+-    NSInteger audioContentMaxWidth = [WKApp shared].config.messageContentMaxWidth;
+-    NSInteger audioContentHeight = 50;
+-    return CGSizeMake(MIN((audioContentMaxWidth - audioContentMinWidth) * value +
+-                          audioContentMinWidth, audioContentMaxWidth),
+-                          audioContentHeight);
++    NSString *durationText = [self durationText:voiceContent.second];
++    CGFloat textWidth = ceil([durationText sizeWithAttributes:@{NSFontAttributeName:[UIFont systemFontOfSize:WK_VOICE_DURATION_FONT_SIZE]}].width);
++    CGFloat width = WK_VOICE_ICON_LEFT + WK_VOICE_ICON_WIDTH + WK_VOICE_ICON_DURATION_SPACE + textWidth + 8.0f;
++    return CGSizeMake(MAX(WK_VOICE_CONTENT_MIN_WIDTH, width), WK_VOICE_CONTENT_HEIGHT);
+ }
+ 
+ - (void)prepareForReuse {
+@@ -61,6 +96,8 @@
+     self.highlightedWaveformView.lim_height = self.audioWaveformWrapView.lim_height;
+     
+     self.highlightedWaveformView.maskView = self.maskWaveformView;
++    // 新样式：气泡内只保留播放三角 + 时长，不再绘制声波
++    self.audioWaveformWrapView.hidden = YES;
+ //    // 声音波纹图
+ //    self.voiceImageView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 20.0f, 20.0f)];
+ //    self.voiceImageView.animationDuration = 1.0;
+@@ -68,7 +105,8 @@
+ //
+     // 声音秒数
+     self.durationLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+-    self.durationLabel.font = [UIFont systemFontOfSize:10.0f];
++    self.durationLabel.font = [UIFont systemFontOfSize:WK_VOICE_DURATION_FONT_SIZE];
++    self.durationLabel.textAlignment = NSTextAlignmentLeft;
+     [self.messageContentView addSubview:self.durationLabel];
+ //
+ //    // 未读红点
+@@ -97,32 +135,19 @@
+ 
+ - (UIView *)playBtnBoxView {
+     if(!_playBtnBoxView) {
+-        _playBtnBoxView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 45.0f, 45.0f)];
+-        _playBtnBoxView.layer.masksToBounds = YES;
+-        _playBtnBoxView.layer.cornerRadius = _playBtnBoxView.lim_height/2.0f;
+-        [_playBtnBoxView setBackgroundColor:[UIColor whiteColor]];
++        _playBtnBoxView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WK_VOICE_ICON_WIDTH, WK_VOICE_ICON_HEIGHT)];
++        [_playBtnBoxView setBackgroundColor:[UIColor clearColor]];
+     }
+     return _playBtnBoxView;
+ }
+ - (UIImageView *)playIconImgView {
+     if(!_playIconImgView) {
+-        _playIconImgView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 24.0f, 24.0f)];
++        _playIconImgView = [[UIImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WK_VOICE_ICON_WIDTH, WK_VOICE_ICON_HEIGHT)];
++        _playIconImgView.contentMode = UIViewContentModeScaleAspectFit;
+     }
+     return _playIconImgView;
+ }
+ 
+--(UIImage*) getPlayIcon:(WKVoicePlayStatus)status {
+-    UIImage *img;
+-    if(status == WKVoicePlayStatusPlaying) {
+-        img = [self imageName:@"Conversation/Messages/PlayPause"];
+-        img = [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+-    }else {
+-        img = [self imageName:@"Conversation/Messages/PlayIcon"];
+-        img = [img imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+-    }
+-    return img;
+-}
+-
+ -(WKAudioWaveformView*) audioWaveformView {
+     if(!_audioWaveformView) {
+         _audioWaveformView = [[WKAudioWaveformView alloc] init];
+@@ -165,8 +190,6 @@
+     self.audioWaveformView.waveform = voiceContent.waveform;
+     
+     self.maskWaveformView.lim_height = self.audioWaveformView.lim_height;
+-    
+-    self.playIconImgView.image = [self getPlayIcon:self.messageModel.voicePlayStatus];
+    
+     if(model.voicePlayStatus == WKVoicePlayStatusPlaying || model.voicePlayStatus  == WKVoicePlayStatusPause) {
+         [UIView animateWithDuration:0.1 animations:^{
+@@ -194,8 +217,7 @@
+ //        }
+ //    }
+     NSInteger remainingSecond = voiceContent.second - self.messageModel.voiceCurrentSecond;
+-    self.durationLabel.text = [NSString
+-                               stringWithFormat:@"%02ld:%02ld", remainingSecond/60,remainingSecond%60];
++    self.durationLabel.text = [[self class] durationText:remainingSecond];
+     [self.durationLabel sizeToFit];
+     
+     if(self.messageModel.isSend) {
+@@ -203,15 +225,17 @@
+     }else{
+         [self setRecvStyle];
+     }
++    // 时长已展示在气泡内，隐藏气泡内的尾部时间
++    self.trailingView.hidden = YES;
+ 
+ }
+ 
+ -(void) setSendStyle {
+     self.highlightedWaveformView.tintColor = [UIColor whiteColor];
+     self.audioWaveformView.tintColor = [UIColor colorWithRed:255.0f/255.0f green:255.0f/255.0f blue:255.0f/255.0f alpha:0.5f];
+-    self.playIconImgView.tintColor = [WKApp shared].config.themeColor;
+-    [self.playBtnBoxView setBackgroundColor:[UIColor whiteColor]];
+-    self.durationLabel.textColor = [UIColor colorWithRed:255.0f/255.0f green:255.0f/255.0f blue:255.0f/255.0f alpha:0.5f];
++    self.playIconImgView.image = WKVoicePlayStateImage(self.messageModel.voicePlayStatus == WKVoicePlayStatusPlaying, [UIColor whiteColor]);
++    [self.playBtnBoxView setBackgroundColor:[UIColor clearColor]];
++    self.durationLabel.textColor = [UIColor whiteColor];
+ }
+ 
+ -(void) setRecvStyle {
+@@ -222,36 +246,23 @@
+         self.highlightedWaveformView.tintColor = [UIColor grayColor];
+         self.audioWaveformView.tintColor = [WKApp shared].config.themeColor;
+     }
+-    self.playIconImgView.tintColor = [UIColor whiteColor];
+-    [self.playBtnBoxView setBackgroundColor:[WKApp shared].config.themeColor];
++    // 播放三角：蓝 #3F74FC
++    self.playIconImgView.image = WKVoicePlayStateImage(self.messageModel.voicePlayStatus == WKVoicePlayStatusPlaying, [UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f]);
++    [self.playBtnBoxView setBackgroundColor:[UIColor clearColor]];
+     self.durationLabel.textColor = [WKApp shared].config.tipColor;
+ }
+ 
+ - (void)layoutSubviews {
+     [super layoutSubviews];
+     
+-    self.playBtnBoxView.lim_left = 0.0f;
+-    
++    self.playBtnBoxView.lim_left = WK_VOICE_ICON_LEFT;
+     self.playBtnBoxView.lim_centerY_parent = self.messageContentView;
+     
+-    self.playIconImgView.lim_centerY_parent = self.playBtnBoxView;
+-    self.playIconImgView.lim_centerX_parent = self.playBtnBoxView;
+-    
+-    CGFloat durationTop = 2.0f;
++    self.playIconImgView.lim_left = 0.0f;
++    self.playIconImgView.lim_top = 0.0f;
+     
+-   CGFloat waveformTop =  self.messageContentView.lim_height/2.0f - (self.audioWaveformView.lim_height + self.durationLabel.lim_height + durationTop)/2.0f;
+-    
+-    CGFloat waveformWrapLeft = 10.0f;
+-    
+-    self.audioWaveformWrapView.lim_width = self.messageContentView.lim_width - self.playBtnBoxView.lim_right - waveformWrapLeft;
+-    self.audioWaveformWrapView.lim_left = self.playBtnBoxView.lim_right+ waveformWrapLeft;
+-    self.audioWaveformWrapView.lim_top = waveformTop;
+-    
+-    self.audioWaveformView.frame = self.audioWaveformWrapView.bounds;
+-    self.highlightedWaveformView.frame = self.audioWaveformWrapView.bounds;
+-
+-    self.durationLabel.lim_top = self.audioWaveformWrapView.lim_bottom + durationTop;
+-    self.durationLabel.lim_left = self.audioWaveformWrapView.lim_left;
++    self.durationLabel.lim_left = self.playBtnBoxView.lim_right + WK_VOICE_ICON_DURATION_SPACE;
++    self.durationLabel.lim_centerY_parent = self.messageContentView;
+     
+ }
+ 
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.h
 new file mode 100644
 index 0000000..e53c567
@@ -13293,10 +15680,10 @@ index 0000000..8825ce4
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
 new file mode 100644
-index 0000000..93f2bda
+index 0000000..99880ba
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
-@@ -0,0 +1,716 @@
+@@ -0,0 +1,744 @@
 +#import "WKMiloNoteListVC.h"
 +#import "WKMiloNoteEditVC.h"
 +#import "WKMiloNoteUtil.h"
@@ -13337,6 +15724,25 @@ index 0000000..93f2bda
 +}
 +
 +#pragma mark - 笔记卡片
++
++// 取笔记内容里的第一张图片作为封面
++static UIImage *WKMiloNoteCoverImage(NSDictionary *note) {
++    NSDictionary *content = [WKMiloNoteUtil decodeContent:note[@"content"]];
++    NSArray *images = content[@"images"];
++    if(![images isKindOfClass:NSArray.class] || images.count == 0) {
++        return nil;
++    }
++    id firstImage = images.firstObject;
++    if(![firstImage isKindOfClass:NSString.class] || [firstImage length] == 0) {
++        return nil;
++    }
++    NSData *imageData = [[NSData alloc] initWithBase64EncodedString:firstImage options:NSDataBase64DecodingIgnoreUnknownCharacters];
++    UIImage *image = imageData.length > 0 ? [UIImage imageWithData:imageData] : nil;
++    if(!image && [[NSFileManager defaultManager] fileExistsAtPath:firstImage]) {
++        image = [UIImage imageWithContentsOfFile:firstImage];
++    }
++    return image;
++}
 +
 +@interface WKMiloNoteListCell : UITableViewCell
 +@property(nonatomic, strong) UIView *cardView;
@@ -13447,6 +15853,12 @@ index 0000000..93f2bda
 +    BOOL pinned = [note[@"pinned"] boolValue];
 +    [self.pinButton setImage:WKMiloNoteIcon(pinned ? @"pin.fill" : @"pin") forState:UIControlStateNormal];
 +    self.pinButton.tintColor = pinned ? [UIColor colorWithHexString:@"#FFB300"] : [UIColor colorWithHexString:@"#C7C9D1"];
++    // 有图片则用第一张图片填充封面，没有图片才显示灰底 + 图标
++    UIImage *coverImage = WKMiloNoteCoverImage(note);
++    self.coverImageView.image = coverImage;
++    self.coverImageView.backgroundColor = coverImage ? UIColor.clearColor : [UIColor colorWithHexString:@"#F2F3F5"];
++    self.coverImageView.contentMode = coverImage ? UIViewContentModeScaleAspectFill : UIViewContentModeCenter;
++    self.coverIconView.hidden = coverImage != nil;
 +}
 +
 +- (void)layoutSubviews {
@@ -13701,7 +16113,10 @@ index 0000000..93f2bda
 +
 +- (void)viewWillAppear:(BOOL)animated {
 +    [super viewWillAppear:animated];
++    // 每次回到列表页（从编辑页返回、切 tab 回来）都重新读取并刷新，
++    // 保证置顶/「…」操作后跨页看到的是最新状态
 +    [self loadNotes];
++    [self.tableView reloadData];
 +}
 +
 +#pragma mark - 数据
@@ -15046,7 +17461,7 @@ index d80397c..8c606f4 100644
  -(BOOL) isSystemAccount:(NSString*)uid;
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-index 07f43fa..f12ada3 100644
+index 07f43fa..d287534 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 @@ -30,10 +30,17 @@
@@ -15070,7 +17485,18 @@ index 07f43fa..f12ada3 100644
  #import "WKConversationListSelectVC.h"
  #import "WKSyncService.h"
  #import "WKNavigationManager.h"
-@@ -55,8 +62,6 @@
+@@ -42,7 +49,10 @@
+ #import "WKWebViewVC.h"
+ #import "WKCardContent.h"
+ #import "WKCardCell.h"
++#import "WKLocationContent.h"
++#import "WKLocationCell.h"
+ #import "WKUserInfoVC.h"
++#import "WKUserCardVC.h"
+ #import "WKMeInfoVC.h"
+ #import "WKMeItem.h"
+ #import "WKMePushSettingVC.h"
+@@ -55,8 +65,6 @@
  #import "WKHistorySplitTipContent.h"
  #import "WKMergeForwardContent.h"
  #import "WKMergeForwardCell.h"
@@ -15079,7 +17505,7 @@ index 07f43fa..f12ada3 100644
  #import "WKConversationAddItem.h"
  #import "WKConversationContext.h"
  #import <SDWebImageWebPCoder/SDWebImageWebPCoder.h>
-@@ -64,21 +69,13 @@
+@@ -64,21 +72,13 @@
  #import "WKScreenProtectionView.h"
  #import "WKMySettingManager.h"
  #import "WKConversationPosition.h"
@@ -15101,7 +17527,7 @@ index 07f43fa..f12ada3 100644
  #import "WKKeyboardService.h"
  #import <ZLPhotoBrowser/ZLPhotoBrowser-Swift.h>
  #import "WKSDWebImageDownloaderOperation.h"
-@@ -202,9 +199,6 @@ static WKApp *_instance;
+@@ -202,9 +202,6 @@ static WKApp *_instance;
      SDImageWebPCoder *webPCoder = [SDImageWebPCoder sharedCoder];
      [[SDImageCodersManager sharedManager] addCoder:webPCoder];
      
@@ -15111,7 +17537,7 @@ index 07f43fa..f12ada3 100644
      [SDImageCacheConfig defaultCacheConfig].maxMemoryCost = 400 * 1024 * 1024; // 400M
      
      SDWebImageDownloader.sharedDownloader.config.operationClass = WKSDWebImageDownloaderOperation.class;
-@@ -214,21 +208,20 @@ static WKApp *_instance;
+@@ -214,21 +211,21 @@ static WKApp *_instance;
  -(void) registerMessages {
      // 注册消息
      [self.messageRegitry registerCellClass:[WKTextMessageCell class] forMessageContentClass:[WKTextContent class]]; // 文本
@@ -15122,6 +17548,7 @@ index 07f43fa..f12ada3 100644
  //    [self.messageRegitry registerCellClass:[WKSystemMessageCell class] forMessageContentClass:[WKSystemContent class]]; // 系统消息
 -    [self.messageRegitry registerCellClass:[WKGIFMessageCell class] forMessageContentClass:[WKGIFContent class]]; // GIF消息
      [self.messageRegitry registerCellClass:[WKCardCell class] forMessageContentClass:[WKCardContent class]]; // 名片消息
++    [self.messageRegitry registerCellClass:[WKLocationCell class] forMessageContentClass:[WKLocationContent class]]; // 位置消息
       [self.messageRegitry registerCellClass:[WKTypingMessageCell class] forMessageContentClass:[WKTypingContent class]]; // 输入中...
      [self.messageRegitry registerCellClass:WKMergeForwardCell.class forMessageContentClass:WKMergeForwardContent.class];
 +    [self.messageRegitry registerCellClass:WKMiloVideoMessageCell.class forMessageContentClass:WKMiloVideoContent.class];
@@ -15136,7 +17563,7 @@ index 07f43fa..f12ada3 100644
  }
  
  -(void) traceConfig {
-@@ -264,13 +257,6 @@ static WKApp *_instance;
+@@ -264,13 +261,6 @@ static WKApp *_instance;
      return [[WKSwiftModuleManager shared] didContinue:userActivity restorationHandler:restorationHandler];
  }
  
@@ -15150,7 +17577,7 @@ index 07f43fa..f12ada3 100644
  -(void) appInit {
      
      // 配置api
-@@ -431,9 +417,6 @@ static WKApp *_instance;
+@@ -431,9 +421,6 @@ static WKApp *_instance;
      
      [self remoteConfig]; // 获取下远程配置
      
@@ -15160,7 +17587,7 @@ index 07f43fa..f12ada3 100644
      // 图片换成key设置
  //    [[SDWebImageManager sharedManager] setCacheKeyFilter:[[SDWebImageCacheKeyFilter alloc] initWithBlock:^NSString * _Nullable(NSURL * _Nonnull url) {
  //        return [url absoluteString];
-@@ -516,7 +499,6 @@ static WKApp *_instance;
+@@ -516,7 +503,6 @@ static WKApp *_instance;
          [[UIApplication sharedApplication]
           registerUserNotificationSettings:settings];
      }
@@ -15168,7 +17595,7 @@ index 07f43fa..f12ada3 100644
  }
  
  
-@@ -605,14 +587,7 @@ static WKApp *_instance;
+@@ -605,14 +591,7 @@ static WKApp *_instance;
  }
  
  -(void) logout {
@@ -15184,7 +17611,7 @@ index 07f43fa..f12ada3 100644
  }
  
  -(void) immediatelyLogout {
-@@ -629,9 +604,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -629,9 +608,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      if([WKApp shared].isLogined) {
          NSInteger unreadCount = [[WKConversationListVM shared] getAllUnreadCount];
             [[UIApplication sharedApplication] setApplicationIconBadgeNumber:unreadCount];
@@ -15194,7 +17621,7 @@ index 07f43fa..f12ada3 100644
      }else {
            [[UIApplication sharedApplication] setApplicationIconBadgeNumber:0];
      }
-@@ -925,6 +897,27 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -925,6 +901,27 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
  -(void) initPointMethods {
      
      __weak typeof(self) weakSelf = self;
@@ -15222,7 +17649,7 @@ index 07f43fa..f12ada3 100644
      
      [self setMethod:WKPOINT_SYNC_PROHIBITWORDS handler:^id _Nullable(id  _Nonnull param) {
          return WKProhibitwordsService.shared;
-@@ -1090,30 +1083,46 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1090,30 +1087,46 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          return item;
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
      
@@ -15284,7 +17711,7 @@ index 07f43fa..f12ada3 100644
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
      
      
-@@ -1123,36 +1132,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1123,36 +1136,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      } category:WKPOINT_CATEGORY_PANELCONTENT sort:4000];
     
      
@@ -15322,7 +17749,7 @@ index 07f43fa..f12ada3 100644
      // 更多面板
      [self setMethod:WKPOINT_PANEL_MORE handler:^id _Nullable(id  _Nonnull param) {
          id<WKConversationContext> context = param[@"context"];
-@@ -1172,38 +1152,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1172,38 +1156,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      } category:WKPOINT_CATEGORY_CONVERSATION_INPUT_TEXT_RESPOND];
      
      // ---------- 消息长按菜单 ----------
@@ -15361,7 +17788,7 @@ index 07f43fa..f12ada3 100644
      // 回复
      [self setMethod:WKPOINT_LONGMENUS_REPLY handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
-@@ -1287,7 +1235,8 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1287,7 +1239,8 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      // 转发
      [[WKApp shared] addMessageAllowForward:WK_TEXT];
      [[WKApp shared] addMessageAllowForward:WK_IMAGE];
@@ -15371,10 +17798,11 @@ index 07f43fa..f12ada3 100644
      [self setMethod:WKPOINT_LONGMENUS_FORWARD handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
          
-@@ -1341,6 +1290,32 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1341,14 +1294,40 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      
      
    
+-    // 个人资料
 +    // 收藏消息到 Milo 服务端
 +    [[WKApp shared] addMessageAllowFavorite:WK_TEXT];
 +    [[WKApp shared] addMessageAllowFavorite:WK_IMAGE];
@@ -15401,10 +17829,19 @@ index 07f43fa..f12ada3 100644
 +        }];
 +    } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:4500];
 +    
-     // 个人资料
++    // 个人资料（名片页：聊天/群聊点头像都进入此页）
      [self setMethod:WKPOINT_USER_INFO handler:^id _Nullable(id  _Nonnull param) {
          NSString *uid = param[@"uid"];
-@@ -1402,6 +1377,28 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+ //        if([uid isEqualToString:[WKApp shared].loginInfo.uid]) {
+ //            [[WKNavigationManager shared] pushViewController:[WKMeInfoVC new] animated:YES];
+ //            return nil;
+ //        }
+-        WKUserInfoVC *vc = [WKUserInfoVC new];
++        WKUserCardVC *vc = [WKUserCardVC new];
+         vc.uid = uid;
+         vc.vercode = param[@"vercode"]?:@"";
+         vc.fromChannel = param[@"channel"];
+@@ -1402,6 +1381,28 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          }];
      } category:WKPOINT_CATEGORY_SCAN_HANDLER];
      
@@ -15433,7 +17870,7 @@ index 07f43fa..f12ada3 100644
      // ---------- 最近会话列表的+  ----------
      
      [self setMethod:WKPOINT_CONVERSATION_ADD_STARTCHAT handler:^id _Nullable(id  _Nonnull param) {
-@@ -1424,12 +1421,20 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1424,12 +1425,20 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      
      
      // ---------- 我的  ----------
@@ -15459,7 +17896,7 @@ index 07f43fa..f12ada3 100644
      // 新消息通知
      [self setMethod:WKPOINT_ME_NEWMSGNOTICE handler:^id _Nullable(id  _Nonnull param) {
          return [WKMeItem initWithTitle:LLangW(@"新消息通知",weakSelf) icon:[weakSelf imageName:@"Me/Index/IconNotify"] onClick:^{
-@@ -1457,19 +1462,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1457,19 +1466,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      } category:WKPOINT_CATEGORY_ME sort:6000];
     
      
@@ -15479,7 +17916,7 @@ index 07f43fa..f12ada3 100644
  }
  
  #pragma mark - WKNetworkListenerDelegate
-@@ -1725,35 +1717,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1725,35 +1721,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_CHANNEL_AVATAR_UPDATE object:channel];
  }
  
@@ -21703,10 +24140,10 @@ index 10dc626..5b20a4f 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginView.m b/Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginView.m
-index 76341b7..a428ecd 100644
+index 76341b7..93a008b 100644
 --- a/Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginView.m
 +++ b/Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginView.m
-@@ -1,45 +1,70 @@
+@@ -1,45 +1,75 @@
  //
 -//  WKLogicView.m
 +//  WKLoginView.m
@@ -21747,6 +24184,11 @@ index 76341b7..a428ecd 100644
 -
 -// ---------- 底部相关 ----------
 +#import <M80AttributedLabel/M80AttributedLabel.h>
++
++/// tab 之间的间距
++static const CGFloat WKLoginTabSpacing = 40.0f;
++/// tab 行高度
++static const CGFloat WKLoginTabHeight = 26.0f;
 +
 +/// 协议勾选框图片
 +static UIImage *WKLoginCheckboxImage(BOOL selected) {
@@ -21809,7 +24251,7 @@ index 76341b7..a428ecd 100644
  
  @end
  
-@@ -48,227 +73,237 @@
+@@ -48,227 +78,250 @@
  - (id)initWithFrame:(CGRect)frame {
      self = [super initWithFrame:frame];
      if (!self) return nil;
@@ -21911,14 +24353,27 @@ index 76341b7..a428ecd 100644
 +
 +- (UIButton *)tabButtonWithTitle:(NSString *)title {
 +    UIFont *font = [UIFont systemFontOfSize:17.0f weight:UIFontWeightSemibold];
-+    CGFloat width = ceil([title sizeWithAttributes:@{NSFontAttributeName:font}].width);
-+    UIButton *btn = [[UIButton alloc] initWithFrame:CGRectMake(WKLoginSideMargin, self.layoutTop + 199.0f, width, 26.0f)];
++    CGFloat width = [self tabWidthForTitle:title font:font maxWidth:WKScreenWidth - WKLoginSideMargin * 2.0f];
++    UIButton *btn = [[UIButton alloc] initWithFrame:CGRectMake(WKLoginSideMargin, self.layoutTop + 199.0f, width, WKLoginTabHeight)];
 +    [btn setTitle:title forState:UIControlStateNormal];
 +    [[btn titleLabel] setFont:font];
 +    [btn setContentHorizontalAlignment:UIControlContentHorizontalAlignmentLeft];
 +    [btn setTitleColor:WKLoginColorPlaceholderText() forState:UIControlStateNormal];
 +    [btn setTitleColor:WKLoginColorPrimaryText() forState:UIControlStateSelected];
 +    return btn;
++}
++
++/// 按真实文字宽度计算 tab 宽度（中英文/长文案都不会重叠），超长文案按最大可用宽度截断
++- (CGFloat)tabWidthForTitle:(NSString *)title font:(UIFont *)font maxWidth:(CGFloat)maxWidth {
++    if(title.length == 0 || !font) {
++        return 0.0f;
++    }
++    CGRect rect = [title boundingRectWithSize:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)
++                                      options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
++                                   attributes:@{NSFontAttributeName: font}
++                                      context:nil];
++    CGFloat width = ceil(CGRectGetWidth(rect));
++    return (maxWidth > 0.0f) ? MIN(width, maxWidth) : width;
 +}
 +
 +- (UIView *)tabUnderlineView {
@@ -22025,22 +24480,10 @@ index 76341b7..a428ecd 100644
 -        _mobileBottomLineView = [[UIView alloc] initWithFrame:CGRectMake(20.0f, self.mobileBoxView.lim_height, WKScreenWidth-40.0f, 1)];
 -        _mobileBottomLineView.layer.backgroundColor = [WKApp shared].config.lineColor.CGColor;
 -
-+- (UITextField *)emailTextField {
-+    if(!_emailTextField) {
-+        _emailTextField = [[UITextField alloc] initWithFrame:CGRectMake(0.0f, 15.0f, WKScreenWidth - WKLoginSideMargin * 2.0f, 40.0f)];
-+        _emailTextField.font = [UIFont systemFontOfSize:17.0f];
-+        _emailTextField.textColor = WKLoginColorPrimaryText();
-+        _emailTextField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:LLang(@"请输入邮箱号") attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:17.0f],NSForegroundColorAttributeName:WKLoginColorPlaceholderText()}];
-+        _emailTextField.keyboardType = UIKeyboardTypeEmailAddress;
-+        _emailTextField.returnKeyType = UIReturnKeyNext;
-+        _emailTextField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-+        _emailTextField.delegate = self;
-+        [_emailTextField addTarget:self action:@selector(textFieldChanged:) forControlEvents:UIControlEventEditingChanged];
-     }
+-    }
 -    return _mobileBottomLineView;
-+    return _emailTextField;
- }
- 
+-}
+-
 -// ---------- 密码输入 ----------
 -
 -- (UIView *)passwordBoxView {
@@ -22055,18 +24498,10 @@ index 76341b7..a428ecd 100644
 -    if(!_passwordBottomLineView) {
 -        _passwordBottomLineView = [[UIView alloc] initWithFrame:CGRectMake(20.0f, self.passwordBoxView.lim_height, WKScreenWidth-40.0f, 1)];
 -        _passwordBottomLineView.layer.backgroundColor = [WKApp shared].config.lineColor.CGColor;
-+- (UILabel *)hintLabel {
-+    if(!_hintLabel) {
-+        _hintLabel = [[UILabel alloc] initWithFrame:CGRectMake(WKLoginSideMargin, self.layoutTop + 347.0f, WKScreenWidth - WKLoginSideMargin * 2.0f, 18.0f)];
-+        _hintLabel.text = LLang(@"若手机/邮箱尚未注册账号，则进入注册流程。");
-+        _hintLabel.font = [UIFont systemFontOfSize:13.0f];
-+        _hintLabel.textColor = WKLoginColorSecondaryText();
-+        _hintLabel.textAlignment = NSTextAlignmentCenter;
-     }
+-    }
 -    return _passwordBottomLineView;
-+    return _hintLabel;
- }
- 
+-}
+-
 -- (UITextField *)passwordTextField {
 -    if(!_passwordTextField) {
 -        _passwordTextField = [[UITextField alloc] initWithFrame:CGRectMake(20.0f, self.mobileBoxView.lim_height/2.0f - 20.0f, WKScreenWidth-20*2 - 32.0f, 40.0f)];
@@ -22089,10 +24524,22 @@ index 76341b7..a428ecd 100644
 -        [_eyeBtn setImageEdgeInsets:UIEdgeInsetsMake(height/4.0f, width, height/4.0f,  width)];
 -        [_eyeBtn addTarget:self action:@selector(passwordLookPressed:) forControlEvents:UIControlEventTouchUpInside];
 -       // [_eyeBtn setBackgroundColor:[UIColor redColor]];
--    }
++- (UITextField *)emailTextField {
++    if(!_emailTextField) {
++        _emailTextField = [[UITextField alloc] initWithFrame:CGRectMake(0.0f, 15.0f, WKScreenWidth - WKLoginSideMargin * 2.0f, 40.0f)];
++        _emailTextField.font = [UIFont systemFontOfSize:17.0f];
++        _emailTextField.textColor = WKLoginColorPrimaryText();
++        _emailTextField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:LLang(@"请输入邮箱号") attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:17.0f],NSForegroundColorAttributeName:WKLoginColorPlaceholderText()}];
++        _emailTextField.keyboardType = UIKeyboardTypeEmailAddress;
++        _emailTextField.returnKeyType = UIReturnKeyNext;
++        _emailTextField.autocapitalizationType = UITextAutocapitalizationTypeNone;
++        _emailTextField.delegate = self;
++        [_emailTextField addTarget:self action:@selector(textFieldChanged:) forControlEvents:UIControlEventEditingChanged];
+     }
 -    return _eyeBtn;
--}
--
++    return _emailTextField;
+ }
+ 
 -// ---------- 底部相关 ----------
 -
 -// 忘记密码
@@ -22103,7 +24550,14 @@ index 76341b7..a428ecd 100644
 -        [_forgetPwdBtn setTitleColor:[WKApp shared].config.themeColor forState:UIControlStateNormal];
 -        [[_forgetPwdBtn titleLabel] setFont:[UIFont systemFontOfSize:12.0f]];
 -        [_forgetPwdBtn addTarget:self action:@selector(forgetPwdPressed) forControlEvents:UIControlEventTouchUpInside];
--    }
++- (UILabel *)hintLabel {
++    if(!_hintLabel) {
++        _hintLabel = [[UILabel alloc] initWithFrame:CGRectMake(WKLoginSideMargin, self.layoutTop + 347.0f, WKScreenWidth - WKLoginSideMargin * 2.0f, 18.0f)];
++        _hintLabel.text = LLang(@"若手机/邮箱尚未注册账号，则进入注册流程。");
++        _hintLabel.font = [UIFont systemFontOfSize:13.0f];
++        _hintLabel.textColor = WKLoginColorSecondaryText();
++        _hintLabel.textAlignment = NSTextAlignmentCenter;
+     }
 -    return _forgetPwdBtn;
 -}
 -
@@ -22112,8 +24566,9 @@ index 76341b7..a428ecd 100644
 -    vc.country = self.country;
 -    vc.mobile = self.mobileTextField.text;
 -    [[WKNavigationManager shared] pushViewController:vc animated:YES];
--}
--
++    return _hintLabel;
+ }
+ 
 -// 登录
  - (UIButton *)loginBtn {
      if(!_loginBtn) {
@@ -22208,7 +24663,7 @@ index 76341b7..a428ecd 100644
  #pragma mark -- 公用方法
  
  - (void)setCountry:(NSString *)country {
-@@ -279,105 +314,159 @@
+@@ -279,105 +332,169 @@
  - (void)setMobile:(NSString *)mobile {
      _mobile = [mobile copy];
      self.mobileTextField.text = mobile;
@@ -22241,10 +24696,17 @@ index 76341b7..a428ecd 100644
 +    [[self.phoneTabBtn titleLabel] setFont:phoneFont];
 +    [[self.emailTabBtn titleLabel] setFont:emailFont];
 +
-+    CGFloat phoneWidth = ceil([[self.phoneTabBtn titleForState:UIControlStateNormal] sizeWithAttributes:@{NSFontAttributeName:phoneFont}].width);
-+    CGFloat emailWidth = ceil([[self.emailTabBtn titleForState:UIControlStateNormal] sizeWithAttributes:@{NSFontAttributeName:emailFont}].width);
-+    self.phoneTabBtn.frame = CGRectMake(WKLoginSideMargin, self.layoutTop + 199.0f, phoneWidth, 26.0f);
-+    self.emailTabBtn.frame = CGRectMake(CGRectGetMaxX(self.phoneTabBtn.frame) + 40.0f, self.layoutTop + 199.0f, emailWidth, 26.0f);
++    CGFloat availableWidth = WKScreenWidth - WKLoginSideMargin * 2.0f;
++    // 两个 tab + 间距不能超出可用宽度，超长文案内部截断
++    CGFloat maxTabWidth = MAX(0.0f, (availableWidth - WKLoginTabSpacing) / 2.0f);
++    CGFloat phoneWidth = [self tabWidthForTitle:[self.phoneTabBtn titleForState:UIControlStateNormal] font:phoneFont maxWidth:maxTabWidth];
++    CGFloat emailWidth = [self tabWidthForTitle:[self.emailTabBtn titleForState:UIControlStateNormal] font:emailFont maxWidth:maxTabWidth];
++    CGFloat tabTop = self.layoutTop + 199.0f;
++    // 左边距起，按实际文字宽度依次排列
++    CGFloat tabX = WKLoginSideMargin;
++    self.phoneTabBtn.frame = CGRectMake(tabX, tabTop, phoneWidth, WKLoginTabHeight);
++    tabX = CGRectGetMaxX(self.phoneTabBtn.frame) + WKLoginTabSpacing;
++    self.emailTabBtn.frame = CGRectMake(tabX, tabTop, emailWidth, WKLoginTabHeight);
 +
 +    self.countryBtn.hidden = !phone;
 +    self.downArrowView.hidden = !phone;
@@ -22253,8 +24715,11 @@ index 76341b7..a428ecd 100644
 +    self.emailTextField.hidden = phone;
 +
 +    UIButton *selectedTab = phone? self.phoneTabBtn : self.emailTabBtn;
-+    self.tabUnderlineView.lim_left = selectedTab.lim_left;
 +    self.tabUnderlineView.lim_top = self.layoutTop + 221.0f;
++    // 短横线按选中 tab 的实际宽度居中
++    CGPoint underlineCenter = self.tabUnderlineView.center;
++    underlineCenter.x = CGRectGetMidX(selectedTab.frame);
++    self.tabUnderlineView.center = underlineCenter;
 +
 +    [self refreshLoginBtnState];
 +}
@@ -22279,11 +24744,17 @@ index 76341b7..a428ecd 100644
 +
 +- (void)emailTabPressed {
 +    [self switchToAccountType:WKLoginAccountTypeEmail];
-+}
-+
+ }
+ 
+-// 密码那个小眼睛点击
+--(void) passwordLookPressed:(UIButton*)btn {
+-    btn.selected = !btn.selected;
+-    _passwordTextField.secureTextEntry = !btn.selected;
 +- (void)agreeCheckPressed {
 +    self.agreed = !self.agreed;
-+}
+ }
+-// 国家点击
+--(void) countryBtnPressed {
 +
 +- (void)setAgreed:(BOOL)agreed {
 +    _agreed = agreed;
@@ -22292,12 +24763,8 @@ index 76341b7..a428ecd 100644
 +
 +- (void)loginBtnPressed {
 +    [self submit];
- }
- 
--// 密码那个小眼睛点击
---(void) passwordLookPressed:(UIButton*)btn {
--    btn.selected = !btn.selected;
--    _passwordTextField.secureTextEntry = !btn.selected;
++}
++
 +- (void)submit {
 +    if(!self.agreed) {
 +        if(self.onAgreementNotConfirmed) {
@@ -22312,9 +24779,7 @@ index 76341b7..a428ecd 100644
 +    if(self.onContinue) {
 +        self.onContinue(self.account, self.accountType);
 +    }
- }
--// 国家点击
---(void) countryBtnPressed {
++}
 +
 +- (void)forgetPwdPressed {
 +    if(self.onForgetPassword) {
