@@ -38,7 +38,7 @@ jobs:
                   if idx >= 5:
                       break
                   try:
-                      key = storage.renditionKeyForName_hotSpot_(name, None)
+                      key = storage.renditionKeyForName_hotSpot_(name.UTF8String(), None)
                       if key is None:
                           continue
                       asset = storage.assetForKey_(key)
