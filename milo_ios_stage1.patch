@@ -2932,7 +2932,7 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..44ac13c 100644
+index 0d2c7bb..92ccb30 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 @@ -13,13 +13,33 @@
@@ -3229,8 +3229,12 @@ index 0d2c7bb..44ac13c 100644
 +        }
 +        if(![strongSelf.captureSession canAddOutput:strongSelf.movieOutput]) {
 +            [strongSelf finishWithVideoURL:nil coverPath:nil error:WKPanelCameraRecorderError(LLangW(@"无法初始化视频录制", strongSelf))];
-+            return;
-+        }
+             return;
+         }
+-        NSString *uid = uids[0];
+-        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:[[WKChannel alloc] initWith:uid channelType:WK_PERSON]];
+-        if(!channelInfo) {
+-            WKLogDebug(@"没有查到频道信息！");
 +        [strongSelf.captureSession addOutput:strongSelf.movieOutput];
 +        AVCaptureConnection *connection = [strongSelf.movieOutput connectionWithMediaType:AVMediaTypeVideo];
 +        if(connection.isVideoOrientationSupported) {
@@ -3242,8 +3246,8 @@ index 0d2c7bb..44ac13c 100644
 +        [strongSelf.captureSession startRunning];
 +        if(strongSelf.cancelled) {
 +            [strongSelf.captureSession stopRunning];
-+            return;
-+        }
+             return;
+         }
 +        dispatch_async(dispatch_get_main_queue(), ^{
 +            __strong typeof(weakSelf) innerSelf = weakSelf;
 +            if(!innerSelf || innerSelf.cancelled || innerSelf.finishing) {
@@ -3416,16 +3420,12 @@ index 0d2c7bb..44ac13c 100644
 +- (void)handleCameraLongPress:(UILongPressGestureRecognizer *)gesture {
 +    if(gesture.state == UIGestureRecognizerStateBegan) {
 +        if(self.videoRecorder) {
-             return;
-         }
--        NSString *uid = uids[0];
--        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:[[WKChannel alloc] initWith:uid channelType:WK_PERSON]];
--        if(!channelInfo) {
--            WKLogDebug(@"没有查到频道信息！");
++            return;
++        }
 +        UIView *parentView = [WKNavigationManager shared].topViewController.view;
 +        if(!parentView) {
-             return;
-         }
++            return;
++        }
 +        WKPanelCameraRecorder *recorder = [WKPanelCameraRecorder new];
 +        self.videoRecorder = recorder;
          __weak typeof(self) weakSelf = self;
@@ -3506,7 +3506,7 @@ index 0d2c7bb..44ac13c 100644
  }
  
  - (NSString *)title {
-@@ -257,3 +686,1063 @@
+@@ -257,3 +686,1066 @@
  
  @end
  
@@ -4218,7 +4218,10 @@ index 0d2c7bb..44ac13c 100644
 +    if(name.length == 0) {
 +        return nil;
 +    }
-+    CLLocationCoordinate2D coordinate = placemark.coordinate;
++    if(!placemark.location) {
++        return nil;
++    }
++    CLLocationCoordinate2D coordinate = placemark.location.coordinate;
 +    if(!CLLocationCoordinate2DIsValid(coordinate)) {
 +        return nil;
 +    }
