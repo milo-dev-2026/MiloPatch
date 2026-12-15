@@ -883,10 +883,22 @@ index cfeeb31..4b60e4a 100644
      channelInfo.channel = [[WKChannel alloc] initWith:resultDict[@"uid"] channelType:WK_PERSON];
      channelInfo.name = resultDict[@"name"];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.h
-index 6e11186..3094549 100644
+index 6e11186..2dd6849 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.h
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.h
-@@ -54,6 +54,10 @@ NS_ASSUME_NONNULL_BEGIN
+@@ -39,6 +39,11 @@ NS_ASSUME_NONNULL_BEGIN
+ 
+ @property(nonatomic,assign) BOOL needUpdate; // 是否需要更新在线状态
+ 
++@property(nonatomic,strong) NSMutableSet<NSString*> *hiddenUids; // 好友中处于隐身状态的uid集合（服务端下发）
++
++/// 刷新好友隐身名单（GET user/online/hidden），隐身的用户一律视为不在线
++-(void) refreshHiddenUids;
++
+ -(void) addDelegate:(id<WKOnlineStatusManagerDelegate>) delegate;
+ 
+ - (void)removeDelegate:(id<WKOnlineStatusManagerDelegate>) delegate;
+@@ -54,6 +59,10 @@ NS_ASSUME_NONNULL_BEGIN
  /// 如果频道在线状态需要更新则请求更新频道在线状态
  -(void) requestUpdateChannelOnlineStatusIfNeed;
  
@@ -898,10 +910,76 @@ index 6e11186..3094549 100644
  -(NSString*) onlineStatusTip:(WKChannelInfo*)channelInfo;
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.m
-index 07af4a6..a8fd009 100644
+index 07af4a6..a0905c2 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKOnlineStatusManager.m
-@@ -133,7 +133,30 @@ static WKOnlineStatusManager *_instance = nil;
+@@ -26,6 +26,13 @@
+ 
+ @property(nonatomic,strong) WKFriendAndMyDeviceOnlineStatusResp *friendAndMyDeviceOnlineStatusResp;
+ 
++/// 刷新好友隐身名单（GET user/online/hidden）
++/// @param completion 刷新结束（成功或失败都回调）后执行
++-(void) refreshHiddenUids:(void(^_Nullable)(void))completion;
++
++// 查询好友在线状态（隐身名单已刷新后执行）
++-(void) requestOnlineStatus;
++
+ @end
+ 
+ @implementation WKOnlineStatusManager
+@@ -87,6 +94,51 @@ static WKOnlineStatusManager *_instance = nil;
+     if(!self.needUpdate) {
+         return;
+     }
++    __weak typeof(self) weakSelf = self;
++    // 先刷新好友隐身名单，再查询在线状态
++    [self refreshHiddenUids:^{
++        [weakSelf requestOnlineStatus];
++    }];
++}
++
++// 刷新好友隐身名单：GET user/online/hidden
++-(void) refreshHiddenUids {
++    [self refreshHiddenUids:nil];
++}
++
++-(void) refreshHiddenUids:(void (^)(void))completion {
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] GET:@"user/online/hidden" parameters:nil].then(^(id responseObj) {
++        id uidsValue = nil;
++        if([responseObj isKindOfClass:NSDictionary.class]) {
++            NSDictionary *responseDict = (NSDictionary *)responseObj;
++            uidsValue = responseDict[@"uids"];
++            if(!uidsValue && [responseDict[@"data"] isKindOfClass:NSDictionary.class]) {
++                uidsValue = responseDict[@"data"][@"uids"];
++            }
++        }
++        NSMutableSet<NSString*> *hiddenUids = [NSMutableSet set];
++        if([uidsValue isKindOfClass:NSArray.class]) {
++            for(id uid in (NSArray *)uidsValue) {
++                if([uid isKindOfClass:NSString.class] && [(NSString *)uid length] > 0) {
++                    [hiddenUids addObject:(NSString *)uid];
++                }
++            }
++        }
++        weakSelf.hiddenUids = hiddenUids;
++        if(completion) {
++            completion();
++        }
++    }).catch(^(NSError *error) {
++        // 接口不可用时保留原有缓存
++        if(completion) {
++            completion();
++        }
++    });
++}
++
++// 查询好友在线状态
++-(void) requestOnlineStatus {
+     __weak typeof(self) weakSelf  = self;
+     // 查询所有在线频道
+     NSArray<WKChannelInfo*> *allOnlineChannelInfos = [[WKChannelInfoDB shared] queryChannelOnlines];
+@@ -133,7 +185,41 @@ static WKOnlineStatusManager *_instance = nil;
  }
  
  -(void) onConnectStatus:(WKConnectStatus)status reasonCode:(WKReason)reasonCode{
@@ -923,12 +1001,23 @@ index 07af4a6..a8fd009 100644
 +    if(channelInfo.channel.channelType != WK_PERSON) { // 只有个人频道有在线状态
 +        return NO;
 +    }
++    // 好友处于隐身状态时直接视为不在线
++    if(channelInfo.channel.channelId.length > 0 && [self.hiddenUids containsObject:channelInfo.channel.channelId]) {
++        return NO;
++    }
 +    // 以SDK内的最新频道信息为准，取不到时回退到传入的频道信息
 +    WKChannelInfo *existChannelInfo = [[WKSDK shared].channelManager getChannelInfo:channelInfo.channel];
 +    if(existChannelInfo) {
 +        return existChannelInfo.online;
 +    }
 +    return channelInfo.online;
++}
++
++-(NSMutableSet<NSString*>*) hiddenUids {
++    if(!_hiddenUids) {
++        _hiddenUids = [NSMutableSet set];
++    }
++    return _hiddenUids;
  }
  
  
@@ -1344,10 +1433,10 @@ index 0000000..328caff
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
 new file mode 100644
-index 0000000..4ae852e
+index 0000000..1a23a3a
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
-@@ -0,0 +1,892 @@
+@@ -0,0 +1,1011 @@
 +//
 +//  WKUserCardVC.m
 +//  WuKongBase
@@ -1425,7 +1514,12 @@ index 0000000..4ae852e
 +// 名片背景图
 +- (void)coverBgBtnPressed;
 +- (void)loadLocalCoverImage;
-+- (BOOL)saveLocalCoverImage:(UIImage *)image;
++- (BOOL)cacheLocalCoverImage:(UIImage *)image;
++// 从服务端拉取名片背景图（自己的名片与其他人的名片都按 uid 拉取）
++- (void)loadCloudCoverImage;
++- (void)applyCoverImageURL:(NSString *)urlString;
++- (void)uploadCoverImage:(UIImage *)image;
++- (NSString *)coverURLFromResponse:(id)result;
 +
 +@end
 +
@@ -1479,6 +1573,9 @@ index 0000000..4ae852e
 +    [self.cardVM loadPersonChannelInfo:self.uid completion:^{
 +        [weakSelf refreshUI];
 +    }];
++
++    // 背景图以云端为准
++    [self loadCloudCoverImage];
 +}
 +
 +- (void)viewDidLayoutSubviews {
@@ -1572,8 +1669,7 @@ index 0000000..4ae852e
 +    }
 +    self.footerView.hidden = [self isSelf];
 +    self.moreBtn.hidden = [self isSelf] || [self isFriend];
-+    // 只有查看自己的名片时才显示「更换背景」入口
-+    [self loadLocalCoverImage];
++    // 背景图由 loadCloudCoverImage 统一处理，这里只控制入口显隐
 +    self.coverBgBtn.hidden = ![self isSelf];
 +    [self rebuildFormSections];
 +    [self.formTableView reloadData];
@@ -1659,10 +1755,14 @@ index 0000000..4ae852e
 +    if(!image || ![self isSelf]) {
 +        return;
 +    }
-+    [self saveLocalCoverImage:image];
++    [self uploadCoverImage:image];
 +}
 +
-+- (BOOL)saveLocalCoverImage:(UIImage *)image {
++- (void)uploadCoverImage:(UIImage *)image {
++    if(!image.CGImage) {
++        [self.view showHUDWithHide:LLang(@"背景图保存失败")];
++        return;
++    }
 +    NSData *data = UIImageJPEGRepresentation(image, 0.9f);
 +    NSString *ext = @"jpg";
 +    if(data.length == 0) {
@@ -1670,7 +1770,118 @@ index 0000000..4ae852e
 +        ext = @"png";
 +    }
 +    if(data.length == 0) {
-+        [self.view showHUDWithHide:LLang(@"图片保存失败")];
++        [self.view showHUDWithHide:LLang(@"背景图保存失败")];
++        return;
++    }
++    NSString *fileName = [NSString stringWithFormat:@"cover_%@.%@", [[NSUUID UUID] UUIDString], ext];
++    NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:fileName];
++    if(![data writeToFile:tmpPath atomically:YES]) {
++        [self.view showHUDWithHide:LLang(@"背景图保存失败")];
++        return;
++    }
++    [self.view showHUD];
++    __weak typeof(self) weakSelf = self;
++    NSString *serverPath = [NSString stringWithFormat:@"/cover/%@.%@", [[NSUUID UUID] UUIDString], ext];
++    // 先上传图片拿到可访问的 url，再保存到服务端
++    [[WKAPIClient sharedClient] uploadChatFileDirect:serverPath localPath:tmpPath progress:nil completeCallback:^(NSString *remoteURL, NSError *error) {
++        if(error || remoteURL.length == 0) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [weakSelf.view hideHud];
++                [weakSelf.view showHUDWithHide:LLang(@"背景图保存失败")];
++            });
++            return;
++        }
++        [[WKAPIClient sharedClient] POST:@"user/cover" parameters:@{@"url": remoteURL}].then(^{
++            dispatch_async(dispatch_get_main_queue(), ^{
++                __strong typeof(weakSelf) self = weakSelf;
++                if(!self) {
++                    return;
++                }
++                [self.view hideHud];
++                // 保存成功后才更新界面，并同步一份本地缓存
++                [self cacheLocalCoverImage:image];
++                self.coverBgImgView.image = image;
++                self.coverBgImgView.hidden = NO;
++                self.coverMaskView.hidden = YES;
++                [self.view showHUDWithHide:LLang(@"背景已更新")];
++            });
++        }).catch(^(NSError *error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [weakSelf.view hideHud];
++                [weakSelf.view showHUDWithHide:LLang(@"背景图保存失败")];
++            });
++        });
++    }];
++}
++
++- (void)loadCloudCoverImage {
++    NSString *uid = WKUserCardString(self.uid);
++    if(uid.length == 0) {
++        [self loadLocalCoverImage];
++        return;
++    }
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] taskGET:@"user/cover" parameters:@{@"uid": uid} callback:^(NSError * _Nullable error, id  _Nullable result) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            __strong typeof(weakSelf) self = weakSelf;
++            if(!self) {
++                return;
++            }
++            NSString *coverUrl = error ? @"" : [self coverURLFromResponse:result];
++            if(coverUrl.length > 0) {
++                [self applyCoverImageURL:coverUrl];
++                return;
++            }
++            // 云端未设置背景图时用本地缓存兜底（仅本人名片）
++            [self loadLocalCoverImage];
++        });
++    }];
++}
++
++- (NSString *)coverURLFromResponse:(id)result {
++    if([result isKindOfClass:NSDictionary.class]) {
++        id data = result[@"data"];
++        if([data isKindOfClass:NSDictionary.class] && [data[@"url"] isKindOfClass:NSString.class]) {
++            return data[@"url"];
++        }
++        if([result[@"url"] isKindOfClass:NSString.class]) {
++            return result[@"url"];
++        }
++    }
++    return @"";
++}
++
++- (void)applyCoverImageURL:(NSString *)urlString {
++    NSURL *url = [[WKApp shared] getImageFullUrl:urlString];
++    if(!url) {
++        [self loadLocalCoverImage];
++        return;
++    }
++    __weak typeof(self) weakSelf = self;
++    [self.coverBgImgView lim_setImageWithURL:url completed:^(UIImage * _Nullable image, NSError * _Nullable error, SDImageCacheType cacheType, NSURL * _Nullable imageURL) {
++        __strong typeof(weakSelf) self = weakSelf;
++        if(!self) {
++            return;
++        }
++        if(image) {
++            self.coverBgImgView.hidden = NO;
++            self.coverMaskView.hidden = YES;
++        }else {
++            // 加载失败时回退渐变 / 本地缓存
++            [self loadLocalCoverImage];
++        }
++    }];
++}
++
++// 仅作本地缓存兜底，保存失败不提示（云端已保存成功）
++- (BOOL)cacheLocalCoverImage:(UIImage *)image {
++    NSData *data = UIImageJPEGRepresentation(image, 0.9f);
++    NSString *ext = @"jpg";
++    if(data.length == 0) {
++        data = UIImagePNGRepresentation(image);
++        ext = @"png";
++    }
++    if(data.length == 0) {
 +        return NO;
 +    }
 +    NSString *support = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
@@ -1682,20 +1893,17 @@ index 0000000..4ae852e
 +    NSString *fileName = [NSString stringWithFormat:@"cover_%@.%@", [[NSUUID UUID] UUIDString], ext];
 +    NSString *path = [dir stringByAppendingPathComponent:fileName];
 +    if(![data writeToFile:path atomically:YES]) {
-+        [self.view showHUDWithHide:LLang(@"图片保存失败")];
 +        return NO;
 +    }
 +    [[NSUserDefaults standardUserDefaults] setObject:path forKey:WKUserCardCoverImagePathKey];
 +    [[NSUserDefaults standardUserDefaults] synchronize];
-+    [self loadLocalCoverImage];
-+    [self.view showHUDWithHide:LLang(@"背景已更新")];
 +    return YES;
 +}
 +
 +- (void)loadLocalCoverImage {
 +    NSString *path = [[NSUserDefaults standardUserDefaults] stringForKey:WKUserCardCoverImagePathKey];
 +    UIImage *image = path.length > 0 ? [UIImage imageWithContentsOfFile:path] : nil;
-+    // 背景图仅本地生效（服务端暂无名片背景图上传接口），且只对自己名片展示
++    // 本地缓存仅在没有云端背景图时兜底，且只对自己名片展示
 +    if(image && ![self isSelf]) {
 +        image = nil;
 +    }
@@ -2715,10 +2923,10 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..b1b18ba 100644
+index 0d2c7bb..f84af2d 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-@@ -13,13 +13,32 @@
+@@ -13,13 +13,33 @@
  #import "WuKongBase.h"
  #import "WKConversationContext.h"
  #import "WKCardContent.h"
@@ -2728,6 +2936,7 @@ index 0d2c7bb..b1b18ba 100644
 +#import "WKMiloFavoriteVC.h"
 +#import "WKNavigationBar.h"
 +#import <CoreLocation/CoreLocation.h>
++#import <MapKit/MapKit.h>
 +#import <AVFoundation/AVFoundation.h>
 +#import "WKMiloVideoContent.h"
  @interface WKPanelDefaultFuncItem ()
@@ -2751,7 +2960,7 @@ index 0d2c7bb..b1b18ba 100644
  @implementation WKPanelDefaultFuncItem
  
  -(NSString*) sid {
-@@ -29,12 +48,25 @@
+@@ -29,12 +49,25 @@
  - (nonnull WKFuncItemButton *)itemButton:(WKConversationInputPanel*)inputPanel {
      self.inputPanel = inputPanel;
      WKFuncItemButton *btn = [[WKFuncItemButton alloc] init];
@@ -2778,7 +2987,7 @@ index 0d2c7bb..b1b18ba 100644
  -(void) onPressed:(WKFuncItemButton*)btn {
      [self.inputPanel switchPanel:[self panelID]];
  }
-@@ -78,7 +110,7 @@
+@@ -78,7 +111,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -2787,7 +2996,7 @@ index 0d2c7bb..b1b18ba 100644
  }
  
  - (NSString *)panelID {
-@@ -97,15 +129,20 @@
+@@ -97,15 +130,20 @@
  @end
  @implementation WKPanelMentionFuncItem
  
@@ -2810,7 +3019,7 @@ index 0d2c7bb..b1b18ba 100644
  }
  
  
-@@ -136,7 +173,7 @@
+@@ -136,7 +174,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -2819,7 +3028,7 @@ index 0d2c7bb..b1b18ba 100644
  }
  
  - (NSString *)panelID {
-@@ -164,7 +201,7 @@
+@@ -164,7 +202,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -2828,7 +3037,7 @@ index 0d2c7bb..b1b18ba 100644
  }
  
  -(void) onPressed:(UIButton*)btn {
-@@ -211,44 +248,435 @@
+@@ -211,44 +249,435 @@
      return @"apm.wukong.card";
  }
  
@@ -3003,8 +3212,12 @@ index 0d2c7bb..b1b18ba 100644
 +        AVCaptureDeviceInput *audioInput = microphone ? [AVCaptureDeviceInput deviceInputWithDevice:microphone error:&error] : nil;
 +        if(!audioInput || ![strongSelf.captureSession canAddInput:audioInput]) {
 +            [strongSelf finishWithVideoURL:nil coverPath:nil error:error ?: WKPanelCameraRecorderError(LLangW(@"当前设备无法使用麦克风", strongSelf))];
-+            return;
-+        }
+             return;
+         }
+-        NSString *uid = uids[0];
+-        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:[[WKChannel alloc] initWith:uid channelType:WK_PERSON]];
+-        if(!channelInfo) {
+-            WKLogDebug(@"没有查到频道信息！");
 +        [strongSelf.captureSession addInput:audioInput];
 +        if([strongSelf.captureSession canSetSessionPreset:AVCaptureSessionPresetHigh]) {
 +            strongSelf.captureSession.sessionPreset = AVCaptureSessionPresetHigh;
@@ -3024,8 +3237,8 @@ index 0d2c7bb..b1b18ba 100644
 +        [strongSelf.captureSession startRunning];
 +        if(strongSelf.cancelled) {
 +            [strongSelf.captureSession stopRunning];
-+            return;
-+        }
+             return;
+         }
 +        dispatch_async(dispatch_get_main_queue(), ^{
 +            __strong typeof(weakSelf) innerSelf = weakSelf;
 +            if(!innerSelf || innerSelf.cancelled || innerSelf.finishing) {
@@ -3151,18 +3364,14 @@ index 0d2c7bb..b1b18ba 100644
 +            if(strongSelf.captureSession.isRunning) {
 +                [strongSelf.captureSession stopRunning];
 +            }
-             return;
-         }
--        NSString *uid = uids[0];
--        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:[[WKChannel alloc] initWith:uid channelType:WK_PERSON]];
--        if(!channelInfo) {
--            WKLogDebug(@"没有查到频道信息！");
++            return;
++        }
 +        BOOL finished = !error || [error.userInfo[AVErrorRecordingSuccessfullyFinishedKey] boolValue];
 +        NSData *videoData = finished ? [NSData dataWithContentsOfURL:outputFileURL] : nil;
 +        if(videoData.length == 0) {
 +            [strongSelf finishWithVideoURL:nil coverPath:nil error:error ?: WKPanelCameraRecorderError(LLangW(@"录制时间过短，请重试", strongSelf))];
-             return;
-         }
++            return;
++        }
 +        NSString *coverPath = [strongSelf coverPathForVideoURL:outputFileURL];
 +        [strongSelf finishWithVideoURL:outputFileURL coverPath:coverPath error:nil];
 +    });
@@ -3288,7 +3497,7 @@ index 0d2c7bb..b1b18ba 100644
  }
  
  - (NSString *)title {
-@@ -257,3 +685,773 @@
+@@ -257,3 +686,861 @@
  
  @end
  
@@ -3426,27 +3635,6 @@ index 0d2c7bb..b1b18ba 100644
 +    return @"";
 +}
 +
-+// 顶部地图区域使用的静态地图（高德 staticmap，与位置消息缩略图同一套 Web 服务，不引入新依赖）
-+static NSString * WKPanelStaticMapURL(CLLocationCoordinate2D coordinate) {
-+    if(!CLLocationCoordinate2DIsValid(coordinate) || (coordinate.latitude == 0.0 && coordinate.longitude == 0.0)) {
-+        return @"";
-+    }
-+    NSURLComponents *components = [NSURLComponents new];
-+    components.scheme = @"https";
-+    components.host = @"restapi.amap.com";
-+    components.path = @"/v3/staticmap";
-+    NSString *location = [NSString stringWithFormat:@"%.6f,%.6f", coordinate.longitude, coordinate.latitude];
-+    components.queryItems = @[
-+        [NSURLQueryItem queryItemWithName:@"key" value:WKPanelAMapWebServiceKey],
-+        [NSURLQueryItem queryItemWithName:@"location" value:location],
-+        [NSURLQueryItem queryItemWithName:@"zoom" value:@"16"],
-+        [NSURLQueryItem queryItemWithName:@"size" value:@"520*400"],
-+        [NSURLQueryItem queryItemWithName:@"scale" value:@"2"],
-+        [NSURLQueryItem queryItemWithName:@"markers" value:[NSString stringWithFormat:@"mid,0x007AFF,A:%@", location]],
-+    ];
-+    return components.URL.absoluteString ?: @"";
-+}
-+
 +/// POI 列表行：主标题 16pt 深色、副标题 13pt 灰色，行高 56pt
 +@interface WKPanelLocationPOICell : UITableViewCell
 +
@@ -3500,13 +3688,13 @@ index 0d2c7bb..b1b18ba 100644
 +
 +@end
 +
-+@interface WKPanelLocationPickerVC : UIViewController<UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate>
++@interface WKPanelLocationPickerVC : UIViewController<UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, MKMapViewDelegate>
 +
 +@property(nonatomic,strong) CLLocation *currentLocation;
 +@property(nonatomic,copy) void(^onSelect)(WKLocationContent *content);
 +@property(nonatomic,strong) WKNavigationBar *navigationBar;
 +@property(nonatomic,strong) UIView *mapContainer;
-+@property(nonatomic,strong) UIImageView *mapImageView;
++@property(nonatomic,strong) MKMapView *mapView;
 +@property(nonatomic,strong) UIImageView *mapPinView;
 +@property(nonatomic,strong) UILabel *mapHintLabel;
 +@property(nonatomic,strong) UIView *searchBox;
@@ -3519,6 +3707,22 @@ index 0d2c7bb..b1b18ba 100644
 +@property(nonatomic,strong) NSURLSessionDataTask *searchTask;
 +@property(nonatomic,assign) NSUInteger requestSerial;
 +@property(nonatomic,strong) NSIndexPath *selectedIndexPath;
++@property(nonatomic,assign) BOOL mapCenterReady; // 地图中心是否已初始化
++@property(nonatomic,assign) BOOL mapCenterApplied; // 布局完成后是否已设置过地图中心
++@property(nonatomic,assign) BOOL mapMovingProgrammatically; // 代码触发的移动不重复搜索
++
++// 定位失败时使用的默认中心坐标（北京）
++- (CLLocationCoordinate2D)defaultMapCoordinate;
++// 首次进入：定位成功以当前位置为中心，失败用默认坐标
++- (void)applyInitialMapCoordinate;
++// 移动地图中心到指定坐标（不作为拖动处理，不重复搜索）
++- (void)moveMapToCoordinate:(CLLocationCoordinate2D)coordinate animated:(BOOL)animated;
++// 以指定坐标搜索周边位置
++- (void)searchPOIs:(NSString *)keyword coordinate:(CLLocationCoordinate2D)coordinate;
++// 拖动结束后按地图中心刷新列表
++- (void)refreshPOIsForMapCenter;
++// 搜索不可用时显示原有居中文案
++- (void)showMapHintForUnavailableSearch;
 +
 +@end
 +
@@ -3538,7 +3742,7 @@ index 0d2c7bb..b1b18ba 100644
 +    [self.view addSubview:self.navigationBar];
 +
 +    [self.view addSubview:self.mapContainer];
-+    [self.mapContainer addSubview:self.mapImageView];
++    [self.mapContainer addSubview:self.mapView];
 +    [self.mapContainer addSubview:self.mapHintLabel];
 +    [self.mapContainer addSubview:self.mapPinView];
 +
@@ -3551,7 +3755,6 @@ index 0d2c7bb..b1b18ba 100644
 +    [self.view addSubview:self.sendButton];
 +
 +    [self refreshSelectionAndMap];
-+    [self searchPOIs:@""];
 +}
 +
 +- (void)viewDidLayoutSubviews {
@@ -3581,7 +3784,7 @@ index 0d2c7bb..b1b18ba 100644
 +        mapHeight = MIN(mapHeight, maxMapHeight);
 +    }
 +    self.mapContainer.frame = CGRectMake(side, mapTop, MAX(0.0f, width-side*2.0f), mapHeight);
-+    self.mapImageView.frame = self.mapContainer.bounds;
++    self.mapView.frame = self.mapContainer.bounds;
 +    self.mapHintLabel.frame = self.mapContainer.bounds;
 +    self.mapPinView.frame = CGRectMake((self.mapContainer.bounds.size.width-32.0f)/2.0f,
 +                                       (self.mapContainer.bounds.size.height-32.0f)/2.0f,
@@ -3599,6 +3802,13 @@ index 0d2c7bb..b1b18ba 100644
 +    CGFloat tableHeight = MAX(0.0f, self.sendButton.frame.origin.y-8.0f-tableTop);
 +    self.tableView.frame = CGRectMake(side, tableTop, MAX(0.0f, width-side*2.0f), tableHeight);
 +    self.emptyLabel.frame = self.tableView.frame;
++
++    // 布局完成后再按真实尺寸初始化地图中心并加载周边位置
++    if(!self.mapCenterApplied && self.mapView.bounds.size.width > 0.0f && self.mapView.bounds.size.height > 0.0f) {
++        self.mapCenterApplied = YES;
++        [self applyInitialMapCoordinate];
++        [self searchPOIs:@""];
++    }
 +}
 +
 +#pragma mark - 子视图
@@ -3622,20 +3832,24 @@ index 0d2c7bb..b1b18ba 100644
 +    return _mapContainer;
 +}
 +
-+- (UIImageView *)mapImageView {
-+    if(!_mapImageView) {
-+        _mapImageView = [[UIImageView alloc] initWithFrame:CGRectZero];
-+        _mapImageView.contentMode = UIViewContentModeScaleAspectFill;
-+        _mapImageView.clipsToBounds = YES;
++- (MKMapView *)mapView {
++    if(!_mapView) {
++        _mapView = [[MKMapView alloc] initWithFrame:CGRectZero];
++        _mapView.delegate = self;
++        _mapView.rotateEnabled = NO;
++        _mapView.pitchEnabled = NO;
++        _mapView.showsUserLocation = NO;
 +    }
-+    return _mapImageView;
++    return _mapView;
 +}
 +
 +- (UIImageView *)mapPinView {
 +    if(!_mapPinView) {
 +        _mapPinView = [[UIImageView alloc] initWithFrame:CGRectZero];
 +        _mapPinView.contentMode = UIViewContentModeScaleAspectFit;
-+        _mapPinView.hidden = YES;
++        _mapPinView.userInteractionEnabled = NO;
++        // 定位针固定叠加在地图中心，不使用 annotation，避免跟随地图移动
++        _mapPinView.hidden = NO;
 +        if(@available(iOS 13.0, *)) {
 +            _mapPinView.image = [[UIImage systemImageNamed:@"mappin.circle.fill"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 +        }
@@ -3765,9 +3979,17 @@ index 0d2c7bb..b1b18ba 100644
 +}
 +
 +- (void)searchPOIs:(NSString *)keyword {
++    // 以地图中心坐标搜索，拖动地图后列表跟随中心点刷新
++    [self searchPOIs:keyword coordinate:self.mapView.centerCoordinate];
++}
++
++- (void)searchPOIs:(NSString *)keyword coordinate:(CLLocationCoordinate2D)coordinate {
 +    [self.searchTask cancel];
 +    self.requestSerial += 1;
 +    NSUInteger serial = self.requestSerial;
++    if(!CLLocationCoordinate2DIsValid(coordinate) || (coordinate.latitude == 0.0 && coordinate.longitude == 0.0)) {
++        coordinate = [self defaultMapCoordinate];
++    }
 +    [self.view showHUD];
 +
 +    NSURLComponents *components = [NSURLComponents new];
@@ -3783,23 +4005,16 @@ index 0d2c7bb..b1b18ba 100644
 +    if(keyword.length > 0) {
 +        [queryItems addObject:[NSURLQueryItem queryItemWithName:@"keywords" value:keyword]];
 +    }
-+    if(self.currentLocation) {
-+        NSString *location = [NSString stringWithFormat:@"%.6f,%.6f", self.currentLocation.coordinate.longitude, self.currentLocation.coordinate.latitude];
-+        [queryItems addObject:[NSURLQueryItem queryItemWithName:@"location" value:location]];
-+        if(keyword.length > 0) {
-+            [queryItems addObject:[NSURLQueryItem queryItemWithName:@"sortrule" value:@"distance"]];
-+        }
-+    }else if(keyword.length == 0) {
-+        [self.view hideHud];
-+        self.pois = @[];
-+        [self refreshSelectionAndMap];
-+        [self.view showMsg:LLang(@"定位不可用，请输入关键字搜索")];
-+        return;
++    NSString *location = [NSString stringWithFormat:@"%.6f,%.6f", coordinate.longitude, coordinate.latitude];
++    [queryItems addObject:[NSURLQueryItem queryItemWithName:@"location" value:location]];
++    if(keyword.length > 0) {
++        [queryItems addObject:[NSURLQueryItem queryItemWithName:@"sortrule" value:@"distance"]];
 +    }
 +    components.queryItems = queryItems;
 +    NSURL *url = components.URL;
 +    if(!url) {
 +        [self.view hideHud];
++        [self showMapHintForUnavailableSearch];
 +        return;
 +    }
 +
@@ -3826,6 +4041,10 @@ index 0d2c7bb..b1b18ba 100644
 +            weakSelf.selectedIndexPath = nil;
 +            weakSelf.pois = pois ?: @[];
 +            [weakSelf refreshSelectionAndMap];
++            if(searchError) {
++                // 搜索不可用时在地图中央显示原有提示文案
++                [weakSelf showMapHintForUnavailableSearch];
++            }
 +        });
 +    }];
 +    [self.searchTask resume];
@@ -3896,6 +4115,15 @@ index 0d2c7bb..b1b18ba 100644
 +    self.selectedIndexPath = indexPath;
 +    [tableView reloadData];
 +    [self updateMap];
++    // 选中列表项时地图移动到该点
++    if(indexPath.section == 0 && self.currentLocation) {
++        [self moveMapToCoordinate:self.currentLocation.coordinate animated:YES];
++    }else if(indexPath.section == 1 && indexPath.row < self.pois.count) {
++        CLLocationCoordinate2D coordinate = [self coordinateForPOI:self.pois[indexPath.row]];
++        if(CLLocationCoordinate2DIsValid(coordinate) && (coordinate.latitude != 0.0 || coordinate.longitude != 0.0)) {
++            [self moveMapToCoordinate:coordinate animated:YES];
++        }
++    }
 +    [self updateSendButton];
 +}
 +
@@ -3943,29 +4171,98 @@ index 0d2c7bb..b1b18ba 100644
 +}
 +
 +- (void)updateMap {
-+    CLLocationCoordinate2D coordinate = kCLLocationCoordinate2DMake(0.0, 0.0);
 +    BOOL hasCoordinate = NO;
 +    NSIndexPath *indexPath = self.selectedIndexPath;
-+    if(indexPath.section == 0 && self.currentLocation) {
-+        coordinate = self.currentLocation.coordinate;
++    if(indexPath && indexPath.section == 0 && self.currentLocation) {
 +        hasCoordinate = YES;
 +    }else if(indexPath && indexPath.section == 1 && indexPath.row < self.pois.count) {
-+        coordinate = [self coordinateForPOI:self.pois[indexPath.row]];
++        CLLocationCoordinate2D coordinate = [self coordinateForPOI:self.pois[indexPath.row]];
 +        hasCoordinate = CLLocationCoordinate2DIsValid(coordinate) && (coordinate.latitude != 0.0 || coordinate.longitude != 0.0);
 +    }
++    // 定位针固定显示在地图中心，选中项由地图移动体现
++    self.mapPinView.hidden = NO;
 +    if(!hasCoordinate) {
-+        self.mapImageView.image = nil;
-+        self.mapPinView.hidden = YES;
 +        self.mapHintLabel.text = self.currentLocation ? LLang(@"请选择位置") : LLang(@"定位失败，请输入关键字搜索");
 +        self.mapHintLabel.hidden = NO;
 +        return;
 +    }
 +    self.mapHintLabel.hidden = YES;
-+    self.mapPinView.hidden = NO;
-+    NSString *urlString = WKPanelStaticMapURL(coordinate);
-+    if(urlString.length > 0) {
-+        [self.mapImageView lim_setImageWithURL:[NSURL URLWithString:urlString] placeholderImage:nil];
++}
++
++#pragma mark - 地图
++
++// 定位失败时的默认中心坐标（北京）
++- (CLLocationCoordinate2D)defaultMapCoordinate {
++    return kCLLocationCoordinate2DMake(39.9087, 116.3975);
++}
++
++// 移动地图中心到指定坐标：代码触发的移动不重复搜索
++- (void)moveMapToCoordinate:(CLLocationCoordinate2D)coordinate animated:(BOOL)animated {
++    if(!CLLocationCoordinate2DIsValid(coordinate)) {
++        return;
 +    }
++    self.mapMovingProgrammatically = YES;
++    MKCoordinateRegion region = MKCoordinateRegionMakeWithDistance(coordinate, 800.0f, 800.0f);
++    if(self.mapView.bounds.size.width > 0.0f && self.mapView.bounds.size.height > 0.0f) {
++        region = [self.mapView regionThatFits:region];
++    }
++    [self.mapView setRegion:region animated:animated];
++    // 无论是否有回调，超时后都复位标记，避免后续拖动不再刷新
++    __weak typeof(self) weakSelf = self;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6f * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++        weakSelf.mapMovingProgrammatically = NO;
++    });
++}
++
++// 首次进入：定位成功以当前位置为中心，失败用默认坐标（不弹系统错误）
++- (void)applyInitialMapCoordinate {
++    if(self.mapCenterReady) {
++        return;
++    }
++    self.mapCenterReady = YES;
++    if(self.currentLocation) {
++        [self moveMapToCoordinate:self.currentLocation.coordinate animated:NO];
++        return;
++    }
++    [self moveMapToCoordinate:[self defaultMapCoordinate] animated:NO];
++    // 首次进入用 CoreLocation 获取当前位置并设置为中心
++    __weak typeof(self) weakSelf = self;
++    [[WKPanelLocationHelper shared] requestLocation:^(CLLocation * _Nullable location, NSError * _Nullable error) {
++        if(!location) {
++            // 定位失败保持默认坐标展示，不弹系统错误
++            return;
++        }
++        weakSelf.currentLocation = location;
++        [weakSelf moveMapToCoordinate:location.coordinate animated:NO];
++        [weakSelf refreshSelectionAndMap];
++        [weakSelf searchPOIs:weakSelf.searchField.text ?: @""];
++    }];
++}
++
++// 拖动结束后按地图中心坐标刷新下方列表
++- (void)refreshPOIsForMapCenter {
++    if(!CLLocationCoordinate2DIsValid(self.mapView.centerCoordinate)) {
++        return;
++    }
++    NSString *keyword = [self.searchField.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    [self searchPOIs:keyword ?: @""];
++}
++
++// 搜索不可用时，在地图中央显示原有提示文案
++- (void)showMapHintForUnavailableSearch {
++    self.mapPinView.hidden = NO;
++    self.mapHintLabel.text = self.currentLocation ? LLang(@"请选择位置") : LLang(@"定位失败，请输入关键字搜索");
++    self.mapHintLabel.hidden = NO;
++}
++
++#pragma mark - MKMapViewDelegate
++
++- (void)mapView:(MKMapView *)mapView regionDidChangeAnimated:(BOOL)animated {
++    if(self.mapMovingProgrammatically) {
++        return;
++    }
++    // 用户拖动结束，用中心坐标重新搜索
++    [self refreshPOIsForMapCenter];
 +}
 +
 +- (void)updateEmptyState {
@@ -4973,7 +5270,7 @@ index 0964bdc..b84a67c 100644
      }else{
          [self.emojiService recentEmoji:emoji];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
-index 6a50d5b..778fd1a 100644
+index 6a50d5b..f17e9ee 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
 @@ -7,16 +7,24 @@
@@ -5007,7 +5304,7 @@ index 6a50d5b..778fd1a 100644
  
  
  @interface WKEmojiInputChangeTextRespondResult : NSObject<WKInputChangeRespondResult>
-@@ -111,13 +119,60 @@
+@@ -111,13 +119,62 @@
  @end
  
  
@@ -5055,24 +5352,26 @@ index 6a50d5b..778fd1a 100644
 +
 +@property(nonatomic,strong) WKStickerContentView *favoriteContentView;
 +@property(nonatomic,strong) WKStickerContentView *stickerContentView;
-+
-+@property(nonatomic,strong) UIView *toolBar; // 底部工具条
  
 -@property(nonatomic,strong) WKTabPageView *tabPageVIew;
-+@property(nonatomic,strong) UIButton *sendBtn; // 发送按钮
++@property(nonatomic,strong) UIView *toolBar; // 底部工具条
  
 -@property(nonatomic,strong) NSArray<WKStickerContentView*> *panelContentNewList;
-+@property(nonatomic,strong) NSMutableArray<UIButton*> *toolButtons; // 工具条按钮
++@property(nonatomic,strong) UIButton *sendBtn; // 发送按钮
  
 -@property(nonatomic,strong) UIButton *stickerStoreBtn;
++@property(nonatomic,strong) NSMutableArray<UIButton*> *toolButtons; // 工具条按钮
++
 +// 打开系统相册，用于从相册添加自定义表情
 +-(void) presentStickerImagePicker;
-+// 保存自定义表情到沙盒（Library/Application Support/MiloCustomStickers）
-+-(BOOL) saveCustomStickerImage:(UIImage*)image;
++// 上传表情图片到云端并保存到「我的表情」（sticker/mine）
++-(void) uploadCustomStickerImage:(UIImage*)image;
++// 保存自定义表情到本地缓存目录（Library/Application Support/MiloCustomStickers），仅作云端不可用时的兜底
++-(BOOL) cacheCustomStickerImage:(UIImage*)image;
  
  @end
  
-@@ -126,181 +181,312 @@
+@@ -126,181 +183,364 @@
  -(instancetype) initWithContext:(id<WKConversationContext>)context {
      self = [super initWithContext:context];
      if (self) {
@@ -5423,7 +5722,7 @@ index 6a50d5b..778fd1a 100644
 +    if(!image) {
 +        return;
 +    }
-+    [self saveCustomStickerImage:image];
++    [self uploadCustomStickerImage:image];
  }
  
 --(UIImage*) imageName:(NSString*)name {
@@ -5433,16 +5732,11 @@ index 6a50d5b..778fd1a 100644
 -+(UIImage*) imageName:(NSString*)name {
 -    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
 -//    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
--}
--/**
-- tab数量
-- 
-- @param tabPageView <#tabPageView description#>
-- @return <#return value description#>
-- */
---(NSInteger) numOfTabPageView:(WKTabPageView*)tabPageView {
--    return self.panelContentNewList?self.panelContentNewList.count:0;
-+-(BOOL) saveCustomStickerImage:(UIImage*)image {
++- (void)uploadCustomStickerImage:(UIImage*)image {
++    if(!image.CGImage) {
++        [self showTip:LLang(@"添加表情失败")];
++        return;
++    }
 +    // 带透明通道（抠图表情）存 PNG，普通照片存 JPEG，避免文件过大
 +    CGImageAlphaInfo alphaInfo = CGImageGetAlphaInfo(image.CGImage);
 +    BOOL hasAlpha = (alphaInfo != kCGImageAlphaNone && alphaInfo != kCGImageAlphaNoneSkipLast && alphaInfo != kCGImageAlphaNoneSkipFirst);
@@ -5453,20 +5747,76 @@ index 6a50d5b..778fd1a 100644
 +        ext = hasAlpha ? @"jpg" : @"png";
 +    }
 +    if(data.length == 0) {
-+        [self showTip:LLang(@"图片保存失败")];
++        [self showTip:LLang(@"添加表情失败")];
++        return;
++    }
++    // 先写本地缓存，云端不可用时仍可展示
++    [self cacheCustomStickerImage:image];
++    NSString *fileName = [NSString stringWithFormat:@"sticker_%@.%@", [[NSUUID UUID] UUIDString], ext];
++    NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:fileName];
++    if(![data writeToFile:tmpPath atomically:YES]) {
++        [self showTip:LLang(@"添加表情失败")];
++        return;
++    }
++    UIView *hudView = [WKNavigationManager shared].topViewController.view;
++    [hudView showHUD];
++    __weak typeof(self) weakSelf = self;
++    NSString *serverPath = [NSString stringWithFormat:@"/sticker/%@.%@", [[NSUUID UUID] UUIDString], ext];
++    [[WKAPIClient sharedClient] uploadChatFileDirect:serverPath localPath:tmpPath progress:nil completeCallback:^(NSString *remoteURL, NSError *error) {
++        if(error || remoteURL.length == 0) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [hudView hideHud];
++                [weakSelf showTip:LLang(@"添加表情失败")];
++            });
++            return;
++        }
++        [[WKAPIClient sharedClient] POST:@"sticker/mine" parameters:@{
++            @"url": remoteURL,
++            @"width": @0,
++            @"height": @0,
++        }].then(^{
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [hudView hideHud];
++                [weakSelf.stickerContentView loadData];
++                [weakSelf showTip:LLang(@"已添加到表情")];
++            });
++        }).catch(^(NSError *error) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                [hudView hideHud];
++                [weakSelf showTip:LLang(@"添加表情失败")];
++            });
++        });
++    }];
+ }
+-/**
+- tab数量
+- 
+- @param tabPageView <#tabPageView description#>
+- @return <#return value description#>
+- */
+--(NSInteger) numOfTabPageView:(WKTabPageView*)tabPageView {
+-    return self.panelContentNewList?self.panelContentNewList.count:0;
++
++-(BOOL) cacheCustomStickerImage:(UIImage*)image {
++    if(!image.CGImage) {
++        return NO;
++    }
++    // 带透明通道（抠图表情）存 PNG，普通照片存 JPEG，避免文件过大
++    CGImageAlphaInfo alphaInfo = CGImageGetAlphaInfo(image.CGImage);
++    BOOL hasAlpha = (alphaInfo != kCGImageAlphaNone && alphaInfo != kCGImageAlphaNoneSkipLast && alphaInfo != kCGImageAlphaNoneSkipFirst);
++    NSData *data = hasAlpha ? UIImagePNGRepresentation(image) : UIImageJPEGRepresentation(image, 0.85f);
++    NSString *ext = hasAlpha ? @"png" : @"jpg";
++    if(data.length == 0) {
++        data = hasAlpha ? UIImageJPEGRepresentation(image, 0.85f) : UIImagePNGRepresentation(image);
++        ext = hasAlpha ? @"jpg" : @"png";
++    }
++    if(data.length == 0) {
 +        return NO;
 +    }
 +    NSString *dir = [WKStickerContentView customStickerDirectory];
 +    NSString *fileName = [NSString stringWithFormat:@"sticker_%@.%@", [[NSUUID UUID] UUIDString], ext];
 +    NSString *path = [dir stringByAppendingPathComponent:fileName];
-+    if(![data writeToFile:path atomically:YES]) {
-+        [self showTip:LLang(@"图片保存失败")];
-+        return NO;
-+    }
-+    // 刷新贴纸面板，显示刚添加的本地表情
-+    [self.stickerContentView loadData];
-+    [self showTip:LLang(@"已添加到表情")];
-+    return YES;
++    return [data writeToFile:path atomically:YES];
  }
  
 -// 发送按钮点击
@@ -5823,7 +6173,7 @@ index 4d9c2e6..0000000
 -
 -@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.h
-index 46d7365..cfe5088 100644
+index 46d7365..7d45a7c 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.h
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.h
 @@ -9,6 +9,13 @@
@@ -5850,17 +6200,17 @@ index 46d7365..cfe5088 100644
 +
  -(void) loadData;
  
-+/// 本地自定义表情目录（Library/Application Support/MiloCustomStickers）
++/// 本地自定义表情缓存目录（Library/Application Support/MiloCustomStickers），仅作云端不可用时的兜底
 ++(NSString*) customStickerDirectory;
 +
  @end
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
-index 8f3c06d..3248777 100644
+index 8f3c06d..1a64712 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
-@@ -6,12 +6,347 @@
+@@ -6,12 +6,389 @@
  //
  
  #import "WKStickerContentView.h"
@@ -5907,12 +6257,14 @@ index 8f3c06d..3248777 100644
 +@property(nonatomic,assign) BOOL sendLocked;
 +@property(nonatomic,assign) NSUInteger requestSerial;
 +
-+// 读取本地自定义表情（Library/Application Support/MiloCustomStickers）
++// 读取本地自定义表情缓存（Library/Application Support/MiloCustomStickers），仅云端不可用时兜底
 +- (NSArray<NSDictionary *> *)localCustomStickerItems;
-+// 合并本地表情与服务端贴纸后刷新列表
++// 以云端列表为准重建展示数据，云端为空时回退本地缓存
 +- (void)rebuildItems;
 +// 发送本地自定义表情（复用图片消息发送）
 +- (void)sendLocalStickerWithPath:(NSString *)path;
++// 发送云端自定义表情（下载后复用图片消息发送）
++- (void)sendCustomStickerWithURL:(NSString *)urlString;
 +
 +@end
 +
@@ -6011,6 +6363,9 @@ index 8f3c06d..3248777 100644
 +        if([result[@"items"] isKindOfClass:NSArray.class]) {
 +            return result[@"items"];
 +        }
++        if([result[@"list"] isKindOfClass:NSArray.class]) {
++            return result[@"list"];
++        }
 +    }
 +    return @[];
 +}
@@ -6058,18 +6413,17 @@ index 8f3c06d..3248777 100644
 +    self.requestSerial += 1;
 +    NSUInteger serial = self.requestSerial;
 +    self.loading = YES;
-+    // 先渲染本地自定义表情，避免等待网络
++    // 先渲染本地缓存，避免等待网络
 +    [self rebuildItems];
 +    self.statusLabel.hidden = YES;
 +    [self.indicator startAnimating];
-+    NSString *path = self.source == WKStickerContentViewSourceFavorite ? @"favorites" : @"stickers";
++    // 「贴纸」面板展示云端自定义表情（sticker/mine），收藏面板保持原有接口
++    NSString *path = self.source == WKStickerContentViewSourceFavorite ? @"favorites" : @"sticker/mine";
 +    NSDictionary *parameters = self.source == WKStickerContentViewSourceFavorite ? @{
 +        @"type": @3,
 +        @"page": @1,
 +        @"page_size": @100,
-+    } : @{
-+        @"category": self.category.length > 0 ? self.category : @"pack",
-+    };
++    } : nil;
 +    __weak typeof(self) weakSelf = self;
 +    [[WKAPIClient sharedClient] taskGET:path parameters:parameters callback:^(NSError * _Nullable error, id  _Nullable result) {
 +        dispatch_async(dispatch_get_main_queue(), ^{
@@ -6085,7 +6439,7 @@ index 8f3c06d..3248777 100644
 +                self.statusLabel.text = LLang(@"加载失败，点击重试");
 +                self.statusLabel.hidden = NO;
 +            }else if(self.items.count == 0) {
-+                self.statusLabel.text = self.source == WKStickerContentViewSourceFavorite ? LLang(@"暂无收藏表情") : LLang(@"暂无贴纸");
++                self.statusLabel.text = self.source == WKStickerContentViewSourceFavorite ? LLang(@"暂无收藏表情") : LLang(@"暂无表情，点击 + 添加");
 +                self.statusLabel.hidden = NO;
 +            }else {
 +                self.statusLabel.hidden = YES;
@@ -6139,12 +6493,12 @@ index 8f3c06d..3248777 100644
 +
 +- (void)rebuildItems {
 +    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
-+    NSArray<NSDictionary *> *localItems = [self localCustomStickerItems];
-+    if(localItems.count > 0) {
-+        [items addObjectsFromArray:localItems];
-+    }
 +    if(self.remoteItems.count > 0) {
++        // 展示以云端为准
 +        [items addObjectsFromArray:self.remoteItems];
++    }else {
++        // 云端暂无数据时用本地缓存兜底
++        [items addObjectsFromArray:[self localCustomStickerItems]];
 +    }
 +    self.items = items;
 +    [self.collectionView reloadData];
@@ -6168,6 +6522,39 @@ index 8f3c06d..3248777 100644
 +    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5f * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
 +        self.sendLocked = NO;
 +    });
++}
++
++- (void)sendCustomStickerWithURL:(NSString *)urlString {
++    if(self.sendLocked) {
++        return;
++    }
++    if(urlString.length == 0) {
++        return;
++    }
++    if(![self.context respondsToSelector:@selector(sendMessage:)]) {
++        return;
++    }
++    NSURL *url = [[WKApp shared] getImageFullUrl:urlString];
++    if(!url) {
++        return;
++    }
++    self.sendLocked = YES;
++    __weak typeof(self) weakSelf = self;
++    [[SDWebImageManager sharedManager] loadImageWithURL:url options:SDWebImageAllowInvalidSSLCertificates progress:nil completed:^(UIImage * _Nullable image, NSData * _Nullable data, NSError * _Nullable error, SDImageCacheType cacheType, BOOL finished, NSURL * _Nullable imageURL) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            __strong typeof(weakSelf) self = weakSelf;
++            if(!self) {
++                return;
++            }
++            if(image) {
++                // 复用现有图片消息发送方式，不新增消息类型
++                [self.context sendMessage:[WKImageContent initWithImage:image]];
++            }
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5f * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++                self.sendLocked = NO;
++            });
++        });
++    }];
 +}
 +
 +- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
@@ -6196,6 +6583,11 @@ index 8f3c06d..3248777 100644
 +    NSDictionary *item = self.items[indexPath.item];
 +    if([item[@"local"] boolValue]) {
 +        [self sendLocalStickerWithPath:item[@"url"]];
++        return;
++    }
++    if(self.source == WKStickerContentViewSourceSticker) {
++        // 云端自定义表情同样按图片消息发送
++        [self sendCustomStickerWithURL:item[@"url"]];
 +        return;
 +    }
 +    if(!self.onSelect) {
@@ -14947,10 +15339,10 @@ index 0000000..51a4696
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
-index 82a83c3..225d9ef 100644
+index 82a83c3..afc55fa 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
-@@ -7,6 +7,16 @@
+@@ -7,6 +7,24 @@
  
  #import "WKMeVC.h"
  #import "WKMeInfoVC.h"
@@ -14964,10 +15356,18 @@ index 82a83c3..225d9ef 100644
 +// 在线状态（是否隐身）本地持久化key
 +static NSString * const kMeOnlineStatusHiddenKey = @"WKMeOnlineStatusHidden";
 +
++// 在线状态云端接口（GET/POST user/online/state）
++@interface WKeHeader ()
++// 从服务端读取隐身状态，更新绿点与文案
++-(void) requestOnlineStatusFromServer;
++// 提交隐身状态到服务端，成功后才更新 UI 与本地缓存
++-(void) submitOnlineStatusHidden:(BOOL)hidden;
++@end
++
  @interface WKMeVC ()<WKChannelManagerDelegate>
  @property(nonatomic,strong) WKeHeader *meHeader;
  @end
-@@ -26,16 +36,19 @@
+@@ -26,21 +44,26 @@
      [super viewDidLoad];
      self.navigationBar.hidden = YES;
      self.viewModel = [WKMeVM new];
@@ -14992,7 +15392,14 @@ index 82a83c3..225d9ef 100644
  }
  
  - (void)viewDidAppear:(BOOL)animated {
-@@ -61,12 +74,21 @@
+     [super viewDidAppear:animated];
+     [self.meHeader reloadData];
++    // 页面出现时以服务端在线状态为准
++    [self.meHeader requestOnlineStatusFromServer];
+ }
+ 
+ 
+@@ -61,12 +84,21 @@
      self.title=title;
  }
  
@@ -15016,7 +15423,7 @@ index 82a83c3..225d9ef 100644
      }
      return _meHeader;
  }
-@@ -90,14 +112,73 @@
+@@ -90,14 +122,73 @@
  
  @end
  
@@ -15096,7 +15503,7 @@ index 82a83c3..225d9ef 100644
  
  @end
  @implementation WKeHeader
-@@ -105,11 +186,22 @@
+@@ -105,11 +196,22 @@
  -(instancetype) initWithFrame:(CGRect)frame {
      self = [super initWithFrame:frame];
      if(self) {
@@ -15121,7 +15528,7 @@ index 82a83c3..225d9ef 100644
          [self reloadData];
           [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(avatarUpdate:) name:WKNOTIFY_USER_AVATAR_UPDATE object:nil];
      }
-@@ -123,74 +215,284 @@
+@@ -123,74 +225,328 @@
  -(void) avatarUpdate:(NSNotification*)noti {
      NSDictionary *data = noti.object;
      if(data && data[@"uid"] && [[WKApp shared].loginInfo.uid isEqualToString:data[@"uid"]]) {
@@ -15373,13 +15780,57 @@ index 82a83c3..225d9ef 100644
 +    [[WKNavigationManager shared].topViewController presentViewController:alert animated:YES completion:nil];
 +}
 +
-+// 更新并持久化在线状态
++// 更新在线状态：以服务端为准，成功后写本地缓存并刷新，失败提示并回滚
 +-(void) updateOnlineStatusHidden:(BOOL)hidden {
-+    self.onlineStatusHidden = hidden;
-+    [[NSUserDefaults standardUserDefaults] setBool:hidden forKey:kMeOnlineStatusHiddenKey];
-+    [[NSUserDefaults standardUserDefaults] synchronize];
-+    // 服务端暂无在线状态设置接口，仅本地生效
-+    [self reloadOnlineStatus];
++    [self submitOnlineStatusHidden:hidden];
++}
++
++// 从服务端读取在线状态（GET user/online/state），读取失败时沿用本地兜底
++-(void) requestOnlineStatusFromServer {
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] GET:@"user/online/state" parameters:nil].then(^(id responseObj) {
++        id hiddenValue = nil;
++        if([responseObj isKindOfClass:NSDictionary.class]) {
++            NSDictionary *responseDict = (NSDictionary *)responseObj;
++            hiddenValue = responseDict[@"hidden"];
++            if(!hiddenValue && [responseDict[@"data"] isKindOfClass:NSDictionary.class]) {
++                hiddenValue = responseDict[@"data"][@"hidden"];
++            }
++        }
++        if(!hiddenValue) {
++            [weakSelf reloadOnlineStatus];
++            return;
++        }
++        BOOL hidden = [hiddenValue boolValue];
++        [[NSUserDefaults standardUserDefaults] setBool:hidden forKey:kMeOnlineStatusHiddenKey];
++        [[NSUserDefaults standardUserDefaults] synchronize];
++        [weakSelf reloadOnlineStatus];
++    }).catch(^(NSError *error) {
++        // 服务端不可用时保留本地兜底状态
++        [weakSelf reloadOnlineStatus];
++    });
++}
++
++// 提交在线状态（POST user/online/state）：成功后才更新 UI 与本地缓存，失败提示并回滚
++-(void) submitOnlineStatusHidden:(BOOL)hidden {
++    __weak typeof(self) weakSelf = self;
++    BOOL previousHidden = [[NSUserDefaults standardUserDefaults] boolForKey:kMeOnlineStatusHiddenKey];
++    [[WKAPIClient sharedClient] POST:@"user/online/state" parameters:@{@"hidden": hidden ? @(1) : @(0)}].then(^(id responseObj) {
++        [[NSUserDefaults standardUserDefaults] setBool:hidden forKey:kMeOnlineStatusHiddenKey];
++        [[NSUserDefaults standardUserDefaults] synchronize];
++        [weakSelf reloadOnlineStatus];
++        // 自身状态变化后让在线状态管理器重新拉取隐身名单，好友侧可尽快刷新
++        WKOnlineStatusManager *onlineStatusManager = [WKOnlineStatusManager shared];
++        [onlineStatusManager refreshHiddenUids];
++        onlineStatusManager.needUpdate = YES;
++        [onlineStatusManager requestUpdateChannelOnlineStatusIfNeed];
++    }).catch(^(NSError *error) {
++        // 失败回滚到切换前的状态
++        [[NSUserDefaults standardUserDefaults] setBool:previousHidden forKey:kMeOnlineStatusHiddenKey];
++        [[NSUserDefaults standardUserDefaults] synchronize];
++        [weakSelf reloadOnlineStatus];
++        [[WKNavigationManager shared].topViewController.view showMsg:LLang(@"状态切换失败")];
++    });
 +}
 +
 +- (void) loadAvatar {
@@ -15444,7 +15895,7 @@ index 82a83c3..225d9ef 100644
  }
  
  #pragma mark - 事件
-@@ -199,6 +501,19 @@
+@@ -199,6 +555,19 @@
      [[WKNavigationManager shared] pushViewController:[WKMeInfoVC new] animated:YES];
  }
  
