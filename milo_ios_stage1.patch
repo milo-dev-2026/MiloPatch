@@ -225,6 +225,130 @@ index cb15c05..0000000
 -        self.animatedStickerNode.stop()
 -    }
 -}
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKAudioWaveformView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKAudioWaveformView.m
+index 5cb20a6..caea6b1 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKAudioWaveformView.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKAudioWaveformView.m
+@@ -38,11 +38,16 @@
+ - (void)layoutSubviews {
+     [super layoutSubviews];
+     [self clear];
+-    if(self.waveform) {
+-        [self setupItems];
+-        [self updateItems];
++    if(!self.waveform || self.waveform.length == 0) {
++        return;
+     }
+-   
++    // 尺寸未确定时（首次布局/复用时frame为0）创建绘图上下文会触发UIKit断言并闪退
++    CGSize size = self.bounds.size;
++    if(size.width <= 0.0f || size.height <= 0.0f) {
++        return;
++    }
++    [self setupItems];
++    [self updateItems];
+ }
+ 
+ - (NSData *)waveform {
+@@ -83,19 +88,30 @@
+ 
+ 
+ -(NSInteger) waveformMaxNum {
+-    return self.frame.size.width/([self barWidth]+1);
++    CGFloat width = self.frame.size.width;
++    if(width <= 0.0f) {
++        return 0;
++    }
++    NSInteger num = (NSInteger)(width/([self barWidth]+1));
++    return num > 0 ? num : 0;
+ }
+ 
+ 
+ - (NSArray *)cutAudioData {
++    if(self.waveform.length == 0) {
++        return @[];
++    }
++    NSInteger waveformMaxNum = [self waveformMaxNum]; // 波纹数量
++    if(waveformMaxNum <= 0) {
++        return @[];
++    }
++    
+     NSMutableArray *filteredSamplesMA = [[NSMutableArray alloc]init];
+     
+-    Byte waveformBytes[self.waveform.length];
+-    [self.waveform getBytes:&waveformBytes length:self.waveform.length];
++    // 直接使用NSData内部指针，避免栈上变长数组在波形较大时栈溢出
++    const uint8_t *waveformBytes = self.waveform.bytes;
+     NSUInteger sampleCount = self.waveform.length;
+     
+-    NSInteger waveformMaxNum = [self waveformMaxNum]; // 波纹数量
+-    
+     uint8_t maxSample = 0;
+     
+ 
+@@ -140,7 +156,7 @@
+         }
+     }
+     //计算比例因子
+-    CGFloat scaleFactor = (self.frame.size.height)/maxSample;
++    CGFloat scaleFactor = maxSample > 0 ? (self.frame.size.height)/maxSample : 0.0f;
+     //对所有数据进行“缩放”
+     for (NSUInteger i = 0; i < filteredSamplesMA.count; i++) {
+         filteredSamplesMA[i] = @([filteredSamplesMA[i] integerValue] * scaleFactor);
+@@ -163,14 +179,20 @@
+ 
+ -(void) setupItems {
+     self.filerSamples = [self cutAudioData];//得到绘制数据
++    if(self.filerSamples.count == 0) {
++        return;
++    }
+     
+     // 计算音轨数组的平均值
+     double avg = 0;
+-    int sum = 0;
++    double sum = 0;
+     for (int i = 0; i < self.filerSamples.count; i++) {
+         sum += [self.filerSamples[i] intValue];
+     }
+-    avg = sum/self.filerSamples.count;
++    avg = sum/(double)self.filerSamples.count;
++    if(avg <= 0) {
++        avg = 1.0; // 全零波形时避免除零产生NaN
++    }
+     
+     for(int i = 0 ; i < self.filerSamples.count ; i++){
+         // 计算每组数据与平均值的差值
+@@ -215,9 +237,9 @@
+ 
+ - (void)updateItems
+ {
+-    UIGraphicsBeginImageContext(self.frame.size);
+-    
+-    for(int i=0; i < (self.itemArray.count); i++) {
++    // 只设置CAShapeLayer的路径，不需要图像上下文；原实现在尺寸为0时会触发UIKit断言导致闪退
++    NSInteger count = MIN((NSInteger)self.itemArray.count, (NSInteger)self.filerSamples.count);
++    for(int i=0; i < count; i++) {
+         
+         CAShapeLayer *itemLine = [self.itemArray objectAtIndex:i];
+         CGFloat barWidth = [self barWidth];
+@@ -225,17 +247,10 @@
+         CGFloat barHeight = self.filerSamples[i].floatValue;
+         
+         UIBezierPath *itemLinePath = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, self.frame.size.height - barHeight, 2.0f, barHeight) cornerRadius:1.0f];
+-//        y += x;
+-//        CGPoint point = CGPointMake(y, self.frame.size.height/2+([[self.filerSamples[i] objectAtIndex:i]intValue]+1)*z/2);
+-//        [itemLinePath moveToPoint:point];
+-//        CGPoint toPoint = CGPointMake(y, self.frame.size.height/2-([[self.levelArray objectAtIndex:i]intValue]+1)*z/2);
+-//        [itemLinePath addLineToPoint:toPoint];
+         
+-       
+         itemLine.path = [itemLinePath CGPath];
+         
+     }
+-    UIGraphicsEndImageContext();
+ }
+ 
+ - (NSMutableArray *)itemArray {
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKBadgeView.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKBadgeView.h
 index 16fb742..5567908 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKBadgeView.h
@@ -10428,6 +10552,25 @@ index 0000000..eb99b07
 +}
 +
 +@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Group/WKGroupQRCodeVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Group/WKGroupQRCodeVC.m
+index 1b52135..e57cc1c 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Group/WKGroupQRCodeVC.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Group/WKGroupQRCodeVC.m
+@@ -110,7 +110,13 @@
+ //截屏分享  传入想截屏的view(也可以是controller
+ //webview只能截当前屏幕-_-`,用其他的方法)
+ - (void)saveImageView {
+-  UIGraphicsBeginImageContextWithOptions(self.qrcodeBoxView.frame.size, NO, 0);
++  // 尺寸为0时创建绘图上下文会触发UIKit断言并闪退
++  CGSize contextSize = self.qrcodeBoxView.frame.size;
++  if(contextSize.width <= 0 || contextSize.height <= 0) {
++    [self.view showMsg:LLang(@"页面还未准备好，请稍后重试")];
++    return;
++  }
++  UIGraphicsBeginImageContextWithOptions(contextSize, NO, 0);
+   CGContextRef ctx = UIGraphicsGetCurrentContext();
+   [self.qrcodeBoxView.layer renderInContext:ctx];
+   // 这个是要分享图片的样式(自定义的)
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/InlineQuery/WKGifResultPanel.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/InlineQuery/WKGifResultPanel.h
 deleted file mode 100644
 index 15d5101..0000000
@@ -12774,6 +12917,25 @@ index c2c4204..853ead8 100644
      self.avatarImgView.lim_top = self.lim_height/2.0f - self.avatarImgView.lim_height/2.0f;
      self.avatarImgView.lim_left = self.valueView.lim_width - self.avatarImgView.lim_width;
  }
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeAvatarVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeAvatarVC.m
+index 13b62d5..72e01cf 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeAvatarVC.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeAvatarVC.m
+@@ -73,7 +73,13 @@
+         }];
+     }]];
+     [actionSheet addItem:[WKActionSheetButtonItem2 initWithTitle:LLang(@"保存图片") onClick:^{
+-        UIImageWriteToSavedPhotosAlbum(self.avatarImgView.avatarImgView.image, self, @selector(image:didFinishSavingWithError:contextInfo:), nil);
++        // 头像未加载完成时传nil给相册接口会直接崩溃
++        UIImage *avatarImage = self.avatarImgView.avatarImgView.image;
++        if(!avatarImage) {
++            [self.view showHUDWithHide:LLang(@"头像还未加载完成，请稍后重试")];
++            return;
++        }
++        UIImageWriteToSavedPhotosAlbum(avatarImage, self, @selector(image:didFinishSavingWithError:contextInfo:), nil);
+     }]];
+     [actionSheet show];
+ }
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
 index b439bd3..a0386bd 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
@@ -13214,10 +13376,10 @@ index c29e165..908bbd3 100644
                      @"onSwitch":^(BOOL on){
                          [[WKMySettingManager shared] newMsgNotice:on];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeQRCodeVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeQRCodeVC.m
-index 98c2499..d1653ca 100644
+index 98c2499..5472905 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeQRCodeVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeQRCodeVC.m
-@@ -4,93 +4,160 @@
+@@ -4,99 +4,172 @@
  //
  //  Created by tt on 2020/6/23.
  //
@@ -13419,7 +13581,20 @@ index 98c2499..d1653ca 100644
  }
  
  //截屏分享  传入想截屏的view(也可以是controller
-@@ -117,101 +184,105 @@
+ //webview只能截当前屏幕-_-`,用其他的方法)
+ - (void)saveImageView {
+-  UIGraphicsBeginImageContextWithOptions(self.qrcodeBoxView.frame.size, NO, 0);
++  // 尺寸为0时创建绘图上下文会触发UIKit断言并闪退
++  CGSize contextSize = self.qrcodeBoxView.frame.size;
++  if(contextSize.width <= 0 || contextSize.height <= 0) {
++    [self.view showMsg:LLang(@"页面还未准备好，请稍后重试")];
++    return;
++  }
++  UIGraphicsBeginImageContextWithOptions(contextSize, NO, 0);
+   CGContextRef ctx = UIGraphicsGetCurrentContext();
+   [self.qrcodeBoxView.layer renderInContext:ctx];
+   // 这个是要分享图片的样式(自定义的)
+@@ -117,101 +190,105 @@
    }
  }
  
@@ -13589,7 +13764,7 @@ index 98c2499..d1653ca 100644
      }
      return _activityView;
  }
-@@ -233,6 +304,4 @@
+@@ -233,6 +310,4 @@
  //    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
  }
  
