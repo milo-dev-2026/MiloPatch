@@ -3060,7 +3060,7 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..05229cd 100644
+index 0d2c7bb..9401038 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 @@ -13,13 +13,37 @@
@@ -3663,7 +3663,7 @@ index 0d2c7bb..05229cd 100644
  }
  
  - (NSString *)title {
-@@ -257,3 +715,1297 @@
+@@ -257,3 +715,1312 @@
  
  @end
  
@@ -3838,7 +3838,12 @@ index 0d2c7bb..05229cd 100644
 ++ (instancetype)searchWithKeyword:(NSString *)keyword coordinate:(CLLocationCoordinate2D)coordinate completion:(void(^)(NSArray<NSDictionary *> *pois, NSError *error))completion {
 +    static dispatch_once_t onceToken;
 +    dispatch_once(&onceToken, ^{
-+        [AMapServices sharedServices].apiKey = @"18fc1fe7d76180fe7ebde0ffdb6ddac0";
++        AMapServices *services = [AMapServices sharedServices];
++        // 高德合规要求：不设置隐私协议状态，SDK 不会真正发起检索，也不会有成功/失败回调，
++        // 表现就是页面一直转圈
++        [services updatePrivacyShow:AMapPrivacyShowStatusDidShow privacyInfo:AMapPrivacyInfoStatusDidContain];
++        [services updatePrivacyAgree:AMapPrivacyAgreeStatusDidAgree];
++        services.apiKey = @"18fc1fe7d76180fe7ebde0ffdb6ddac0";
 +    });
 +    WKPanelLocationSearch *search = [[self alloc] init];
 +    search.keyword = keyword ?: @"";
@@ -3852,6 +3857,16 @@ index 0d2c7bb..05229cd 100644
 +    if(self.cancelled) {
 +        return;
 +    }
++    // 超时兜底：任何情况下都不能让页面一直转圈
++    __weak typeof(self) weakSelf = self;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12.0f * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++        __strong typeof(weakSelf) self = weakSelf;
++        if(!self || self.cancelled) {
++            return;
++        }
++        NSError *error = [NSError errorWithDomain:@"WKLocationSearch" code:-1001 userInfo:nil];
++        [self finishWithPOIs:@[] error:error];
++    });
 +    self.searchAPI = [[AMapSearchAPI alloc] init];
 +    self.searchAPI.delegate = self;
 +    AMapGeoPoint *location = [AMapGeoPoint locationWithLatitude:self.coordinate.latitude longitude:self.coordinate.longitude];
@@ -13544,6 +13559,473 @@ index 0000000..02fadfa
 +}
 +
 +@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountDestroyVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountDestroyVC.h
+new file mode 100644
+index 0000000..4543d2b
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountDestroyVC.h
+@@ -0,0 +1,16 @@
++//
++//  WKAccountDestroyVC.h
++//  WuKongBase
++//
++//  注销账号：注销说明、用户协议及短信验证注销
++//
++
++#import "WuKongBase.h"
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKAccountDestroyVC : WKBaseVC
++
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountDestroyVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountDestroyVC.m
+new file mode 100644
+index 0000000..2a596e2
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountDestroyVC.m
+@@ -0,0 +1,439 @@
++//
++//  WKAccountDestroyVC.m
++//  WuKongBase
++//
++//  注销账号：注销说明、用户协议及短信验证注销
++//
++
++#import "WKAccountDestroyVC.h"
++#import "WKMeInputVC.h"
++#import "WKMeStyleKit.h"
++#import "UIColor+WK.h"
++#import "UIView+WK.h"
++
++#define kDestroyMargin          12.0f
++#define kDestroyButtonHeight    44.0f
++#define kDestroyButtonSpacing   20.0f
++#define kDestroyNumberDiameter  20.0f
++
++#define kDestroyBlueColor       [UIColor colorWithHexString:@"#2F6BFF"]
++#define kDestroyTitleColor      [UIColor colorWithHexString:@"#111111"]
++#define kDestroyTextColor       [UIColor colorWithHexString:@"#333333"]
++#define kDestroySubTextColor    [UIColor colorWithHexString:@"#8A8A8E"]
++#define kDestroySpecialColor    [UIColor colorWithHexString:@"#555555"]
++#define kDestroyRedColor        [UIColor colorWithHexString:@"#FF3B30"]
++#define kDestroyButtonGrayColor [UIColor colorWithHexString:@"#EDEDED"]
++
++@interface WKAccountDestroyVC () <UITextViewDelegate>
++
++@property(nonatomic,strong) UIScrollView *scrollView;
++
++@end
++
++@implementation WKAccountDestroyVC
++
++- (void)viewDidLoad {
++    [super viewDidLoad];
++    self.title = LLang(@"注销账号");
++    self.view.backgroundColor = [UIColor whiteColor];
++    self.navigationBar.backgroundColor = [UIColor whiteColor];
++    [self.view addSubview:self.scrollView];
++    [self setupContent];
++}
++
++- (NSString *)langTitle {
++    return LLang(@"注销账号");
++}
++
++- (void)viewConfigChange:(WKViewConfigChangeType)type {
++    [super viewConfigChange:type];
++    self.title = LLang(@"注销账号");
++    self.view.backgroundColor = [UIColor whiteColor];
++    self.navigationBar.backgroundColor = [UIColor whiteColor];
++    if(type == WKViewConfigChangeTypeLang) {
++        [self setupContent];
++    }
++}
++
++- (UIScrollView *)scrollView {
++    if(!_scrollView) {
++        _scrollView = [[UIScrollView alloc] initWithFrame:[self visibleRect]];
++        _scrollView.backgroundColor = [UIColor clearColor];
++        _scrollView.showsVerticalScrollIndicator = NO;
++        _scrollView.alwaysBounceVertical = YES;
++    }
++    return _scrollView;
++}
++
++#pragma mark - 页面内容
++
++- (void)setupContent {
++    [self.scrollView.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
++    CGFloat contentWidth = self.scrollView.lim_width > 0.0f ? self.scrollView.lim_width : WKScreenWidth;
++    CGFloat textWidth = contentWidth - kDestroyMargin*2.0f;
++    CGFloat y = 24.0f;
++
++    UILabel *accountTitleLbl = [WKMeStyleKit labelWithText:LLang(@"注销账号：")
++                                                      font:[UIFont boldSystemFontOfSize:17.0f]
++                                                     color:kDestroyTitleColor];
++    CGSize accountTitleSize = [accountTitleLbl sizeThatFits:CGSizeMake(textWidth, 24.0f)];
++    accountTitleLbl.frame = CGRectMake(kDestroyMargin, y, MIN(accountTitleSize.width, textWidth), 24.0f);
++    [self.scrollView addSubview:accountTitleLbl];
++
++    CGFloat accountX = CGRectGetMaxX(accountTitleLbl.frame) + 6.0f;
++    UILabel *accountLbl = [WKMeStyleKit labelWithText:[self displayAccount]
++                                                 font:[UIFont systemFontOfSize:17.0f]
++                                                color:kDestroyBlueColor];
++    accountLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++    accountLbl.frame = CGRectMake(accountX, y, MAX(contentWidth - kDestroyMargin - accountX, 0.0f), 24.0f);
++    [self.scrollView addSubview:accountLbl];
++    y = CGRectGetMaxY(accountTitleLbl.frame) + 20.0f;
++
++    NSString *introduction = [NSString stringWithFormat:LLang(@"账号注销是不可恢复的操作，请您仔细考虑，谨慎操作，操作前务必审慎阅读，充分理解以下内容。如您有任何疑问、意见和建议，可联系客服咨询，%@客服将给予您必要的协助。"), @"Milo"];
++    UILabel *introductionLbl = [self addMultilineText:introduction
++                                                 font:[UIFont systemFontOfSize:15.0f]
++                                                color:kDestroyTextColor
++                                          lineSpacing:6.0f
++                                                    y:y];
++    y = CGRectGetMaxY(introductionLbl.frame) + 30.0f;
++
++    UILabel *noticeTitleLbl = [self addMultilineText:LLang(@"注销须知：")
++                                                font:[UIFont boldSystemFontOfSize:16.0f]
++                                               color:kDestroyTitleColor
++                                         lineSpacing:0.0f
++                                                   y:y];
++    y = CGRectGetMaxY(noticeTitleLbl.frame) + 14.0f;
++
++    NSArray<NSDictionary *> *noticeItems = @[
++        @{
++            @"title":LLang(@"账号处于安全状态："),
++            @"desc":LLang(@"您的账号未被他人盗取，账号不存在被封禁等风险。"),
++        },
++        @{
++            @"title":LLang(@"全部财产均已结清："),
++            @"desc":LLang(@"账号内不存在已充值的相关财产。"),
++        },
++        @{
++            @"title":LLang(@"验证目前绑定的安全信息："),
++            @"desc":LLang(@"用于确认当前账号的身份归属情况。"),
++        },
++    ];
++    CGFloat noticeTextX = kDestroyMargin + kDestroyNumberDiameter + 12.0f;
++    CGFloat noticeTextWidth = contentWidth - kDestroyMargin - noticeTextX;
++    for(NSInteger i = 0; i < (NSInteger)noticeItems.count; i++) {
++        UILabel *numberLbl = [WKMeStyleKit labelWithText:[NSString stringWithFormat:@"%ld", (long)(i + 1)]
++                                                    font:[UIFont boldSystemFontOfSize:13.0f]
++                                                   color:[UIColor whiteColor]];
++        numberLbl.textAlignment = NSTextAlignmentCenter;
++        numberLbl.backgroundColor = kDestroyRedColor;
++        numberLbl.layer.cornerRadius = kDestroyNumberDiameter/2.0f;
++        numberLbl.layer.masksToBounds = YES;
++        numberLbl.frame = CGRectMake(kDestroyMargin, y + 1.0f, kDestroyNumberDiameter, kDestroyNumberDiameter);
++        [self.scrollView addSubview:numberLbl];
++
++        UILabel *titleLbl = [self addMultilineText:noticeItems[i][@"title"]
++                                              font:[UIFont boldSystemFontOfSize:15.0f]
++                                             color:kDestroyTextColor
++                                       lineSpacing:0.0f
++                                                 y:y
++                                               x:noticeTextX
++                                           width:noticeTextWidth];
++        UILabel *descLbl = [self addMultilineText:noticeItems[i][@"desc"]
++                                             font:[UIFont systemFontOfSize:14.0f]
++                                            color:kDestroySubTextColor
++                                      lineSpacing:4.0f
++                                                y:CGRectGetMaxY(titleLbl.frame) + 4.0f
++                                              x:noticeTextX
++                                          width:noticeTextWidth];
++        y = MAX(CGRectGetMaxY(descLbl.frame), CGRectGetMaxY(numberLbl.frame)) + 16.0f;
++    }
++    y += 10.0f;
++
++    UILabel *specialTitleLbl = [self addMultilineText:LLang(@"特别说明：")
++                                                 font:[UIFont boldSystemFontOfSize:16.0f]
++                                                color:kDestroyTitleColor
++                                          lineSpacing:0.0f
++                                                    y:y];
++    y = CGRectGetMaxY(specialTitleLbl.frame) + 16.0f;
++
++    NSArray<NSString *> *specialItems = @[
++        [NSString stringWithFormat:LLang(@"账号注销申请时即放弃该账号在%@聊天软件所有涉及相关数据，包括但不限于该账号的资产，权益，记录等一切内容，将视为你自愿放弃。"), @"Milo"],
++        LLang(@"账号成功注销后，你将无法登录"),
++        LLang(@"已成功注销的账号无法进行找回。"),
++    ];
++    CGFloat specialTextX = kDestroyMargin + 34.0f;
++    CGFloat specialTextWidth = contentWidth - kDestroyMargin - specialTextX;
++    for(NSInteger i = 0; i < (NSInteger)specialItems.count; i++) {
++        UILabel *numberLbl = [WKMeStyleKit labelWithText:[NSString stringWithFormat:@"%ld.", (long)(i + 1)]
++                                                    font:[UIFont systemFontOfSize:14.0f]
++                                                   color:kDestroySubTextColor];
++        numberLbl.frame = CGRectMake(kDestroyMargin, y, 24.0f, 20.0f);
++        [self.scrollView addSubview:numberLbl];
++
++        UILabel *textLbl = [self addMultilineText:specialItems[i]
++                                             font:[UIFont systemFontOfSize:14.0f]
++                                            color:kDestroySpecialColor
++                                      lineSpacing:4.0f
++                                                y:y
++                                              x:specialTextX
++                                          width:specialTextWidth];
++        y = CGRectGetMaxY(textLbl.frame) + 12.0f;
++    }
++    y += 16.0f;
++
++    UITextView *agreementTextView = [[UITextView alloc] initWithFrame:CGRectZero];
++    agreementTextView.attributedText = [self agreementAttributedString];
++    agreementTextView.backgroundColor = [UIColor clearColor];
++    agreementTextView.editable = NO;
++    agreementTextView.scrollEnabled = NO;
++    agreementTextView.selectable = YES;
++    agreementTextView.delegate = self;
++    agreementTextView.textContainerInset = UIEdgeInsetsZero;
++    agreementTextView.textContainer.lineFragmentPadding = 0.0f;
++    agreementTextView.dataDetectorTypes = UIDataDetectorTypeNone;
++    agreementTextView.linkTextAttributes = @{
++        NSForegroundColorAttributeName:kDestroyBlueColor,
++        NSUnderlineStyleAttributeName:@(NSUnderlineStyleSingle),
++    };
++    CGSize agreementSize = [agreementTextView sizeThatFits:CGSizeMake(textWidth, CGFLOAT_MAX)];
++    agreementTextView.frame = CGRectMake(kDestroyMargin, y, textWidth, ceil(agreementSize.height) + 2.0f);
++    [self.scrollView addSubview:agreementTextView];
++    y = CGRectGetMaxY(agreementTextView.frame) + 20.0f;
++
++    CGFloat buttonWidth = contentWidth*0.4f;
++    CGFloat buttonsWidth = buttonWidth*2.0f + kDestroyButtonSpacing;
++    CGFloat firstButtonX = (contentWidth - buttonsWidth)/2.0f;
++    UIButton *destroyBtn = [self buttonWithTitle:LLang(@"注销账号")
++                                     titleColor:kDestroyBlueColor
++                                backgroundColor:kDestroyButtonGrayColor
++                                          frame:CGRectMake(firstButtonX, y, buttonWidth, kDestroyButtonHeight)
++                                         action:@selector(destroyPressed)];
++    [self.scrollView addSubview:destroyBtn];
++
++    UIButton *thinkAgainBtn = [self buttonWithTitle:LLang(@"再想想")
++                                        titleColor:[UIColor whiteColor]
++                                   backgroundColor:kDestroyBlueColor
++                                             frame:CGRectMake(CGRectGetMaxX(destroyBtn.frame) + kDestroyButtonSpacing, y, buttonWidth, kDestroyButtonHeight)
++                                            action:@selector(thinkAgainPressed)];
++    [self.scrollView addSubview:thinkAgainBtn];
++    y = CGRectGetMaxY(thinkAgainBtn.frame) + 24.0f;
++
++    self.scrollView.contentSize = CGSizeMake(contentWidth, MAX(y, self.scrollView.lim_height));
++}
++
++- (UILabel *)addMultilineText:(NSString *)text
++                         font:(UIFont *)font
++                        color:(UIColor *)color
++                  lineSpacing:(CGFloat)lineSpacing
++                            y:(CGFloat)y {
++    return [self addMultilineText:text font:font color:color lineSpacing:lineSpacing y:y x:kDestroyMargin width:self.scrollView.lim_width - kDestroyMargin*2.0f];
++}
++
++- (UILabel *)addMultilineText:(NSString *)text
++                         font:(UIFont *)font
++                        color:(UIColor *)color
++                  lineSpacing:(CGFloat)lineSpacing
++                            y:(CGFloat)y
++                            x:(CGFloat)x
++                        width:(CGFloat)width {
++    UILabel *label = [WKMeStyleKit labelWithText:text font:font color:color];
++    label.numberOfLines = 0;
++    label.lineBreakMode = NSLineBreakByWordWrapping;
++    if(lineSpacing > 0.0f) {
++        NSMutableParagraphStyle *paragraphStyle = [[NSMutableParagraphStyle alloc] init];
++        paragraphStyle.lineSpacing = lineSpacing;
++        paragraphStyle.lineBreakMode = NSLineBreakByWordWrapping;
++        label.attributedText = [[NSAttributedString alloc] initWithString:text ?: @""
++                                                               attributes:@{
++                                                                   NSFontAttributeName:font,
++                                                                   NSForegroundColorAttributeName:color,
++                                                                   NSParagraphStyleAttributeName:paragraphStyle,
++                                                               }];
++    }
++    CGSize size = [label sizeThatFits:CGSizeMake(width, CGFLOAT_MAX)];
++    label.frame = CGRectMake(x, y, width, ceil(size.height));
++    [self.scrollView addSubview:label];
++    return label;
++}
++
++- (UIButton *)buttonWithTitle:(NSString *)title
++                   titleColor:(UIColor *)titleColor
++              backgroundColor:(UIColor *)backgroundColor
++                        frame:(CGRect)frame
++                       action:(SEL)action {
++    UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
++    button.frame = frame;
++    button.backgroundColor = backgroundColor;
++    button.layer.cornerRadius = kDestroyButtonHeight/2.0f;
++    button.layer.masksToBounds = YES;
++    button.titleLabel.font = [UIFont systemFontOfSize:16.0f weight:UIFontWeightMedium];
++    [button setTitle:title forState:UIControlStateNormal];
++    [button setTitleColor:titleColor forState:UIControlStateNormal];
++    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
++    return button;
++}
++
++- (NSAttributedString *)agreementAttributedString {
++    NSString *localizedText = LLang(@"轻按下方\"注销账号\"按钮，即表示你已阅读同意[《用户使用协议》]");
++    NSRange leftBracket = [localizedText rangeOfString:@"["];
++    NSRange rightBracket = [localizedText rangeOfString:@"]"];
++    NSMutableString *plainText = [localizedText mutableCopy];
++    NSRange linkRange = NSMakeRange(NSNotFound, 0);
++    if(leftBracket.location != NSNotFound && rightBracket.location != NSNotFound && rightBracket.location > leftBracket.location) {
++        linkRange = NSMakeRange(leftBracket.location, rightBracket.location - leftBracket.location - 1);
++        [plainText deleteCharactersInRange:rightBracket];
++        [plainText deleteCharactersInRange:leftBracket];
++    } else {
++        linkRange = [plainText rangeOfString:@"《用户使用协议》"];
++    }
++
++    NSMutableParagraphStyle *paragraphStyle = [[NSMutableParagraphStyle alloc] init];
++    paragraphStyle.lineSpacing = 2.0f;
++    paragraphStyle.lineBreakMode = NSLineBreakByWordWrapping;
++    NSMutableAttributedString *attributedText = [[NSMutableAttributedString alloc] initWithString:plainText
++                                                                                        attributes:@{
++        NSFontAttributeName:[UIFont systemFontOfSize:13.0f],
++        NSForegroundColorAttributeName:kDestroyTextColor,
++        NSParagraphStyleAttributeName:paragraphStyle,
++    }];
++    if(linkRange.location != NSNotFound && NSMaxRange(linkRange) <= plainText.length) {
++        [attributedText addAttributes:@{
++            NSForegroundColorAttributeName:kDestroyBlueColor,
++            NSUnderlineStyleAttributeName:@(NSUnderlineStyleSingle),
++            NSLinkAttributeName:[NSURL URLWithString:@"milo://user-agreement"],
++        } range:linkRange];
++    }
++    return attributedText;
++}
++
++#pragma mark - 当前账号
++
++- (NSString *)loginExtraValueForKey:(NSString *)key {
++    id value = [WKApp shared].loginInfo.extra[key];
++    if([value isKindOfClass:[NSString class]]) {
++        return value;
++    }
++    if([value isKindOfClass:[NSNumber class]]) {
++        return [value stringValue];
++    }
++    return @"";
++}
++
++- (NSString *)displayAccount {
++    NSString *phone = [self loginExtraValueForKey:@"phone"];
++    if(phone.length > 0) {
++        NSString *maskedPhone = phone;
++        if(phone.length > 7) {
++            maskedPhone = [NSString stringWithFormat:@"%@****%@", [phone substringToIndex:3], [phone substringFromIndex:phone.length - 4]];
++        } else if(phone.length > 4) {
++            maskedPhone = [NSString stringWithFormat:@"%@****%@", [phone substringToIndex:2], [phone substringFromIndex:phone.length - 2]];
++        } else {
++            maskedPhone = @"****";
++        }
++
++        NSString *zone = [self loginExtraValueForKey:@"zone"];
++        while([zone hasPrefix:@"0"]) {
++            zone = [zone substringFromIndex:1];
++        }
++        return zone.length > 0 ? [NSString stringWithFormat:@"+%@ %@", zone, maskedPhone] : maskedPhone;
++    }
++
++    NSArray<NSString *> *fallbackKeys = @[@"email", @"username", @"name"];
++    for(NSString *key in fallbackKeys) {
++        NSString *value = [self loginExtraValueForKey:key];
++        if(value.length > 0) {
++            return value;
++        }
++    }
++    return [WKApp shared].loginInfo.uid ?: @"";
++}
++
++#pragma mark - 用户协议
++
++- (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange interaction:(UITextItemInteraction)interaction {
++    [self openUserAgreement];
++    return NO;
++}
++
++- (void)openUserAgreement {
++    NSString *urlString = WKApp.shared.config.userAgreementUrl;
++    if(urlString.length == 0) {
++        return;
++    }
++    NSURL *url = [NSURL URLWithString:urlString];
++    if(!url) {
++        return;
++    }
++    WKWebViewVC *vc = [[WKWebViewVC alloc] init];
++    vc.url = url;
++    [WKNavigationManager.shared pushViewController:vc animated:YES];
++}
++
++#pragma mark - 注销账号
++
++- (void)thinkAgainPressed {
++    [[WKNavigationManager shared] popViewControllerAnimated:YES];
++}
++
++- (void)destroyPressed {
++    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LLang(@"注销账号")
++                                                                   message:LLang(@"账号注销后不可恢复，账号资料、资产及相关记录都将被删除。是否确认注销？")
++                                                            preferredStyle:UIAlertControllerStyleAlert];
++    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"取消") style:UIAlertActionStyleCancel handler:nil]];
++    __weak typeof(self) weakSelf = self;
++    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"确认注销") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
++        [weakSelf sendDestroyCode];
++    }]];
++    [self presentViewController:alert animated:YES completion:nil];
++}
++
++- (void)sendDestroyCode {
++    [self.view showHUD];
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] POST:@"user/sms/destroy" parameters:nil].then(^{
++        [weakSelf.view hideHud];
++        [weakSelf showDestroyCodeConfirmation];
++    }).catch(^(NSError *error) {
++        [weakSelf.view hideHud];
++        [weakSelf.view showHUDWithHide:error.domain];
++    });
++}
++
++- (void)showDestroyCodeConfirmation {
++    WKMeInputField *codeField = [WKMeInputField new];
++    codeField.placeholder = LLang(@"短信验证码");
++    codeField.keyboardType = UIKeyboardTypeNumberPad;
++
++    WKMeInputVC *vc = [[WKMeInputVC alloc] initWithInputTitle:LLang(@"二次确认") fields:@[codeField]];
++    vc.descText = LLang(@"验证码已发送到当前绑定手机。请输入验证码并再次确认注销。");
++    vc.confirmTitle = LLang(@"确认注销");
++
++    __weak typeof(self) weakSelf = self;
++    __weak WKMeInputVC *weakVC = vc;
++    vc.onConfirm = ^(NSArray<NSString *> *values) {
++        NSString *code = values.count > 0 ? values[0] : @"";
++        if(code.length == 0) {
++            [weakVC.view showHUDWithHide:LLang(@"请输入验证码")];
++            return;
++        }
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
++        [weakSelf destroyAccountWithCode:code];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++}
++
++- (void)destroyAccountWithCode:(NSString *)code {
++    [self.view showHUD];
++    __weak typeof(self) weakSelf = self;
++    NSString *encodedCode = [code stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: code;
++    [[WKAPIClient sharedClient] DELETE:[NSString stringWithFormat:@"user/destroy/%@", encodedCode] parameters:nil].then(^{
++        [weakSelf.view hideHud];
++        [[UIApplication sharedApplication].delegate.window showHUDWithHide:LLang(@"注销成功")];
++        [[WKApp shared] logout];
++    }).catch(^(NSError *error) {
++        [weakSelf.view hideHud];
++        [weakSelf.view showHUDWithHide:error.domain];
++    });
++}
++
++@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountOperationVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountOperationVC.h
 new file mode 100644
 index 0000000..a38a4b7
@@ -13895,7 +14377,7 @@ index 0000000..0482d63
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityListVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityListVC.m
 new file mode 100644
-index 0000000..8a3b13b
+index 0000000..487b4a3
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityListVC.m
 @@ -0,0 +1,205 @@
@@ -13913,7 +14395,7 @@ index 0000000..8a3b13b
 +#import "WKPasswordManageVC.h"
 +#import "WKBlacklistVC.h"
 +#import "WKDeviceManageVC.h"
-+#import "WKAccountOperationVC.h"
++#import "WKAccountDestroyVC.h"
 +#import "UIColor+WK.h"
 +#import "UIView+WK.h"
 +
@@ -14093,7 +14575,7 @@ index 0000000..8a3b13b
 +            vc = [WKDeviceManageVC new];
 +            break;
 +        case WKAccountSecurityRowTypeDestroyAccount:
-+            vc = [WKAccountOperationVC new];
++            vc = [WKAccountDestroyVC new];
 +            break;
 +        default:
 +            break;
@@ -17106,7 +17588,7 @@ index 0000000..51a4696
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
-index 82a83c3..b5f4891 100644
+index 82a83c3..9dcebf3 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeVC.m
 @@ -6,7 +6,26 @@
@@ -17295,7 +17777,7 @@ index 82a83c3..b5f4891 100644
          [self reloadData];
           [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(avatarUpdate:) name:WKNOTIFY_USER_AVATAR_UPDATE object:nil];
      }
-@@ -123,74 +224,324 @@
+@@ -123,74 +224,322 @@
  -(void) avatarUpdate:(NSNotification*)noti {
      NSDictionary *data = noti.object;
      if(data && data[@"uid"] && [[WKApp shared].loginInfo.uid isEqualToString:data[@"uid"]]) {
@@ -17502,8 +17984,6 @@ index 82a83c3..b5f4891 100644
 +    // VIP 昵称紫色高亮
 +    self.nameLbl.textColor = isVIP ? [UIColor colorWithRed:166.0f/255.0f green:76.0f/255.0f blue:224.0f/255.0f alpha:1.0f] : WKApp.shared.config.defaultTextColor;
 +
-+    [self.nameLbl setTextColor:[WKApp shared].config.defaultTextColor];
-+
 +    [self reloadOnlineStatus];
 +
 +    [self setNeedsLayout];
@@ -17658,7 +18138,7 @@ index 82a83c3..b5f4891 100644
  }
  
  #pragma mark - 事件
-@@ -199,6 +550,19 @@
+@@ -199,6 +548,19 @@
      [[WKNavigationManager shared] pushViewController:[WKMeInfoVC new] animated:YES];
  }
  
@@ -22850,10 +23330,10 @@ index 0000000..73c5769
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
 new file mode 100644
-index 0000000..61b6f63
+index 0000000..21b1ff0
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,255 @@
 +#import "WKMiloNoteMessageCell.h"
 +#import "WKMiloNoteContent.h"
 +#import "WKMiloNoteEditVC.h"
@@ -22864,6 +23344,19 @@ index 0000000..61b6f63
 +
 +static const CGFloat WKMiloNoteCardWidth = 240.0f;
 +static const CGFloat WKMiloNoteCardHeight = 140.0f;
++static const CGFloat WKMiloNoteCardCoverHeight = 132.0f;
++static const CGFloat WKMiloNoteCardCoverExtraHeight = 124.0f;
++
++static NSString *WKMiloNoteCoverValue(WKMiloNoteContent *content) {
++    NSString *cover = [content.cover isKindOfClass:NSString.class] ? content.cover : @"";
++    if (cover.length > 0) return cover;
++    NSString *body = [content.noteBody isKindOfClass:NSString.class] ? content.noteBody : @"";
++    NSArray *images = [WKMiloNoteUtil decodeContent:body][@"images"];
++    if ([images isKindOfClass:NSArray.class] && [images.firstObject isKindOfClass:NSString.class]) {
++        return images.firstObject;
++    }
++    return @"";
++}
 +
 +@interface WKMiloNoteMessageCell ()
 +@property(nonatomic,strong) UILabel *noteFlagLabel;
@@ -22878,7 +23371,14 @@ index 0000000..61b6f63
 +@implementation WKMiloNoteMessageCell
 +
 ++ (CGSize)contentSizeForMessage:(WKMessageModel *)model {
-+    return CGSizeMake(WKMiloNoteCardWidth, WKMiloNoteCardHeight);
++    CGFloat height = WKMiloNoteCardHeight;
++    if ([model.content isKindOfClass:WKMiloNoteContent.class]) {
++        NSString *cover = WKMiloNoteCoverValue((WKMiloNoteContent *)model.content);
++        if (cover.length > 0 && ([WKMiloNoteUtil isRemoteImageValue:cover] || [WKMiloNoteUtil imageFromValue:cover])) {
++            height += WKMiloNoteCardCoverExtraHeight;
++        }
++    }
++    return CGSizeMake(WKMiloNoteCardWidth, height);
 +}
 +
 ++ (BOOL)hiddenBubble {
@@ -22951,7 +23451,7 @@ index 0000000..61b6f63
 +        _noteCoverImageView = [UIImageView new];
 +        _noteCoverImageView.contentMode = UIViewContentModeScaleAspectFill;
 +        _noteCoverImageView.clipsToBounds = YES;
-+        _noteCoverImageView.layer.cornerRadius = 6.0f;
++        _noteCoverImageView.layer.cornerRadius = 8.0f;
 +        _noteCoverImageView.layer.masksToBounds = YES;
 +        _noteCoverImageView.backgroundColor = [UIColor colorWithRed:244.0f/255.0f green:244.0f/255.0f blue:246.0f/255.0f alpha:1.0f];
 +    }
@@ -22970,13 +23470,7 @@ index 0000000..61b6f63
 +    }
 +    self.noteTitleLabel.text = noteTitle;
 +    NSString *noteBody = [content.noteBody isKindOfClass:NSString.class] ? content.noteBody : @"";
-+    NSString *cover = [content.cover isKindOfClass:NSString.class] ? content.cover : @"";
-+    if (cover.length == 0) {
-+        NSArray *images = [WKMiloNoteUtil decodeContent:noteBody][@"images"];
-+        if ([images isKindOfClass:NSArray.class] && [images.firstObject isKindOfClass:NSString.class]) {
-+            cover = images.firstObject;
-+        }
-+    }
++    NSString *cover = WKMiloNoteCoverValue(content);
 +    [self.noteCoverImageView sd_cancelCurrentImageLoad];
 +    self.noteCoverValue = cover;
 +    self.noteCoverImageView.image = [WKMiloNoteUtil imageFromValue:cover];
@@ -22985,12 +23479,9 @@ index 0000000..61b6f63
 +    if (remoteCover) {
 +        __weak typeof(self) weakSelf = self;
 +        [self.noteCoverImageView sd_setImageWithURL:[NSURL URLWithString:cover] placeholderImage:self.noteCoverImageView.image completed:^(UIImage *image, NSError *error, SDImageCacheType cacheType, NSURL *imageURL) {
-+            if ([weakSelf.noteCoverValue isEqualToString:imageURL.absoluteString]) {
-+                weakSelf.noteCoverImageView.hidden = image == nil;
-+                if (image == nil) {
-+                    weakSelf.noteCoverValue = @"";
-+                    [weakSelf setNeedsLayout];
-+                }
++            if ([weakSelf.noteCoverValue isEqualToString:imageURL.absoluteString] && image == nil) {
++                // 下载失败保留占位区域，避免卡片高度与文字布局突然不一致。
++                weakSelf.noteCoverImageView.image = nil;
 +            }
 +        }];
 +    }
@@ -23019,13 +23510,40 @@ index 0000000..61b6f63
 +    CGFloat width = self.messageContentView.lim_width;
 +    CGFloat height = self.messageContentView.lim_height;
 +    BOOL hasCover = !self.noteCoverImageView.hidden;
-+    CGFloat textWidth = MAX(0.0f, width-(hasCover ? 102.0f : 24.0f));
-+    self.noteFlagLabel.frame = CGRectMake(12.0f, 10.0f, MAX(0.0f, width-24.0f), 18.0f);
-+    self.noteTitleLabel.frame = CGRectMake(12.0f, 32.0f, textWidth, 20.0f);
-+    self.noteSummaryLabel.frame = CGRectMake(12.0f, 56.0f, textWidth, 34.0f);
-+    self.noteCoverImageView.frame = CGRectMake(width-76.0f, 36.0f, 64.0f, 64.0f);
 +    self.noteSeparatorView.frame = CGRectMake(12.0f, height-30.0f, MAX(0.0f, width-24.0f), 0.5f);
++    if (hasCover) {
++        self.noteCoverImageView.frame = CGRectMake(8.0f, 8.0f, MAX(0.0f, width-16.0f), WKMiloNoteCardCoverHeight);
++        self.noteTitleLabel.frame = CGRectMake(12.0f, 150.0f, MAX(0.0f, width-24.0f), 20.0f);
++        self.noteSummaryLabel.frame = CGRectMake(12.0f, 174.0f, MAX(0.0f, width-24.0f), 34.0f);
++        self.noteFlagLabel.frame = CGRectMake(12.0f, height-23.0f, 50.0f, 16.0f);
++        self.noteDateLabel.frame = CGRectMake(64.0f, height-23.0f, MAX(0.0f, width-76.0f), 16.0f);
++        self.noteDateLabel.textAlignment = NSTextAlignmentRight;
++        return;
++    }
++    self.noteCoverImageView.frame = CGRectZero;
++    self.noteFlagLabel.frame = CGRectMake(12.0f, 10.0f, MAX(0.0f, width-24.0f), 18.0f);
++    self.noteTitleLabel.frame = CGRectMake(12.0f, 32.0f, MAX(0.0f, width-24.0f), 20.0f);
++    self.noteSummaryLabel.frame = CGRectMake(12.0f, 56.0f, MAX(0.0f, width-24.0f), 34.0f);
 +    self.noteDateLabel.frame = CGRectMake(12.0f, height-23.0f, MAX(0.0f, width-24.0f), 16.0f);
++    self.noteDateLabel.textAlignment = NSTextAlignmentLeft;
++}
++
++- (void)previewCoverImage {
++    WKMiloNoteContent *content = (WKMiloNoteContent *)self.messageModel.content;
++    NSString *body = [content.noteBody isKindOfClass:NSString.class] ? content.noteBody : @"";
++    NSArray *images = [WKMiloNoteUtil decodeContent:body][@"images"];
++    NSMutableArray<NSString *> *values = [NSMutableArray array];
++    if ([images isKindOfClass:NSArray.class]) {
++        for (id value in images) {
++            if ([value isKindOfClass:NSString.class] && [value length] > 0) [values addObject:value];
++        }
++    }
++    NSString *cover = self.noteCoverValue ?: @"";
++    if (cover.length > 0 && ![values containsObject:cover]) [values insertObject:cover atIndex:0];
++    if (values.count == 0) return;
++    NSInteger selectedIndex = cover.length > 0 ? [values indexOfObject:cover] : 0;
++    if (selectedIndex == NSNotFound) selectedIndex = 0;
++    [WKMiloNoteUtil showImageValues:values currentIndex:selectedIndex projectiveView:self.noteCoverImageView];
 +}
 +
 +- (BOOL)respondContentSingleTap {
@@ -23060,6 +23578,13 @@ index 0000000..61b6f63
 +}
 +
 +- (void)onTapWithGestureRecognizer:(TapLongTapOrDoubleTapGestureRecognizerWrap *)gesture {
++    if ([self.messageModel.content isKindOfClass:WKMiloNoteContent.class] && !self.noteCoverImageView.hidden) {
++        CGPoint point = [self.messageContentView convertPoint:gesture.tapPoint fromView:self.contentView];
++        if (CGRectContainsPoint(self.noteCoverImageView.frame, point)) {
++            [self previewCoverImage];
++            return;
++        }
++    }
 +    [self onTap];
 +}
 +
@@ -24097,10 +24622,10 @@ index 0000000..e53c567
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
 new file mode 100644
-index 0000000..c14c57c
+index 0000000..09714d7
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
-@@ -0,0 +1,1255 @@
+@@ -0,0 +1,1451 @@
 +#import "WKMiloNoteEditVC.h"
 +#import "WKMiloNoteUtil.h"
 +#import "WKMiloNoteContent.h"
@@ -24111,6 +24636,7 @@ index 0000000..c14c57c
 +#import "WKNavigationBar.h"
 +#import "UIView+WKCommon.h"
 +#import <AVFoundation/AVFoundation.h>
++#import <PhotosUI/PhotosUI.h>
 +#import <SDWebImage/SDWebImage.h>
 +#import <math.h>
 +
@@ -24120,11 +24646,11 @@ index 0000000..c14c57c
 +static NSString * const WKMiloNoteShareTypeLocation = @"location";
 +
 +static UIColor *WKMiloNoteBlueColor(void) {
-+    return [UIColor colorWithRed:59.0f/255.0f green:116.0f/255.0f blue:246.0f/255.0f alpha:1.0f];
++    return [UIColor colorWithRed:59.0f/255.0f green:124.0f/255.0f blue:1.0f alpha:1.0f];
 +}
 +
 +static UIColor *WKMiloNoteYellowColor(void) {
-+    return [UIColor colorWithRed:255.0f/255.0f green:193.0f/255.0f blue:7.0f/255.0f alpha:1.0f];
++    return [UIColor colorWithRed:245.0f/255.0f green:184.0f/255.0f blue:0.0f alpha:1.0f];
 +}
 +
 +static UIImage *WKMiloNoteEditorIcon(NSString *name) {
@@ -24132,6 +24658,97 @@ index 0000000..c14c57c
 +        return [[UIImage systemImageNamed:name] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 +    }
 +    return nil;
++}
++
++// 工具栏图标按 UTalk 的蓝黄配色自绘，避免不同系统版本的 SF 图标观感不一致。
++static UIImage *WKMiloNoteToolbarIcon(NSString *type) {
++    CGSize canvas = CGSizeMake(28.0f, 28.0f);
++    UIGraphicsBeginImageContextWithOptions(canvas, NO, 0.0f);
++    UIColor *blue = WKMiloNoteBlueColor();
++    UIColor *yellow = WKMiloNoteYellowColor();
++    if ([type isEqualToString:@"title"]) {
++        [@"H" drawAtPoint:CGPointMake(1.0f, -1.0f) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:23.0f], NSForegroundColorAttributeName:blue}];
++        [@"1" drawAtPoint:CGPointMake(19.0f, 11.0f) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:13.0f], NSForegroundColorAttributeName:yellow}];
++    } else if ([type isEqualToString:@"text"]) {
++        [yellow setFill];
++        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(12.0f, 2.0f, 13.0f, 14.0f) cornerRadius:1.5f] fill];
++        [blue setFill];
++        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(3.0f, 6.0f, 19.0f, 19.0f) cornerRadius:2.0f] fill];
++        [@"T" drawAtPoint:CGPointMake(6.0f, 6.0f) withAttributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:17.0f], NSForegroundColorAttributeName:UIColor.whiteColor}];
++    } else if ([type isEqualToString:@"image"]) {
++        [yellow setFill];
++        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(17.0f, 6.0f, 5.0f, 5.0f)] fill];
++        UIBezierPath *frame = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.0f, 4.0f, 24.0f, 21.0f) cornerRadius:2.0f];
++        [blue setStroke];
++        frame.lineWidth = 1.8f;
++        [frame stroke];
++        UIBezierPath *mountain = [UIBezierPath bezierPath];
++        [mountain moveToPoint:CGPointMake(3.0f, 23.0f)];
++        [mountain addLineToPoint:CGPointMake(10.0f, 13.0f)];
++        [mountain addLineToPoint:CGPointMake(15.0f, 19.0f)];
++        [mountain addLineToPoint:CGPointMake(19.0f, 15.0f)];
++        [mountain addLineToPoint:CGPointMake(25.0f, 23.0f)];
++        [mountain closePath];
++        [blue setFill];
++        [mountain fill];
++    } else if ([type isEqualToString:@"showcase_video"]) {
++        [blue setFill];
++        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.0f, 6.0f, 18.0f, 18.0f) cornerRadius:4.0f] fill];
++        [yellow setFill];
++        UIBezierPath *triangle = [UIBezierPath bezierPath];
++        [triangle moveToPoint:CGPointMake(20.0f, 11.0f)];
++        [triangle addLineToPoint:CGPointMake(27.0f, 6.0f)];
++        [triangle addLineToPoint:CGPointMake(27.0f, 24.0f)];
++        [triangle addLineToPoint:CGPointMake(20.0f, 19.0f)];
++        [triangle closePath];
++        [triangle fill];
++    } else if ([type isEqualToString:@"location"]) {
++        [blue setFill];
++        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(5.0f, 1.0f, 18.0f, 18.0f)] fill];
++        UIBezierPath *pin = [UIBezierPath bezierPath];
++        [pin moveToPoint:CGPointMake(6.0f, 13.0f)];
++        [pin addLineToPoint:CGPointMake(22.0f, 13.0f)];
++        [pin addLineToPoint:CGPointMake(14.0f, 26.0f)];
++        [pin closePath];
++        [pin fill];
++        [yellow setFill];
++        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10.0f, 6.0f, 8.0f, 8.0f)] fill];
++        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(7.0f, 25.0f, 14.0f, 2.0f) cornerRadius:1.0f] fill];
++    } else if ([type isEqualToString:@"folder"]) {
++        [yellow setFill];
++        UIBezierPath *tab = [UIBezierPath bezierPath];
++        [tab moveToPoint:CGPointMake(3.0f, 11.0f)];
++        [tab addLineToPoint:CGPointMake(3.0f, 5.0f)];
++        [tab addLineToPoint:CGPointMake(12.0f, 5.0f)];
++        [tab addLineToPoint:CGPointMake(15.0f, 9.0f)];
++        [tab addLineToPoint:CGPointMake(25.0f, 9.0f)];
++        [tab addLineToPoint:CGPointMake(25.0f, 13.0f)];
++        [tab closePath];
++        [tab fill];
++        [blue setFill];
++        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.0f, 11.0f, 24.0f, 14.0f) cornerRadius:2.0f] fill];
++    } else if ([type isEqualToString:@"remark"]) {
++        [blue setFill];
++        UIBezierPath *pencil = [UIBezierPath bezierPath];
++        [pencil moveToPoint:CGPointMake(5.0f, 20.0f)];
++        [pencil addLineToPoint:CGPointMake(19.0f, 6.0f)];
++        [pencil addLineToPoint:CGPointMake(23.0f, 10.0f)];
++        [pencil addLineToPoint:CGPointMake(9.0f, 24.0f)];
++        [pencil closePath];
++        [pencil fill];
++        [yellow setFill];
++        UIBezierPath *eraser = [UIBezierPath bezierPath];
++        [eraser moveToPoint:CGPointMake(19.0f, 6.0f)];
++        [eraser addLineToPoint:CGPointMake(22.0f, 3.0f)];
++        [eraser addLineToPoint:CGPointMake(26.0f, 7.0f)];
++        [eraser addLineToPoint:CGPointMake(23.0f, 10.0f)];
++        [eraser closePath];
++        [eraser fill];
++        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(4.0f, 26.0f, 21.0f, 1.8f) cornerRadius:0.9f] fill];
++    }
++    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
++    UIGraphicsEndImageContext();
++    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 +}
 +
 +static NSString *WKMiloNoteBlockText(id value) {
@@ -24162,6 +24779,7 @@ index 0000000..c14c57c
 +@property(nonatomic, copy) void (^onTextChanged)(NSString *text);
 +@property(nonatomic, copy) void (^onDelete)(void);
 +@property(nonatomic, copy) void (^onPlay)(void);
++@property(nonatomic, copy) void (^onPreviewImage)(void);
 +@property(nonatomic, strong) UIView *cardView;
 +@property(nonatomic, strong) UITextField *titleField;
 +@property(nonatomic, strong) UITextView *bodyView;
@@ -24249,6 +24867,8 @@ index 0000000..c14c57c
 +        _mediaImageView.contentMode = UIViewContentModeScaleAspectFill;
 +        _mediaImageView.clipsToBounds = YES;
 +        _mediaImageView.backgroundColor = [UIColor colorWithRed:242.0f/255.0f green:243.0f/255.0f blue:245.0f/255.0f alpha:1.0f];
++        _mediaImageView.userInteractionEnabled = YES;
++        [_mediaImageView addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(imagePressed)]];
 +    }
 +    return _mediaImageView;
 +}
@@ -24331,6 +24951,10 @@ index 0000000..c14c57c
 +
 +- (void)playPressed {
 +    if (self.onPlay) self.onPlay();
++}
++
++- (void)imagePressed {
++    if ([self.type isEqualToString:@"image"] && self.onPreviewImage) self.onPreviewImage();
 +}
 +
 +- (void)configureWithBlock:(NSDictionary *)block editable:(BOOL)editable {
@@ -24419,6 +25043,7 @@ index 0000000..c14c57c
 +    self.onTextChanged = nil;
 +    self.onDelete = nil;
 +    self.onPlay = nil;
++    self.onPreviewImage = nil;
 +}
 +
 +@end
@@ -24613,7 +25238,7 @@ index 0000000..c14c57c
 +
 +#pragma mark - 编辑器与详情
 +
-+@interface WKMiloNoteEditVC () <UITableViewDataSource, UITableViewDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate>
++@interface WKMiloNoteEditVC () <UITableViewDataSource, UITableViewDelegate, UIImagePickerControllerDelegate, UINavigationControllerDelegate, PHPickerViewControllerDelegate>
 +@property(nonatomic, strong) WKNavigationBar *navigationBar;
 +@property(nonatomic, strong) UILabel *groupTitleLabel;
 +@property(nonatomic, strong) UIButton *groupButton;
@@ -24724,11 +25349,9 @@ index 0000000..c14c57c
 +- (UIButton *)toolButtonWithTitle:(NSString *)title imageName:(NSString *)imageName action:(SEL)action {
 +    WKMiloNoteToolButton *button = [WKMiloNoteToolButton buttonWithType:UIButtonTypeCustom];
 +    [button setTitle:title forState:UIControlStateNormal];
-+    [button setTitleColor:UIColor.darkGrayColor forState:UIControlStateNormal];
-+    button.titleLabel.font = [UIFont systemFontOfSize:11.0f];
-+    [button setImage:WKMiloNoteEditorIcon(imageName) forState:UIControlStateNormal];
-+    BOOL yellow = [title isEqualToString:@"文字"] || [title isEqualToString:@"位置"] || [title isEqualToString:@"备注"];
-+    button.tintColor = yellow ? WKMiloNoteYellowColor() : WKMiloNoteBlueColor();
++    [button setTitleColor:UIColor.grayColor forState:UIControlStateNormal];
++    button.titleLabel.font = [UIFont systemFontOfSize:12.0f];
++    [button setImage:WKMiloNoteToolbarIcon(imageName) forState:UIControlStateNormal];
 +    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
 +    return button;
 +}
@@ -24743,20 +25366,18 @@ index 0000000..c14c57c
 +    self.toolScrollView.showsVerticalScrollIndicator = NO;
 +    [self.bottomToolbar addSubview:self.toolScrollView];
 +    NSArray<UIButton *> *firstPage = @[
-+        [self toolButtonWithTitle:@"标题" imageName:@"textformat.size" action:@selector(addTitleBlock)],
-+        [self toolButtonWithTitle:@"文字" imageName:@"textbox" action:@selector(addTextBlock)],
-+        [self toolButtonWithTitle:@"图片" imageName:@"photo" action:@selector(addImage)],
-+        [self toolButtonWithTitle:@"视频" imageName:@"video" action:@selector(addVideo)],
-+        [self toolButtonWithTitle:@"展示视频" imageName:@"play.rectangle" action:@selector(addShowcaseVideo)],
++        [self toolButtonWithTitle:@"标题" imageName:@"title" action:@selector(addTitleBlock)],
++        [self toolButtonWithTitle:@"文字" imageName:@"text" action:@selector(addTextBlock)],
++        [self toolButtonWithTitle:@"图片" imageName:@"image" action:@selector(addImage)],
++        [self toolButtonWithTitle:@"展示视频" imageName:@"showcase_video" action:@selector(addShowcaseVideo)],
 +        [self toolButtonWithTitle:@"位置" imageName:@"location" action:@selector(addLocation)],
 +    ];
 +    NSArray<UIButton *> *secondPage = @[
-+        [self toolButtonWithTitle:@"图片" imageName:@"photo" action:@selector(addImage)],
-+        [self toolButtonWithTitle:@"视频" imageName:@"video" action:@selector(addVideo)],
-+        [self toolButtonWithTitle:@"展示视频" imageName:@"play.rectangle" action:@selector(addShowcaseVideo)],
++        [self toolButtonWithTitle:@"图片" imageName:@"image" action:@selector(addImage)],
++        [self toolButtonWithTitle:@"展示视频" imageName:@"showcase_video" action:@selector(addShowcaseVideo)],
 +        [self toolButtonWithTitle:@"位置" imageName:@"location" action:@selector(addLocation)],
 +        [self toolButtonWithTitle:@"笔记分组" imageName:@"folder" action:@selector(chooseFolder)],
-+        [self toolButtonWithTitle:@"备注" imageName:@"pencil.line" action:@selector(addRemarkBlock)],
++        [self toolButtonWithTitle:@"备注" imageName:@"remark" action:@selector(addRemarkBlock)],
 +    ];
 +    self.toolPages = @[firstPage, secondPage];
 +    for (NSArray<UIButton *> *page in self.toolPages) {
@@ -24796,9 +25417,9 @@ index 0000000..c14c57c
 +        self.bottomToolbar.frame = CGRectMake(0.0f, toolbarTop, width, toolbarHeight+(self.keyboardOverlap > 0.0f ? 0.0f : self.view.safeAreaInsets.bottom));
 +        self.toolScrollView.frame = CGRectMake(0.0f, 0.0f, width, 70.0f);
 +        self.toolScrollView.contentSize = CGSizeMake(width*2.0f, 70.0f);
-+        CGFloat itemWidth = width/6.0f;
 +        for (NSUInteger pageIndex = 0; pageIndex < self.toolPages.count; pageIndex++) {
 +            NSArray<UIButton *> *page = self.toolPages[pageIndex];
++            CGFloat itemWidth = page.count > 0 ? width/page.count : width;
 +            for (NSUInteger index = 0; index < page.count; index++) {
 +                page[index].frame = CGRectMake(pageIndex*width+index*itemWidth, 3.0f, itemWidth, 62.0f);
 +            }
@@ -24990,17 +25611,22 @@ index 0000000..c14c57c
 +    [self presentMediaPickerWithMovie:NO];
 +}
 +
-+- (void)addVideo {
-+    self.pendingVideoType = @"video";
-+    [self presentMediaPickerWithMovie:YES];
-+}
-+
 +- (void)addShowcaseVideo {
 +    self.pendingVideoType = @"showcase_video";
 +    [self presentMediaPickerWithMovie:YES];
 +}
 +
 +- (void)presentMediaPickerWithMovie:(BOOL)movie {
++    if (@available(iOS 14.0, *)) {
++        // PHPicker 无需读取整个相册的权限，选择单张图片后会直接返回编辑器。
++        PHPickerConfiguration *configuration = [PHPickerConfiguration new];
++        configuration.selectionLimit = 1;
++        configuration.filter = movie ? [PHPickerFilter videosFilter] : [PHPickerFilter imagesFilter];
++        PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:configuration];
++        picker.delegate = self;
++        [self presentViewController:picker animated:YES completion:nil];
++        return;
++    }
 +    if (![UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypePhotoLibrary]) {
 +        [self.view showMsg:@"无法打开相册"];
 +        return;
@@ -25023,7 +25649,7 @@ index 0000000..c14c57c
 +    return [NSFileManager.defaultManager copyItemAtURL:videoURL toURL:[NSURL fileURLWithPath:path] error:&error] ? path : nil;
 +}
 +
-+- (NSDictionary *)videoBlockAtURL:(NSURL *)videoURL {
++- (NSDictionary *)videoBlockAtURL:(NSURL *)videoURL type:(NSString *)type {
 +    NSString *path = [self persistentPathForVideoURL:videoURL];
 +    if (path.length == 0) return nil;
 +    NSURL *localURL = [NSURL fileURLWithPath:path];
@@ -25035,7 +25661,7 @@ index 0000000..c14c57c
 +    if (imageRef) CGImageRelease(imageRef);
 +    NSData *coverData = cover ? [WKMiloNoteUtil compressedImageData:cover] : nil;
 +    NSMutableDictionary *block = [@{
-+        @"type":self.pendingVideoType ?: @"video",
++        @"type":type.length > 0 ? type : @"showcase_video",
 +        @"path":path,
 +        @"second":@(MAX(1, (NSInteger)ceil(CMTimeGetSeconds(asset.duration)))),
 +        @"width":@(cover.size.width > 0 ? cover.size.width : 720.0f),
@@ -25047,8 +25673,10 @@ index 0000000..c14c57c
 +
 +- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info {
 +    NSURL *videoURL = info[UIImagePickerControllerMediaURL];
-+    if (videoURL && self.pendingVideoType.length > 0) {
-+        NSDictionary *block = [self videoBlockAtURL:videoURL];
++    NSString *videoType = [self.pendingVideoType copy];
++    self.pendingVideoType = nil;
++    if (videoURL && videoType.length > 0) {
++        NSDictionary *block = [self videoBlockAtURL:videoURL type:videoType];
 +        [picker dismissViewControllerAnimated:YES completion:^{
 +            if (block) [self insertBlock:block focus:NO];
 +            else [self.view showMsg:@"视频处理失败"];
@@ -25067,10 +25695,79 @@ index 0000000..c14c57c
 +}
 +
 +- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
++    self.pendingVideoType = nil;
 +    [picker dismissViewControllerAnimated:YES completion:nil];
 +}
 +
++- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results API_AVAILABLE(ios(14.0)) {
++    NSString *videoType = [self.pendingVideoType copy];
++    self.pendingVideoType = nil;
++    PHPickerResult *result = results.firstObject;
++    [picker dismissViewControllerAnimated:YES completion:nil];
++    if (!result) return;
++
++    __weak typeof(self) weakSelf = self;
++    NSItemProvider *provider = result.itemProvider;
++    if (videoType.length > 0) {
++        if (![provider hasItemConformingToTypeIdentifier:@"public.movie"]) {
++            [self.view showMsg:@"视频处理失败"];
++            return;
++        }
++        // 临时文件只在回调内有效，必须在回调中复制到笔记目录。
++        [provider loadFileRepresentationForTypeIdentifier:@"public.movie" completionHandler:^(NSURL *url, NSError *error) {
++            __strong typeof(weakSelf) strongSelf = weakSelf;
++            if (!strongSelf) return;
++            NSDictionary *block = url ? [strongSelf videoBlockAtURL:url type:videoType] : nil;
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (block) [strongSelf insertBlock:block focus:NO];
++                else [strongSelf.view showMsg:@"视频处理失败"];
++            });
++        }];
++        return;
++    }
++    [provider loadObjectOfClass:UIImage.class completionHandler:^(id<NSItemProviderReading> object, NSError *error) {
++        UIImage *image = [object isKindOfClass:UIImage.class] ? (UIImage *)object : nil;
++        NSData *data = image ? [WKMiloNoteUtil compressedImageData:image] : nil;
++        dispatch_async(dispatch_get_main_queue(), ^{
++            __strong typeof(weakSelf) strongSelf = weakSelf;
++            if (!strongSelf) return;
++            if (data.length > 0) {
++                [strongSelf insertBlock:@{@"type":@"image", @"image":[data base64EncodedStringWithOptions:0]} focus:NO];
++            } else {
++                [strongSelf.view showMsg:@"图片处理失败"];
++            }
++        });
++    }];
++}
++
 +- (void)addLocation {
++    Class pickerClass = NSClassFromString(@"WKPanelLocationPickerVC");
++    if (pickerClass) {
++        UIViewController *picker = [[pickerClass alloc] init];
++        __weak typeof(self) weakSelf = self;
++        void (^onSelect)(WKLocationContent *content) = ^(WKLocationContent *content) {
++            __strong typeof(weakSelf) strongSelf = weakSelf;
++            if (!strongSelf || !content) return;
++            double lat = content.lat;
++            double lng = content.lng;
++            if (!isfinite(lat) || !isfinite(lng) || fabs(lat) > 90.0 || fabs(lng) > 180.0 || (lat == 0.0 && lng == 0.0)) {
++                [strongSelf.view showMsg:@"该地点缺少有效坐标"];
++                return;
++            }
++            NSString *address = WKMiloNoteBlockText(content.address);
++            NSString *name = WKMiloNoteBlockText(content.title);
++            if (name.length == 0) {
++                name = WKMiloNoteBlockText([address componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject);
++            }
++            name = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++            [[WKNavigationManager shared] popViewControllerAnimated:YES];
++            [strongSelf insertBlock:@{@"type":@"location", @"name":name.length > 0 ? name : @"位置", @"address":address, @"lat":@(lat), @"lng":@(lng)} focus:NO];
++        };
++        [picker setValue:[onSelect copy] forKey:@"onSelect"];
++        [[WKNavigationManager shared] pushViewController:picker animated:YES];
++        return;
++    }
++    // 旧版本没有会话位置选择器时保留手工录入作为回退。
 +    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"添加位置" message:@"请输入地点名称、地址和经纬度" preferredStyle:UIAlertControllerStyleAlert];
 +    NSArray *placeholders = @[@"地点名称", @"详细地址", @"纬度，例如 39.9042", @"经度，例如 116.4074"];
 +    for (NSString *placeholder in placeholders) {
@@ -25102,6 +25799,24 @@ index 0000000..c14c57c
 +        [weakSelf insertBlock:@{@"type":@"location", @"name":name.length > 0 ? name : @"位置", @"address":address ?: @"", @"lat":@(lat), @"lng":@(lng)} focus:NO];
 +    }]];
 +    [self presentViewController:alert animated:YES completion:nil];
++}
++
++- (void)previewImageAtBlockIndex:(NSUInteger)blockIndex sourceView:(UIImageView *)sourceView {
++    NSMutableArray<NSString *> *values = [NSMutableArray array];
++    NSInteger selectedIndex = 0;
++    BOOL found = NO;
++    for (NSUInteger index = 0; index < self.blocks.count; index++) {
++        NSDictionary *block = self.blocks[index];
++        if (![block[@"type"] isEqualToString:@"image"]) continue;
++        NSString *value = WKMiloNoteBlockText(block[@"image"]);
++        if (value.length == 0) continue;
++        if (index == blockIndex) {
++            selectedIndex = values.count;
++            found = YES;
++        }
++        [values addObject:value];
++    }
++    if (found) [WKMiloNoteUtil showImageValues:values currentIndex:selectedIndex projectiveView:sourceView];
 +}
 +
 +- (void)playVideoBlock:(NSDictionary *)block {
@@ -25329,6 +26044,12 @@ index 0000000..c14c57c
 +        if (!path || path.row >= weakSelf.blocks.count) return;
 +        [weakSelf.blocks removeObjectAtIndex:path.row];
 +        [weakSelf.tableView deleteRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationAutomatic];
++    };
++    cell.onPreviewImage = ^{
++        NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
++        if (path && path.row < weakSelf.blocks.count) {
++            [weakSelf previewImageAtBlockIndex:path.row sourceView:weakCell.mediaImageView];
++        }
 +    };
 +    cell.onPlay = ^{
 +        NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
@@ -26980,10 +27701,10 @@ index 0000000..e3d9aff
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.h
 new file mode 100644
-index 0000000..552cb70
+index 0000000..72635e1
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.h
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,45 @@
 +#import <UIKit/UIKit.h>
 +
 +@class WKChannel;
@@ -27014,6 +27735,10 @@ index 0000000..552cb70
 ++ (nullable NSData *)compressedImageData:(UIImage *)image;
 ++ (BOOL)isRemoteImageValue:(nullable NSString *)value;
 ++ (nullable UIImage *)imageFromValue:(nullable NSString *)value;
++// 复用聊天图片浏览器，支持缩放、单击关闭及左右切换。
+++ (void)showImageValues:(NSArray<NSString *> *)values
++           currentIndex:(NSInteger)currentIndex
++         projectiveView:(nullable UIView *)projectiveView;
 ++ (void)uploadImagesInContent:(nullable NSString *)content complete:(void(^)(NSString * _Nullable uploadedContent, NSError * _Nullable error))complete;
 ++ (void)cacheRemoteImagesInContent:(nullable NSString *)content complete:(void(^)(NSError * _Nullable error))complete;
 +
@@ -27027,16 +27752,18 @@ index 0000000..552cb70
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
 new file mode 100644
-index 0000000..11c7428
+index 0000000..51a3cdd
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
-@@ -0,0 +1,1608 @@
+@@ -0,0 +1,1643 @@
 +#import "WKMiloNoteUtil.h"
 +#import "WKMiloNoteContent.h"
 +#import "WKCOSUploader.h"
 +#import "WKRemoteImageAttachment.h"
 +#import "WKAPIClient.h"
 +#import "WKApp.h"
++#import "WKImageBrowser.h"
++#import "WKDefaultWebImageMediator.h"
 +#import "WKNetworkListener.h"
 +#import <AFNetworking/AFNetworking.h>
 +#import <SDWebImage/SDWebImage.h>
@@ -28440,6 +29167,39 @@ index 0000000..11c7428
 +        image = [UIImage imageWithContentsOfFile:value];
 +    }
 +    return image;
++}
++
+++ (void)showImageValues:(NSArray<NSString *> *)values
++           currentIndex:(NSInteger)currentIndex
++         projectiveView:(UIView *)projectiveView {
++    NSMutableArray<id<YBIBDataProtocol>> *dataArray = [NSMutableArray array];
++    NSInteger targetPage = 0;
++    NSInteger validIndex = 0;
++    for (NSString *value in values) {
++        if (![value isKindOfClass:NSString.class] || value.length == 0) continue;
++        YBIBImageData *data = [YBIBImageData new];
++        if ([self isRemoteImageValue:value]) {
++            data.imageURL = [NSURL URLWithString:value];
++        } else {
++            NSString *imageValue = [value copy];
++            data.image = ^UIImage *{
++                return [WKMiloNoteUtil imageFromValue:imageValue];
++            };
++        }
++        if (validIndex == currentIndex) {
++            targetPage = dataArray.count;
++            data.projectiveView = projectiveView;
++        }
++        validIndex++;
++        [dataArray addObject:data];
++    }
++    if (dataArray.count == 0) return;
++    WKImageBrowser *imageBrowser = [WKImageBrowser new];
++    imageBrowser.toolViewHandlers = @[];
++    imageBrowser.webImageMediator = [WKDefaultWebImageMediator new];
++    imageBrowser.dataSourceArray = dataArray;
++    imageBrowser.currentPage = MAX(0, MIN(targetPage, (NSInteger)dataArray.count-1));
++    [imageBrowser showToView:[WKApp.shared findWindow]];
 +}
 +
 ++ (void)uploadImagesInContent:(NSString *)content complete:(void (^)(NSString * _Nullable, NSError * _Nullable))complete {
