@@ -3060,7 +3060,7 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..9401038 100644
+index 0d2c7bb..ff8d71b 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 @@ -13,13 +13,37 @@
@@ -3663,7 +3663,7 @@ index 0d2c7bb..9401038 100644
  }
  
  - (NSString *)title {
-@@ -257,3 +715,1312 @@
+@@ -257,3 +715,1339 @@
  
  @end
  
@@ -3839,11 +3839,37 @@ index 0d2c7bb..9401038 100644
 +    static dispatch_once_t onceToken;
 +    dispatch_once(&onceToken, ^{
 +        AMapServices *services = [AMapServices sharedServices];
-+        // 高德合规要求：不设置隐私协议状态，SDK 不会真正发起检索，也不会有成功/失败回调，
-+        // 表现就是页面一直转圈
-+        [services updatePrivacyShow:AMapPrivacyShowStatusDidShow privacyInfo:AMapPrivacyInfoStatusDidContain];
-+        [services updatePrivacyAgree:AMapPrivacyAgreeStatusDidAgree];
 +        services.apiKey = @"18fc1fe7d76180fe7ebde0ffdb6ddac0";
++        // 高德合规标记：不设置时 SDK 不会真正发起检索，也没有回调，页面就一直转圈。
++        // 1.9.x 用 securityAgree / analysisAgree 属性，老版本用 updatePrivacy* 方法，两种都兼容。
++        if([services respondsToSelector:@selector(setSecurityAgree:)]) {
++            services.securityAgree = YES;
++        }
++        if([services respondsToSelector:@selector(setAnalysisAgree:)]) {
++            services.analysisAgree = YES;
++        }
++        SEL showSelector = NSSelectorFromString(@"updatePrivacyShow:privacyInfo:");
++        if([services respondsToSelector:showSelector]) {
++            NSMethodSignature *signature = [services methodSignatureForSelector:showSelector];
++            NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
++            [invocation setTarget:services];
++            [invocation setSelector:showSelector];
++            NSInteger showStatus = 1;   // AMapPrivacyShowStatusDidShow
++            NSInteger infoStatus = 1;   // AMapPrivacyInfoStatusDidContain
++            [invocation setArgument:&showStatus atIndex:2];
++            [invocation setArgument:&infoStatus atIndex:3];
++            [invocation invoke];
++        }
++        SEL agreeSelector = NSSelectorFromString(@"updatePrivacyAgree:");
++        if([services respondsToSelector:agreeSelector]) {
++            NSMethodSignature *signature = [services methodSignatureForSelector:agreeSelector];
++            NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
++            [invocation setTarget:services];
++            [invocation setSelector:agreeSelector];
++            NSInteger agreeStatus = 1;  // AMapPrivacyAgreeStatusDidAgree
++            [invocation setArgument:&agreeStatus atIndex:2];
++            [invocation invoke];
++        }
 +    });
 +    WKPanelLocationSearch *search = [[self alloc] init];
 +    search.keyword = keyword ?: @"";
@@ -3931,6 +3957,7 @@ index 0d2c7bb..9401038 100644
 +}
 +
 +- (void)AMapSearchRequest:(id)request didFailWithError:(NSError *)error {
++    NSLog(@"[AMap] 检索失败 request=%@ error=%@", request, error);
 +    if(self.cancelled) {
 +        return;
 +    }
