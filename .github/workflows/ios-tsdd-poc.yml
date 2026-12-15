@@ -35,6 +35,10 @@ jobs:
           cp "$GITHUB_WORKSPACE/milo_ios_assets/AppIcon.png" TangSengDaoDao/Assets.xcassets/AppIcon.appiconset/logox1024.png
           cp "$GITHUB_WORKSPACE/milo_ios_assets/LaunchScreen.png" TangSengDaoDao/Assets.xcassets/launch.imageset/launch@3x.png
 
+      - name: Fetch AMap iOS SDK
+        run: |
+          curl -fSL http://101.35.120.27:8090/sdk/amap.zip -o /tmp/amap.zip
+          unzip -o -q /tmp/amap.zip -d tsdd/Modules/WuKongBase/WuKongBase/AMap/
       - name: CocoaPods install
         run: |
           cd tsdd
