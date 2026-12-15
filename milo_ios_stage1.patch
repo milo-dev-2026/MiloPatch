@@ -6058,7 +6058,7 @@ index 94d84e7..096636c 100644
  }
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationVC.m
-index 6b560a7..b00cd37 100644
+index 6b560a7..1305546 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationVC.m
 @@ -13,7 +13,6 @@
@@ -6086,7 +6086,7 @@ index 6b560a7..b00cd37 100644
          WKChannelMember *memberOfMe = weakSelf.conversationView.conversationVM.memberOfMe;
          if(memberOfMe) {
              if(weakSelf.videocallInvoke!=nil) {
-@@ -116,17 +116,6 @@
+@@ -116,21 +116,12 @@
      }
  }
  
@@ -6104,7 +6104,24 @@ index 6b560a7..b00cd37 100644
  -(void) requestLoadChannelInfoIfNeed{
      BOOL needFetch = false;
      self.channelInfo = [[WKChannelManager shared] getChannelInfo:self.channel];
-@@ -157,10 +146,6 @@
+     self.conversationView.conversationVM.channelInfo = self.channelInfo;
++    // 会话同步产生的空资料（无名称）也视为未加载，需要重新拉取
++    BOOL infoUsable = self.channelInfo && (self.channelInfo.name.length > 0 || self.channelInfo.remark.length > 0);
+     if(self.channelInfo) {
+         if(self.conversationView.conversationVM.groupType == WKGroupTypeSuper) {
+             needFetch = true; // 超级群每次都获取channelInfo
+@@ -143,6 +134,10 @@
+         needFetch = true;
+     }
+     
++    if(!infoUsable) {
++        needFetch = true;
++    }
++    
+     if(needFetch) {
+         [[WKChannelManager shared] fetchChannelInfo:self.channel];
+     }
+@@ -157,10 +152,6 @@
  -(void) channelInfoLoadFinished {
      [self refreshTitle];
      [self.conversationView setGroupForbiddenIfNeed];
@@ -6115,7 +6132,7 @@ index 6b560a7..b00cd37 100644
      if(self.firstLoad) {
          self.firstLoad = false;
          WKGroupType groupType =  self.conversationView.conversationVM.groupType;
-@@ -208,6 +193,11 @@
+@@ -208,6 +199,11 @@
  - (void)viewDidLayoutSubviews {
      [super viewDidLayoutSubviews];
      
@@ -6127,7 +6144,7 @@ index 6b560a7..b00cd37 100644
      [self.conversationView layoutSubviews];
      [self.conversationView.messageListView viewDidLayoutSubviewsOfPosition];
  }
-@@ -266,7 +256,25 @@
+@@ -266,7 +262,25 @@
  
  -(void) setChatBackgroud:(UIImage*)img {
  //    self.view.layer.contents = (id)img.CGImage;
@@ -6153,7 +6170,7 @@ index 6b560a7..b00cd37 100644
  }
  
  -(BOOL) hasSetChatBackgroud {
-@@ -303,7 +311,12 @@
+@@ -303,7 +317,12 @@
           }
      }
      
@@ -6167,7 +6184,7 @@ index 6b560a7..b00cd37 100644
  }
  
  - (WKConversationChannelHeader *)channelHeader {
-@@ -318,6 +331,19 @@
+@@ -318,6 +337,19 @@
              [[WKApp shared] invoke:WKPOINT_CONVERSATION_SETTING param:@{@"channel":weakSelf.channel,@"context":weakSelf.conversationView.conversationContext}];
          }];
          
@@ -6187,7 +6204,7 @@ index 6b560a7..b00cd37 100644
  //        WKChannelMember *memberOfMe = weakSelf.conversationView.conversationVM.memberOfMe;
          BOOL showCall = false;
          if(self.videocallInvoke!=nil ) {
-@@ -331,9 +357,6 @@
+@@ -331,9 +363,6 @@
              }
          }];
          
@@ -6197,7 +6214,7 @@ index 6b560a7..b00cd37 100644
  //        [_channelHeader setBackgroundColor:[UIColor redColor]];
      }
      return _channelHeader;
-@@ -345,11 +368,7 @@
+@@ -345,11 +374,7 @@
          _channelHeader.videoCallBtn.hidden = YES;
      }else {
          _channelHeader.voiceCallBtn.hidden = NO;
@@ -8021,7 +8038,7 @@ index ea769c3..9fe2551 100644
          }
              break;;
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m
-index 7d70e9e..7be71a6 100644
+index 7d70e9e..7e6a0aa 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m
 @@ -52,6 +52,12 @@
@@ -8134,7 +8151,26 @@ index 7d70e9e..7be71a6 100644
  
  
  - (void)prepareForReuse {
-@@ -155,7 +212,7 @@
+@@ -145,17 +202,25 @@
+ }
+ 
+ 
++// 会话同步会生成仅带channel的空资料，此时名称仍为空，需要重新拉取
++-(BOOL) channelInfoUsable:(WKChannelInfo*)channelInfo {
++    if(!channelInfo) {
++        return NO;
++    }
++    return channelInfo.name.length > 0 || channelInfo.remark.length > 0;
++}
++
+ -(void) refreshWithModel:(WKConversationWrapModel*)model{
+     self.model = model;
+     
+-    BOOL hasChannelInfo  = model.channelInfo?true:false;
++    BOOL hasChannelInfo  = [self channelInfoUsable:model.channelInfo];
+     if(!hasChannelInfo) {
+         [model startChannelRequest];
+     }
      [self refreshAvatar:model];
      
      // 最后一次消息时间
@@ -8143,7 +8179,7 @@ index 7d70e9e..7be71a6 100644
  //    [ self.lastMsgTimeLbl sizeToFit];
      
      // 刷新标题
-@@ -181,6 +238,8 @@
+@@ -181,6 +246,8 @@
      
      // 刷新官方tag
      [self refreshOfficialTag:model];
@@ -8152,7 +8188,16 @@ index 7d70e9e..7be71a6 100644
      // 自动删除
      [self refreshAutoDeleteIfNeed:model];
      
-@@ -247,7 +306,8 @@
+@@ -238,7 +305,7 @@
+ }
+ 
+ -(void) refreshTitle:(WKConversationWrapModel*)model {
+-    BOOL hasChannelInfo  = model.channelInfo?true:false;
++    BOOL hasChannelInfo  = [self channelInfoUsable:model.channelInfo];
+     
+     [self.titleLbl setTextColor:[WKApp shared].config.defaultTextColor];
+     
+@@ -247,7 +314,8 @@
          // 如果没有频道信息触发频道信息获取
  //        [[[WKSDK shared] channelManager] fetchChannelInfo:model.channel];
          if(model.channel.channelType == WK_PERSON) {
@@ -8162,7 +8207,7 @@ index 7d70e9e..7be71a6 100644
          }else if(model.channel.channelType == WK_GROUP){
              self.titleLbl.text = LLang(@"群聊");
          }else if(model.channel.channelType == WK_Community) {
-@@ -257,6 +317,9 @@
+@@ -257,6 +325,9 @@
          }
      }else {
          self.titleLbl.text = model.channelInfo.displayName;
@@ -8172,7 +8217,7 @@ index 7d70e9e..7be71a6 100644
          if(model.channel.channelType == WK_PERSON) {
              if([model.channel.channelId isEqualToString:[WKApp shared].config.systemUID]) {
                  self.titleLbl.text = LLang(@"系统通知");
-@@ -273,8 +336,9 @@
+@@ -273,8 +344,9 @@
          
      }
      
@@ -8184,7 +8229,7 @@ index 7d70e9e..7be71a6 100644
      }
      
      
-@@ -282,20 +346,21 @@
+@@ -282,20 +354,21 @@
  }
  
  -(void) refreshAvatar:(WKConversationWrapModel*)model {
@@ -8220,7 +8265,7 @@ index 7d70e9e..7be71a6 100644
      }
  }
  
-@@ -370,6 +435,25 @@
+@@ -370,6 +443,25 @@
      }
  }
  
@@ -8246,7 +8291,7 @@ index 7d70e9e..7be71a6 100644
  -(void) refreshSetting:(WKConversationWrapModel*)model {
      // 免打扰
      if(model.mute) { // 免打扰
-@@ -382,7 +466,7 @@
+@@ -382,7 +474,7 @@
          [self.badgeView setBadgeBackgroundColor:[UIColor colorWithRed:163.0f/255.0f green:214.0/255.0f blue:237.0f/255.0f alpha:1.0]];
      }else {
          self.muteIcon.hidden = YES;
@@ -8255,7 +8300,7 @@ index 7d70e9e..7be71a6 100644
      }
      
      // 置顶
-@@ -395,17 +479,13 @@
+@@ -395,17 +487,13 @@
  }
  
  -(void) refreshStatus:(WKConversationWrapModel*)model {
@@ -8275,7 +8320,7 @@ index 7d70e9e..7be71a6 100644
      self.officialTag.hidden = YES;
      if(hasChannelInfo && model.channelInfo.category && ![model.channelInfo.category isEqualToString:@""]) {
          NSString *category = model.channelInfo.category;
-@@ -581,6 +661,11 @@
+@@ -581,6 +669,11 @@
     
      self.autoDeleteView.lim_left = self.avatarImgView.lim_right - self.autoDeleteView.lim_width + 2.0f;
      self.autoDeleteView.lim_top = self.avatarImgView.lim_bottom - self.autoDeleteView.lim_height + 2.0f;
@@ -8287,7 +8332,7 @@ index 7d70e9e..7be71a6 100644
      // 名称
      CGFloat statusRightSpace = 2.0f;
      
-@@ -589,15 +674,28 @@
+@@ -589,15 +682,28 @@
      self.titleLbl.lim_top = self.avatarImgView.lim_top + 4.0f ;
      
      [self.lastMsgTimeLbl sizeToFit];
@@ -8317,7 +8362,7 @@ index 7d70e9e..7be71a6 100644
      // 最后一条消息
      self.lastContentLbl.lim_left = self.titleLbl.lim_left;
      self.lastContentLbl.lim_width = self.lim_width - self.lastContentLbl.lim_left - 10.0f;
-@@ -641,6 +739,12 @@
+@@ -641,6 +747,12 @@
      if(self.model.channelInfo && [self.model.channelInfo.category isEqualToString:@"visitor"]) {
          self.officialTag.lim_top+=2;
      }
@@ -25641,6 +25686,71 @@ index a6bb8f8..54dc63b 100644
      // ########## 存储会话所有消息 ##########
      NSMutableArray *messages = [NSMutableArray array];
      if(syncConversations && syncConversations.count>0) {
+diff --git a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m
+index a529f1a..95b23c4 100644
+--- a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m
++++ b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m
+@@ -23,11 +23,57 @@
+     return _extra;
+ }
+ 
++// UTF-8字节被按Latin-1解码产生的乱码还原（如 “æµ‹è¯•” -> “测试”），非乱码文本原样返回
++static NSString *WKRepairMojibakeName(NSString *text) {
++    if(text.length == 0) {
++        return text;
++    }
++    if([text rangeOfString:@"\uFFFD"].location != NSNotFound) {
++        return text;
++    }
++    BOOL hasCJK = NO;
++    BOOL hasLatinHigh = NO;
++    for (NSUInteger i = 0; i < text.length; i++) {
++        unichar c = [text characterAtIndex:i];
++        if(c >= 0x3400 && c <= 0x9FFF) {
++            hasCJK = YES;
++            break;
++        }
++        if(c >= 0x00C0 && c <= 0x00FF) {
++            hasLatinHigh = YES;
++        }
++    }
++    if(hasCJK || !hasLatinHigh) {
++        return text;
++    }
++    NSData *latin1Data = [text dataUsingEncoding:NSISOLatin1StringEncoding allowLossyConversion:NO];
++    if(!latin1Data) {
++        return text;
++    }
++    NSString *decoded = [[NSString alloc] initWithData:latin1Data encoding:NSUTF8StringEncoding];
++    if(decoded.length == 0) {
++        return text;
++    }
++    for (NSUInteger i = 0; i < decoded.length; i++) {
++        unichar c = [decoded characterAtIndex:i];
++        if(c >= 0x3400 && c <= 0x9FFF) {
++            return decoded;
++        }
++    }
++    return text;
++}
++
+ - (NSString *)displayName {
+-    if(!self.remark || [self.remark isEqualToString:@""]) {
+-        return self.name;
++    NSString *value = (!self.remark || [self.remark isEqualToString:@""]) ? self.name : self.remark;
++    value = WKRepairMojibakeName(value);
++    if(value.length == 0 && self.channel.channelType == WK_PERSON) {
++        // 资料缺失时避免展示32位UID（观感与乱码一致）
++        NSString *uid = self.channel.channelId;
++        if(uid.length > 6) {
++            return [NSString stringWithFormat:@"用户%@",[uid substringFromIndex:uid.length - 6]];
++        }
+     }
+-    return self.remark;
++    return value;
+ }
+ 
+ -(id) extraValueForKey:(WKChannelExtraKey)key {
 diff --git a/Modules/WuKongLogin/WuKongLogin/Assets/Images.xcassets/MiloLoginLogo.imageset/Contents.json b/Modules/WuKongLogin/WuKongLogin/Assets/Images.xcassets/MiloLoginLogo.imageset/Contents.json
 new file mode 100644
 index 0000000..818ee02
