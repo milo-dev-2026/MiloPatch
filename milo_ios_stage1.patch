@@ -27194,7 +27194,7 @@ index 0000000..c3a448b
 +
 +@end
 diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m
-index c40b338..b9ebd8f 100644
+index c40b338..44d389f 100644
 --- a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m
 +++ b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m
 @@ -4,9 +4,16 @@
@@ -27214,7 +27214,7 @@ index c40b338..b9ebd8f 100644
  @class WKMyGroupCell;
  
  @implementation WKMyGroupModel
-@@ -23,52 +30,109 @@
+@@ -23,52 +30,106 @@
  
  @interface WKMyGroupCell ()
  
@@ -27247,12 +27247,19 @@ index c40b338..b9ebd8f 100644
 -        _avatarImgView = [[WKUserAvatar alloc] init];
 -    }
 -    return _avatarImgView;
+-}
 +    _avatarImgView = [[WKImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, kMyGroupAvatarSize, kMyGroupAvatarSize)];
 +    _avatarImgView.contentMode = UIViewContentModeScaleAspectFill;
 +    _avatarImgView.layer.masksToBounds = YES;
 +    _avatarImgView.layer.cornerRadius = kMyGroupAvatarRadius;
 +    [self.contentView addSubview:_avatarImgView];
-+
+ 
+-- (UILabel *)nameLbl {
+-    if(!_nameLbl) {
+-        _nameLbl = [[UILabel alloc] init];
+-        [_nameLbl setFont:[[WKApp shared].config appFontOfSizeMedium:16.0f]];
+-    }
+-    return _nameLbl;
 +    _nameLbl = [[UILabel alloc] init];
 +    [_nameLbl setFont:[[WKApp shared].config appFontOfSizeMedium:17.0f]];
 +    [_nameLbl setTextColor:[UIColor colorWithHexString:@"#3C4047"]];
@@ -27289,23 +27296,6 @@ index c40b338..b9ebd8f 100644
 +    [_vipBadgeLbl.layer insertSublayer:_vipBadgeHighlight atIndex:1];
 +    
 +    [self.contentView addSubview:_vipBadgeLbl];
- }
- 
--- (UILabel *)nameLbl {
--    if(!_nameLbl) {
--        _nameLbl = [[UILabel alloc] init];
--        [_nameLbl setFont:[[WKApp shared].config appFontOfSizeMedium:16.0f]];
-+- (void)layoutSubviews {
-+    [super layoutSubviews];
-+    if(self.vipBadgeLbl && !self.vipBadgeLbl.hidden) {
-+        CGRect bounds = self.vipBadgeLbl.bounds;
-+        [CATransaction begin];
-+        [CATransaction setDisableActions:YES];
-+        self.vipBadgeGradient.frame = bounds;
-+        self.vipBadgeHighlight.frame = CGRectMake(0.0f, 0.0f, bounds.size.width, bounds.size.height / 2.0f);
-+        [CATransaction commit];
-     }
--    return _nameLbl;
  }
  
  - (void)refresh:(WKMyGroupModel *)model {
@@ -27347,6 +27337,15 @@ index c40b338..b9ebd8f 100644
 +        self.nameLbl.lim_width = maxNameWidth;
 +    }
 +    self.nameLbl.lim_top = self.lim_height / 2.0f - self.nameLbl.lim_height / 2.0f;
++
++    if(self.vipBadgeLbl && !self.vipBadgeLbl.hidden) {
++        CGRect badgeBounds = self.vipBadgeLbl.bounds;
++        [CATransaction begin];
++        [CATransaction setDisableActions:YES];
++        self.vipBadgeGradient.frame = badgeBounds;
++        self.vipBadgeHighlight.frame = CGRectMake(0.0f, 0.0f, badgeBounds.size.width, badgeBounds.size.height / 2.0f);
++        [CATransaction commit];
++    }
  }
  @end
 diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVC.h b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVC.h
