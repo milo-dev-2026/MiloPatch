@@ -23357,10 +23357,10 @@ index 0000000..73c5769
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
 new file mode 100644
-index 0000000..21b1ff0
+index 0000000..864e7cd
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,256 @@
 +#import "WKMiloNoteMessageCell.h"
 +#import "WKMiloNoteContent.h"
 +#import "WKMiloNoteEditVC.h"
@@ -23368,6 +23368,7 @@ index 0000000..21b1ff0
 +
 +#import "WKMiloNoteUtil.h"
 +#import <SDWebImage/SDWebImage.h>
++#import <WuKongBase/WuKongBase-Swift.h>
 +
 +static const CGFloat WKMiloNoteCardWidth = 240.0f;
 +static const CGFloat WKMiloNoteCardHeight = 140.0f;
