@@ -723,6 +723,41 @@ index 749c05f..f571a02 100644
          }
        
         
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKChannelUtil.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKChannelUtil.m
+index cfeeb31..4b60e4a 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKChannelUtil.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKChannelUtil.m
+@@ -9,7 +9,22 @@
+ #import "WKApp.h"
+ @implementation WKChannelUtil
+ 
++// 服务端返回null会被解析成NSNull，直接当字符串/布尔使用会崩溃，这里统一剔除
++static NSDictionary *WKChannelSafeDict(id dict) {
++    if(![dict isKindOfClass:[NSDictionary class]]) {
++        return nil;
++    }
++    NSMutableDictionary *safeDict = [NSMutableDictionary dictionaryWithDictionary:dict];
++    for (id key in [dict allKeys]) {
++        if(dict[key] == [NSNull null]) {
++            [safeDict removeObjectForKey:key];
++        }
++    }
++    return safeDict;
++}
++
+ + (WKChannelInfo *)toChannelInfo2:(NSDictionary*)resultDict {
++    resultDict = WKChannelSafeDict(resultDict);
+     WKChannelInfo *channelInfo = [WKChannelInfo new];
+     NSDictionary *channelDict = resultDict[@"channel"];
+     if(channelDict) {
+@@ -67,6 +82,7 @@
+ }
+ 
+ + (WKChannelInfo *)toChannelInfo:(NSDictionary*)resultDict {
++    resultDict = WKChannelSafeDict(resultDict);
+     WKChannelInfo *channelInfo  = [WKChannelInfo new];
+     channelInfo.channel = [[WKChannel alloc] initWith:resultDict[@"uid"] channelType:WK_PERSON];
+     channelInfo.name = resultDict[@"name"];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKRemoteImageAttachment.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKRemoteImageAttachment.m
 index 20b8aeb..9941b99 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKRemoteImageAttachment.m
@@ -5075,10 +5110,10 @@ index 46d7365..4201bb8 100644
  
  @end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
-index 8f3c06d..8385a8d 100644
+index 8f3c06d..35ead1f 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKStickerContentView.m
-@@ -6,12 +6,231 @@
+@@ -6,12 +6,234 @@
  //
  
  #import "WKStickerContentView.h"
@@ -5235,12 +5270,15 @@ index 8f3c06d..8385a8d 100644
 +        if(![url isKindOfClass:NSString.class] || url.length == 0) {
 +            continue;
 +        }
-+        id width = payload[@"width"] ?: item[@"width"] ?: @0;
-+        id height = payload[@"height"] ?: item[@"height"] ?: @0;
++        id width = payload[@"width"] ?: item[@"width"];
++        id height = payload[@"height"] ?: item[@"height"];
++        // 字段可能是null或字符串，统一安全取值
++        double widthValue = ([width isKindOfClass:NSNumber.class] || [width isKindOfClass:NSString.class]) ? [width doubleValue] : 0;
++        double heightValue = ([height isKindOfClass:NSNumber.class] || [height isKindOfClass:NSString.class]) ? [height doubleValue] : 0;
 +        [items addObject:@{
 +            @"url": url,
-+            @"width": @([width doubleValue]),
-+            @"height": @([height doubleValue]),
++            @"width": @(widthValue),
++            @"height": @(heightValue),
 +        }];
 +    }
 +    return items;
@@ -21886,10 +21924,10 @@ index 0000000..96dbef3
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
 new file mode 100644
-index 0000000..993e7b7
+index 0000000..6f9db39
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
-@@ -0,0 +1,642 @@
+@@ -0,0 +1,650 @@
 +#import "WKMiloVoiceManager.h"
 +#import "WKMiloVoiceContent.h"
 +#import <WuKongBase/WuKongBase.h>
@@ -22256,25 +22294,33 @@ index 0000000..993e7b7
 +    if(![content isKindOfClass:NSDictionary.class] && message.contentData.length > 0) {
 +        content = [NSJSONSerialization JSONObjectWithData:message.contentData options:0 error:nil];
 +    }
-+    if(![content isKindOfClass:NSDictionary.class] || content[@"signal_type"] == nil) {
++    if(![content isKindOfClass:NSDictionary.class]) {
++        return;
++    }
++    // 信令字段可能缺失或被序列化成null，统一按数字/字符串安全取值，避免直接发消息崩溃
++    id signalValue = content[@"signal_type"];
++    if(![signalValue isKindOfClass:NSNumber.class] && ![signalValue isKindOfClass:NSString.class]) {
 +        return;
 +    }
 +    if([message.fromUid isEqualToString:[self currentUID]]) {
 +        return;
 +    }
-+    NSInteger callType = [content[@"call_type"] integerValue];
++    id callTypeValue = content[@"call_type"];
++    NSInteger callType = ([callTypeValue isKindOfClass:NSNumber.class] || [callTypeValue isKindOfClass:NSString.class]) ? [callTypeValue integerValue] : 0;
 +    if(callType != 0) {
 +        return;
 +    }
-+    NSString *fromUID = [message.fromUid isKindOfClass:NSString.class] && message.fromUid.length > 0 ? message.fromUid : content[@"caller_id"];
++    id callerValue = content[@"caller_id"];
++    NSString *fromUID = [message.fromUid isKindOfClass:NSString.class] && message.fromUid.length > 0 ? message.fromUid : ([callerValue isKindOfClass:NSString.class] ? callerValue : nil);
 +    id roomValue = content[@"room_id"];
 +    NSString *callID = [roomValue isKindOfClass:NSString.class] ? roomValue : ([roomValue isKindOfClass:NSNumber.class] ? [roomValue stringValue] : @"");
 +    if(![fromUID isKindOfClass:NSString.class] || fromUID.length == 0 || callID.length == 0 || callID.integerValue <= 0) {
 +        return;
 +    }
-+    NSInteger signalType = [content[@"signal_type"] integerValue];
++    NSInteger signalType = [signalValue integerValue];
 +    NSMutableDictionary *param = [NSMutableDictionary dictionaryWithDictionary:content];
-+    param[@"from_name"] = content[@"caller_name"] ?: @"";
++    id callerNameValue = content[@"caller_name"];
++    param[@"from_name"] = [callerNameValue isKindOfClass:NSString.class] ? callerNameValue : @"";
 +    __weak typeof(self) weakSelf = self;
 +    dispatch_async(dispatch_get_main_queue(), ^{
 +        [weakSelf handleRTCSignal:signalType fromUID:fromUID callID:callID param:param];
@@ -25597,6 +25643,54 @@ index 0bdcf15..52e99b6 100644
 -
  
  @end
+diff --git a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKChannelInfoDB.m b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKChannelInfoDB.m
+index 1ee996f..b3464f9 100644
+--- a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKChannelInfoDB.m
++++ b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKChannelInfoDB.m
+@@ -321,7 +321,22 @@ static WKChannelInfoDB *_instance;
+     return extraStr;
+ }
+ 
++// 数据库NULL列会被FMDB包装成NSNull，直接当字符串/布尔使用会崩溃，这里统一剔除
++static NSDictionary *WKChannelInfoSafeDict(id dict) {
++    if(![dict isKindOfClass:[NSDictionary class]]) {
++        return nil;
++    }
++    NSMutableDictionary *safeDict = [NSMutableDictionary dictionaryWithDictionary:dict];
++    for (id key in [dict allKeys]) {
++        if(dict[key] == [NSNull null]) {
++            [safeDict removeObjectForKey:key];
++        }
++    }
++    return safeDict;
++}
++
+ -(WKChannelInfo*) toChannelInfo:(NSDictionary*)dict {
++    dict = WKChannelInfoSafeDict(dict);
+     WKChannelInfo *channelInfo = [WKChannelInfo new];
+     channelInfo.channel = [[WKChannel alloc] initWith:dict[@"channel_id"] channelType:[dict[@"channel_type"] integerValue]];
+     if(dict[@"parent_channel_id"] && ![dict[@"parent_channel_id"] isEqualToString:@""]) {
+@@ -356,11 +371,15 @@ static WKChannelInfoDB *_instance;
+     channelInfo.flame = [dict[@"flame"] boolValue];
+     channelInfo.flameSecond = [dict[@"flame_second"] integerValue];
+     
+-    NSString *extraStr = dict[@"extra"];
+-    __autoreleasing NSError *error = nil;
+-    NSDictionary *extraDictionary = [NSJSONSerialization JSONObjectWithData:[extraStr dataUsingEncoding:NSUTF8StringEncoding] options:kNilOptions error:&error];
+-    if(!error) {
+-        channelInfo.extra = [NSMutableDictionary dictionaryWithDictionary:extraDictionary];
++    id extraValue = dict[@"extra"];
++    if([extraValue isKindOfClass:[NSString class]] && [extraValue length] > 0) {
++        __autoreleasing NSError *error = nil;
++        id parsed = [NSJSONSerialization JSONObjectWithData:[extraValue dataUsingEncoding:NSUTF8StringEncoding] options:kNilOptions error:&error];
++        if(!error && [parsed isKindOfClass:[NSDictionary class]]) {
++            channelInfo.extra = [NSMutableDictionary dictionaryWithDictionary:parsed];
++        }
++    } else if([extraValue isKindOfClass:[NSDictionary class]]) {
++        channelInfo.extra = [NSMutableDictionary dictionaryWithDictionary:extraValue];
+     }
+     return channelInfo;
+ }
 diff --git a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.h b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.h
 index 0a58aa9..a237b9b 100644
 --- a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.h
@@ -25687,16 +25781,54 @@ index a6bb8f8..54dc63b 100644
      NSMutableArray *messages = [NSMutableArray array];
      if(syncConversations && syncConversations.count>0) {
 diff --git a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m
-index a529f1a..95b23c4 100644
+index a529f1a..4d2016f 100644
 --- a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m
 +++ b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/model/WKChannelInfo.m
-@@ -23,11 +23,57 @@
+@@ -15,6 +15,37 @@
+ 
+ @implementation WKChannelInfo
+ 
++// 服务端或本地库可能给出NSNull/NSNumber，统一规范化为NSString，避免后续当作字符串使用崩溃
++static NSString *WKChannelInfoSafeString(id value) {
++    if([value isKindOfClass:[NSString class]]) {
++        return value;
++    }
++    if([value isKindOfClass:[NSNumber class]]) {
++        return [value stringValue];
++    }
++    return nil;
++}
++
++- (void)setName:(NSString *)name {
++    _name = [WKChannelInfoSafeString(name) copy];
++}
++
++- (void)setRemark:(NSString *)remark {
++    _remark = [WKChannelInfoSafeString(remark) copy];
++}
++
++- (void)setLogo:(NSString *)logo {
++    _logo = [WKChannelInfoSafeString(logo) copy];
++}
++
++- (void)setNotice:(NSString *)notice {
++    _notice = [WKChannelInfoSafeString(notice) copy];
++}
++
++- (void)setCategory:(NSString *)category {
++    _category = [WKChannelInfoSafeString(category) copy];
++}
++
+ 
+ - (NSMutableDictionary *)extra {
+     if(!_extra) {
+@@ -23,11 +54,60 @@
      return _extra;
  }
  
 +// UTF-8字节被按Latin-1解码产生的乱码还原（如 “æµ‹è¯•” -> “测试”），非乱码文本原样返回
 +static NSString *WKRepairMojibakeName(NSString *text) {
-+    if(text.length == 0) {
++    if(![text isKindOfClass:[NSString class]] || text.length == 0) {
 +        return text;
 +    }
 +    if([text rangeOfString:@"\uFFFD"].location != NSNotFound) {
@@ -25738,6 +25870,9 @@ index a529f1a..95b23c4 100644
 -    if(!self.remark || [self.remark isEqualToString:@""]) {
 -        return self.name;
 +    NSString *value = (!self.remark || [self.remark isEqualToString:@""]) ? self.name : self.remark;
++    if(![value isKindOfClass:[NSString class]]) {
++        value = nil;
++    }
 +    value = WKRepairMojibakeName(value);
 +    if(value.length == 0 && self.channel.channelType == WK_PERSON) {
 +        // 资料缺失时避免展示32位UID（观感与乱码一致）
