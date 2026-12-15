@@ -2923,7 +2923,7 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..f84af2d 100644
+index 0d2c7bb..e044434 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 @@ -13,13 +13,33 @@
@@ -4142,9 +4142,9 @@ index 0d2c7bb..f84af2d 100644
 +- (CLLocationCoordinate2D)coordinateForPOI:(NSDictionary *)poi {
 +    NSArray<NSString *> *parts = [WKPanelLocationString(poi[@"location"]) componentsSeparatedByString:@","];
 +    if(parts.count != 2) {
-+        return kCLLocationCoordinate2DMake(0.0, 0.0);
++        return CLLocationCoordinate2DMake(0.0, 0.0);
 +    }
-+    return kCLLocationCoordinate2DMake([parts[1] doubleValue], [parts[0] doubleValue]);
++    return CLLocationCoordinate2DMake([parts[1] doubleValue], [parts[0] doubleValue]);
 +}
 +
 +- (void)refreshSelectionAndMap {
@@ -4193,7 +4193,7 @@ index 0d2c7bb..f84af2d 100644
 +
 +// 定位失败时的默认中心坐标（北京）
 +- (CLLocationCoordinate2D)defaultMapCoordinate {
-+    return kCLLocationCoordinate2DMake(39.9087, 116.3975);
++    return CLLocationCoordinate2DMake(39.9087, 116.3975);
 +}
 +
 +// 移动地图中心到指定坐标：代码触发的移动不重复搜索
