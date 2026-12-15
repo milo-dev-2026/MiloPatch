@@ -15711,7 +15711,7 @@ index 13b62d5..72e01cf 100644
      [actionSheet show];
  }
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
-index b439bd3..6c4c9cb 100644
+index b439bd3..5b4c14b 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
 @@ -8,7 +8,20 @@
@@ -15984,7 +15984,7 @@ index b439bd3..6c4c9cb 100644
 +        finish(YES);
 +    }).catch(^(NSError *error) {
 +        finish(NO);
-+    }];
++    });
 +}
 +
  #pragma mark -- WKChannelManagerDelegate
