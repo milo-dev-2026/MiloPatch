@@ -156,7 +156,7 @@ index 0000000..df13ba4
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase.podspec b/Modules/WuKongBase/WuKongBase.podspec
-index 11bcf2f..2fd0550 100644
+index 11bcf2f..419f4d9 100644
 --- a/Modules/WuKongBase/WuKongBase.podspec
 +++ b/Modules/WuKongBase/WuKongBase.podspec
 @@ -28,8 +28,8 @@ TODO: Add long description of the pod here.
@@ -170,7 +170,7 @@ index 11bcf2f..2fd0550 100644
    
    s.resource_bundles = {
      'WuKongBase_images' => ['WuKongBase/Assets/Images.xcassets'],
-@@ -63,11 +63,14 @@ TODO: Add long description of the pod here.
+@@ -63,8 +63,10 @@ TODO: Add long description of the pod here.
    s.vendored_frameworks = 'WuKongBase/Bugly.framework'
  #  s.libraries = 'opencore-amrnb', 'opencore-amrwb','vo-amrwbenc', 'sqlite3', 'stdc++','xml2'
    s.libraries = 'c++','stdc++'
@@ -181,10 +181,6 @@ index 11bcf2f..2fd0550 100644
    s.dependency 'CocoaLumberjack','~> 3.0'
    s.dependency 'PromiseKit/CorePromise', '~> 6.0'
    s.dependency 'AFNetworking', '~> 4.0'
-+  s.dependency 'AMapSearchKit'
-   s.dependency 'Toast','~> 4.0'
-   s.dependency 'MBProgressHUD', '~> 1.1.0'
-   s.dependency 'DGActivityIndicatorView', '~> 2.1.1'
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKAnimatedStickerNode.swift b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKAnimatedStickerNode.swift
 deleted file mode 100644
 index cb15c05..0000000
@@ -3040,10 +3036,10 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..65ab73e 100644
+index 0d2c7bb..11576c4 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-@@ -13,13 +13,37 @@
+@@ -13,13 +13,35 @@
  #import "WuKongBase.h"
  #import "WKConversationContext.h"
  #import "WKCardContent.h"
@@ -3056,8 +3052,6 @@ index 0d2c7bb..65ab73e 100644
 +#import "WKNavigationBar.h"
 +#import <CoreLocation/CoreLocation.h>
 +#import <MapKit/MapKit.h>
-+#import <AMapFoundationKit/AMapFoundationKit.h>
-+#import <AMapSearchKit/AMapSearchKit.h>
 +#import <AVFoundation/AVFoundation.h>
 +#import "WKMiloVideoContent.h"
  @interface WKPanelDefaultFuncItem ()
@@ -3081,7 +3075,7 @@ index 0d2c7bb..65ab73e 100644
  @implementation WKPanelDefaultFuncItem
  
  -(NSString*) sid {
-@@ -29,12 +53,25 @@
+@@ -29,12 +51,25 @@
  - (nonnull WKFuncItemButton *)itemButton:(WKConversationInputPanel*)inputPanel {
      self.inputPanel = inputPanel;
      WKFuncItemButton *btn = [[WKFuncItemButton alloc] init];
@@ -3108,7 +3102,7 @@ index 0d2c7bb..65ab73e 100644
  -(void) onPressed:(WKFuncItemButton*)btn {
      [self.inputPanel switchPanel:[self panelID]];
  }
-@@ -78,7 +115,7 @@
+@@ -78,7 +113,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -3117,7 +3111,7 @@ index 0d2c7bb..65ab73e 100644
  }
  
  - (NSString *)panelID {
-@@ -97,15 +134,20 @@
+@@ -97,15 +132,20 @@
  @end
  @implementation WKPanelMentionFuncItem
  
@@ -3140,7 +3134,7 @@ index 0d2c7bb..65ab73e 100644
  }
  
  
-@@ -136,7 +178,7 @@
+@@ -136,7 +176,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -3149,7 +3143,7 @@ index 0d2c7bb..65ab73e 100644
  }
  
  - (NSString *)panelID {
-@@ -164,7 +206,7 @@
+@@ -164,7 +204,7 @@
  }
  
  - (UIImage *)itemIcon {
@@ -3158,7 +3152,7 @@ index 0d2c7bb..65ab73e 100644
  }
  
  -(void) onPressed:(UIButton*)btn {
-@@ -211,44 +253,460 @@
+@@ -211,44 +251,460 @@
      return @"apm.wukong.card";
  }
  
@@ -3379,12 +3373,8 @@ index 0d2c7bb..65ab73e 100644
 +        [strongSelf.captureSession startRunning];
 +        if(strongSelf.cancelled) {
 +            [strongSelf.captureSession stopRunning];
-             return;
-         }
--        NSString *uid = uids[0];
--        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:[[WKChannel alloc] initWith:uid channelType:WK_PERSON]];
--        if(!channelInfo) {
--            WKLogDebug(@"没有查到频道信息！");
++            return;
++        }
 +        dispatch_async(dispatch_get_main_queue(), ^{
 +            __strong typeof(weakSelf) innerSelf = weakSelf;
 +            if(!innerSelf || innerSelf.cancelled || innerSelf.finishing) {
@@ -3510,8 +3500,8 @@ index 0d2c7bb..65ab73e 100644
 +            if(strongSelf.captureSession.isRunning) {
 +                [strongSelf.captureSession stopRunning];
 +            }
-             return;
-         }
++            return;
++        }
 +        BOOL finished = !error || [error.userInfo[AVErrorRecordingSuccessfullyFinishedKey] boolValue];
 +        NSData *videoData = finished ? [NSData dataWithContentsOfURL:outputFileURL] : nil;
 +        if(videoData.length == 0) {
@@ -3557,12 +3547,16 @@ index 0d2c7bb..65ab73e 100644
 +- (void)handleCameraLongPress:(UILongPressGestureRecognizer *)gesture {
 +    if(gesture.state == UIGestureRecognizerStateBegan) {
 +        if(self.videoRecorder) {
-+            return;
-+        }
+             return;
+         }
+-        NSString *uid = uids[0];
+-        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:[[WKChannel alloc] initWith:uid channelType:WK_PERSON]];
+-        if(!channelInfo) {
+-            WKLogDebug(@"没有查到频道信息！");
 +        UIView *parentView = [WKNavigationManager shared].topViewController.view;
 +        if(!parentView) {
-+            return;
-+        }
+             return;
+         }
 +        WKPanelCameraRecorder *recorder = [WKPanelCameraRecorder new];
 +        self.videoRecorder = recorder;
          __weak typeof(self) weakSelf = self;
@@ -3643,7 +3637,7 @@ index 0d2c7bb..65ab73e 100644
  }
  
  - (NSString *)title {
-@@ -257,3 +715,1249 @@
+@@ -257,3 +713,1339 @@
  
  @end
  
@@ -3769,7 +3763,7 @@ index 0d2c7bb..65ab73e 100644
 +
 +@end
 +
-+// 位置搜索使用高德 iOS SDK
++// 位置搜索优先走服务端转发，失败时回退系统 MapKit
 +static NSString * WKPanelLocationString(id value) {
 +    if([value isKindOfClass:NSString.class]) {
 +        return value;
@@ -3796,13 +3790,21 @@ index 0d2c7bb..65ab73e 100644
 +    return result;
 +}
 +
-+// 每次检索使用独立实例，取消后将旧 SDK 回调和 block 一并失效
-+@interface WKPanelLocationSearch : NSObject<AMapSearchDelegate>
++// 每次检索使用独立实例，取消后旧网络请求、MapKit 回调和 block 均失效
++@interface WKPanelLocationSearch : NSObject
 +
-+@property(nonatomic,strong) AMapSearchAPI *searchAPI;
++@property(nonatomic,strong) NSURLSessionDataTask *dataTask;
++@property(nonatomic,strong) MKLocalSearch *localSearch;
 +@property(nonatomic,copy) void(^completion)(NSArray<NSDictionary *> *pois, NSError *error);
++@property(nonatomic,copy) NSString *keyword;
++@property(nonatomic,assign) CLLocationCoordinate2D coordinate;
++@property(nonatomic,assign) BOOL cancelled;
 +
 ++ (instancetype)searchWithKeyword:(NSString *)keyword coordinate:(CLLocationCoordinate2D)coordinate completion:(void(^)(NSArray<NSDictionary *> *pois, NSError *error))completion;
++- (void)startProxyRequest;
++- (void)startMapKitSearch;
++- (NSDictionary *)poiDictFromMapItem:(MKMapItem *)item;
++- (void)finishWithPOIs:(NSArray<NSDictionary *> *)pois error:(NSError *)error;
 +- (void)cancel;
 +
 +@end
@@ -3810,79 +3812,161 @@ index 0d2c7bb..65ab73e 100644
 +@implementation WKPanelLocationSearch
 +
 ++ (instancetype)searchWithKeyword:(NSString *)keyword coordinate:(CLLocationCoordinate2D)coordinate completion:(void(^)(NSArray<NSDictionary *> *pois, NSError *error))completion {
-+    static dispatch_once_t onceToken;
-+    dispatch_once(&onceToken, ^{
-+        [AMapServices sharedServices].apiKey = @"18fc1fe7d76180fe7ebde0ffdb6ddac0";
-+    });
 +    WKPanelLocationSearch *search = [[self alloc] init];
++    search.keyword = keyword ?: @"";
++    search.coordinate = coordinate;
 +    search.completion = completion;
-+    search.searchAPI = [[AMapSearchAPI alloc] init];
-+    search.searchAPI.delegate = search;
-+    if(keyword.length > 0) {
-+        AMapPOIKeywordsSearchRequest *request = [[AMapPOIKeywordsSearchRequest alloc] init];
-+        request.keywords = keyword;
-+        request.offset = 20;
-+        request.page = 1;
-+        request.requireExtension = NO;
-+        [search.searchAPI AMapPOIKeywordsSearch:request];
-+    }else {
-+        AMapPOIAroundSearchRequest *request = [[AMapPOIAroundSearchRequest alloc] init];
-+        request.location = [AMapGeoPoint locationWithLatitude:coordinate.latitude longitude:coordinate.longitude];
-+        request.radius = 2000;
-+        request.offset = 20;
-+        request.page = 1;
-+        request.requireExtension = NO;
-+        [search.searchAPI AMapPOIAroundSearch:request];
-+    }
++    [search startProxyRequest];
 +    return search;
 +}
 +
++- (void)startProxyRequest {
++    if(self.cancelled) {
++        return;
++    }
++    // 与 WKAPIClient 一致使用项目 API 基地址，当前基地址已包含 /v1/
++    NSString *baseUrl = [WKApp.shared.config.apiBaseUrl stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    if(baseUrl.length == 0) {
++        [self startMapKitSearch];
++        return;
++    }
++    if(![baseUrl hasSuffix:@"/"]) {
++        baseUrl = [baseUrl stringByAppendingString:@"/"];
++    }
++    NSURLComponents *components = [NSURLComponents componentsWithString:[baseUrl stringByAppendingString:@"location/poi"]];
++    components.queryItems = @[
++        [NSURLQueryItem queryItemWithName:@"lng" value:[NSString stringWithFormat:@"%.6f", self.coordinate.longitude]],
++        [NSURLQueryItem queryItemWithName:@"lat" value:[NSString stringWithFormat:@"%.6f", self.coordinate.latitude]],
++        [NSURLQueryItem queryItemWithName:@"keyword" value:self.keyword],
++    ];
++    if(!components.URL) {
++        [self startMapKitSearch];
++        return;
++    }
++    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:components.URL cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:8.0f];
++    request.HTTPMethod = @"GET";
++    __weak typeof(self) weakSelf = self;
++    self.dataTask = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
++        NSArray<NSDictionary *> *pois = nil;
++        NSHTTPURLResponse *httpResponse = [response isKindOfClass:NSHTTPURLResponse.class] ? (NSHTTPURLResponse *)response : nil;
++        if(!error && httpResponse.statusCode == 200 && data) {
++            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
++            if([json isKindOfClass:NSDictionary.class] && [json[@"pois"] isKindOfClass:NSArray.class]) {
++                // 空数组同样属于成功结果，不再触发 MapKit 兜底
++                pois = json[@"pois"];
++            }
++        }
++        dispatch_async(dispatch_get_main_queue(), ^{
++            __strong typeof(weakSelf) self = weakSelf;
++            if(!self || self.cancelled) {
++                return;
++            }
++            if(pois) {
++                [self finishWithPOIs:pois error:nil];
++            }else {
++                [self startMapKitSearch];
++            }
++        });
++    }];
++    [self.dataTask resume];
++}
++
++- (void)startMapKitSearch {
++    if(self.cancelled) {
++        return;
++    }
++    MKCoordinateRegion region = MKCoordinateRegionMakeWithDistance(self.coordinate, 3000.0f, 3000.0f);
++    MKLocalSearch *localSearch = nil;
++    if(self.keyword.length > 0) {
++        MKLocalSearchRequest *request = [[MKLocalSearchRequest alloc] init];
++        request.naturalLanguageQuery = self.keyword;
++        request.region = region;
++        localSearch = [[MKLocalSearch alloc] initWithRequest:request];
++    }else if(@available(iOS 13.0, *)) {
++        MKLocalPointsOfInterestRequest *request = [[MKLocalPointsOfInterestRequest alloc] initWithCenterCoordinate:self.coordinate radius:2000.0f];
++        localSearch = [[MKLocalSearch alloc] initWithPointsOfInterestRequest:request];
++    }else {
++        MKLocalSearchRequest *request = [[MKLocalSearchRequest alloc] init];
++        request.naturalLanguageQuery = LLang(@"地点");
++        request.region = region;
++        localSearch = [[MKLocalSearch alloc] initWithRequest:request];
++    }
++    self.localSearch = localSearch;
++    __weak typeof(self) weakSelf = self;
++    [localSearch startWithCompletionHandler:^(MKLocalSearchResponse *response, NSError *error) {
++        __strong typeof(weakSelf) self = weakSelf;
++        if(!self || self.cancelled) {
++            return;
++        }
++        if(error) {
++            [self finishWithPOIs:@[] error:error];
++            return;
++        }
++        NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
++        for(MKMapItem *item in response.mapItems) {
++            NSDictionary *dict = [self poiDictFromMapItem:item];
++            if(dict) {
++                [items addObject:dict];
++            }
++        }
++        [self finishWithPOIs:items error:nil];
++    }];
++}
++
++- (NSDictionary *)poiDictFromMapItem:(MKMapItem *)item {
++    CLPlacemark *placemark = item.placemark;
++    if(!placemark || !placemark.location) {
++        return nil;
++    }
++    NSMutableArray<NSString *> *parts = [NSMutableArray array];
++    for(NSString *value in @[placemark.administrativeArea ?: @"", placemark.locality ?: @"", placemark.subLocality ?: @"", placemark.thoroughfare ?: @"", placemark.subThoroughfare ?: @""]) {
++        if(value.length > 0 && ![parts containsObject:value]) {
++            [parts addObject:value];
++        }
++    }
++    NSString *address = [parts componentsJoinedByString:@""];
++    NSString *name = item.name.length > 0 ? item.name : address;
++    CLLocationCoordinate2D coordinate = placemark.location.coordinate;
++    if(name.length == 0 || !CLLocationCoordinate2DIsValid(coordinate)) {
++        return nil;
++    }
++    return @{
++        @"name":name,
++        @"address":address,
++        @"location":[NSString stringWithFormat:@"%.6f,%.6f", coordinate.longitude, coordinate.latitude],
++    };
++}
++
++- (void)finishWithPOIs:(NSArray<NSDictionary *> *)pois error:(NSError *)error {
++    void (^finishBlock)(void) = ^{
++        if(self.cancelled) {
++            return;
++        }
++        void(^completion)(NSArray<NSDictionary *> *, NSError *) = self.completion;
++        [self cancel];
++        if(completion) {
++            completion(pois ?: @[], error);
++        }
++    };
++    if(NSThread.isMainThread) {
++        finishBlock();
++    }else {
++        dispatch_async(dispatch_get_main_queue(), finishBlock);
++    }
++}
++
 +- (void)cancel {
-+    self.searchAPI.delegate = nil;
-+    self.searchAPI = nil;
++    self.cancelled = YES;
++    [self.dataTask cancel];
++    self.dataTask = nil;
++    [self.localSearch cancel];
++    self.localSearch = nil;
 +    self.completion = nil;
 +}
 +
 +- (void)dealloc {
-+    _searchAPI.delegate = nil;
-+}
-+
-+- (void)onPOISearchDone:(AMapPOISearchBaseRequest *)request response:(AMapPOISearchResponse *)response {
-+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
-+    for(AMapPOI *poi in response.pois) {
-+        if(poi.name.length == 0 || !poi.location) {
-+            continue;
-+        }
-+        NSString *address = poi.address;
-+        if(address.length == 0) {
-+            NSMutableArray<NSString *> *parts = [NSMutableArray array];
-+            for(NSString *value in @[poi.province ?: @"", poi.city ?: @"", poi.district ?: @"", poi.township ?: @""]) {
-+                if(value.length > 0 && ![parts containsObject:value]) {
-+                    [parts addObject:value];
-+                }
-+            }
-+            address = [parts componentsJoinedByString:@""];
-+        }
-+        [items addObject:@{
-+            @"name":poi.name,
-+            @"address":address ?: @"",
-+            @"location":[NSString stringWithFormat:@"%.6f,%.6f", poi.location.longitude, poi.location.latitude],
-+        }];
-+    }
-+    void(^completion)(NSArray<NSDictionary *> *, NSError *) = self.completion;
-+    [self cancel];
-+    if(completion) {
-+        completion(items, nil);
-+    }
-+}
-+
-+- (void)AMapSearchRequest:(id)request didFailWithError:(NSError *)error {
-+    void(^completion)(NSArray<NSDictionary *> *, NSError *) = self.completion;
-+    [self cancel];
-+    if(completion) {
-+        NSError *searchError = error ?: [NSError errorWithDomain:@"WKPanelLocationSearch" code:-1 userInfo:@{NSLocalizedDescriptionKey: LLang(@"位置搜索失败，请稍后重试")}];
-+        completion(@[], searchError);
-+    }
++    [_dataTask cancel];
++    [_localSearch cancel];
 +}
 +
 +@end
