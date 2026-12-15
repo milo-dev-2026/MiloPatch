@@ -15711,7 +15711,7 @@ index 13b62d5..72e01cf 100644
      [actionSheet show];
  }
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
-index b439bd3..4f4bd55 100644
+index b439bd3..6c4c9cb 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInfoVC.m
 @@ -8,7 +8,20 @@
@@ -15804,7 +15804,7 @@ index b439bd3..4f4bd55 100644
  // 修改性别
  - (void)meInfoVMUpdateSex:(WKMeInfoVM *)vm {
      __weak typeof(self) weakSelf = self;
-@@ -132,6 +165,192 @@
+@@ -132,6 +165,185 @@
      [[WKNavigationManager shared] pushViewController:inputVC animated:YES];
  }
  
@@ -15945,15 +15945,8 @@ index b439bd3..4f4bd55 100644
 +        [self.view showHUDWithHide:LLang(@"背景图保存失败")];
 +        return;
 +    }
-+    NSString *uid = WKApp.shared.loginInfo.uid ?: @"0";
-+    NSString *uuid = [[[NSUUID UUID] UUIDString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
-+    NSString *fileName = [NSString stringWithFormat:@"cover_%@.jpg", uuid];
-+    NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:fileName];
-+    if(![data writeToFile:tmpPath atomically:YES]) {
-+        [self.view showHUDWithHide:LLang(@"背景图保存失败")];
-+        return;
-+    }
-+    // 图片直接以 base64 提交给服务端保存，不再走聊天文件上传（该链路一直发不出请求）    NSString *base64 = [data base64EncodedStringWithOptions:0];
++    // 图片直接以 base64 提交给服务端保存，不再走聊天文件上传（该链路一直发不出请求）
++    NSString *base64 = [data base64EncodedStringWithOptions:0];
 +    if(base64.length == 0) {
 +        [self.view showHUDWithHide:LLang(@"背景图保存失败")];
 +        return;
