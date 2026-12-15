@@ -1294,10 +1294,10 @@ index 0000000..328caff
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
 new file mode 100644
-index 0000000..bfa3ac4
+index 0000000..487be49
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
-@@ -0,0 +1,738 @@
+@@ -0,0 +1,745 @@
 +//
 +//  WKUserCardVC.m
 +//  WuKongBase
@@ -1435,7 +1435,11 @@ index 0000000..bfa3ac4
 +    nameWidth = MIN(nameWidth, MAX(0.0f, textWidth - 22.0f));
 +    self.nameLbl.frame = CGRectMake(textLeft, nameY, nameWidth, 24.0f);
 +    self.sexImgView.frame = CGRectMake(self.nameLbl.lim_right + 4.0f, nameY + 4.0f, 16.0f, 16.0f);
-+    self.nicknameLbl.frame = CGRectMake(textLeft, self.nameLbl.lim_bottom + 2.0f, textWidth, 18.0f);
++    if(self.nicknameLbl.hidden) {
++        self.nicknameLbl.frame = CGRectMake(textLeft, self.nameLbl.lim_bottom, textWidth, 0.0f);
++    }else {
++        self.nicknameLbl.frame = CGRectMake(textLeft, self.nameLbl.lim_bottom + 2.0f, textWidth, 18.0f);
++    }
 +
 +    CGFloat idWidth = MIN([self idTextWidth], MAX(0.0f, textWidth - 24.0f));
 +    self.idLbl.frame = CGRectMake(textLeft, self.nicknameLbl.lim_bottom + 2.0f, idWidth, 18.0f);
@@ -1466,7 +1470,10 @@ index 0000000..bfa3ac4
 +    if(name.length == 0) name = originalName;
 +    if(name.length == 0) name = WKUserCardString(self.uid);
 +    self.nameLbl.text = name;
-+    self.nicknameLbl.text = [NSString stringWithFormat:LLang(@"昵称: %@"), originalName.length > 0 ? originalName : LLang(@"未设置")];
++    // 无备注时不重复显示昵称；有备注时下方浅色行显示原昵称
++    BOOL hasRemark = WKUserCardString(channelInfo.remark).length > 0;
++    self.nicknameLbl.hidden = !hasRemark;
++    self.nicknameLbl.text = hasRemark ? [NSString stringWithFormat:LLang(@"昵称: %@"), originalName.length > 0 ? originalName : LLang(@"未设置")] : nil;
 +    self.idLbl.text = [self idText];
 +
 +    NSString *signature = WKUserCardString(channelInfo.extra[@"signature"] ?: channelInfo.extra[@"sign"]);
@@ -8850,7 +8857,7 @@ index 9191777..8d15bab 100644
 -
 -@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListVC.m
-index fb4b8b6..340d8f4 100644
+index fb4b8b6..0acad97 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListVC.m
 @@ -22,9 +22,9 @@
@@ -8933,8 +8940,8 @@ index fb4b8b6..340d8f4 100644
 -        _rightAddItem = [[UIView alloc] initWithFrame:CGRectMake(0.0f , 0.0f, 32.0f, 32.0f)];
 -        [_rightAddItem addSubview:button];
 -//        [button setBackgroundColor:[UIColor redColor]];
-+        // 右侧只保留圆圈加号（22x22）
-+        CGFloat iconSize = 22.0f;
++        // 右侧只保留圆圈加号（28x28）
++        CGFloat iconSize = 28.0f;
 +        CGFloat itemHeight = 44.0f;
 +        _rightAddItem = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, iconSize, itemHeight)];
 +        [_rightAddItem setBackgroundColor:[UIColor clearColor]];
@@ -19732,7 +19739,7 @@ index 0000000..8825ce4
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
 new file mode 100644
-index 0000000..efc97ec
+index 0000000..6e24f63
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
 @@ -0,0 +1,812 @@
@@ -20199,7 +20206,7 @@ index 0000000..efc97ec
 +
 +    CGFloat createSize = 56.0f;
 +    self.createButton.frame = CGRectMake(width-WKMiloNoteListMargin-createSize, self.view.bounds.size.height-insets.bottom-78.0f, createSize, createSize);
-+    self.createLabel.frame = CGRectMake(width-WKMiloNoteListMargin-40.0f, CGRectGetMaxY(self.createButton.frame)+6.0f, 80.0f, 14.0f);
++    self.createLabel.frame = CGRectMake(CGRectGetMidX(self.createButton.frame)-40.0f, CGRectGetMaxY(self.createButton.frame)+6.0f, 80.0f, 14.0f);
 +}
 +
 +- (void)viewWillAppear:(BOOL)animated {
@@ -20586,10 +20593,10 @@ index 0000000..170fe46
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
 new file mode 100644
-index 0000000..0e15a9e
+index 0000000..9fb5be0
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
-@@ -0,0 +1,1294 @@
+@@ -0,0 +1,1285 @@
 +#import "WKMiloNoteUtil.h"
 +#import "WKCOSUploader.h"
 +#import "WKRemoteImageAttachment.h"
@@ -21800,33 +21807,24 @@ index 0000000..0e15a9e
 +        }
 +        NSString *fileName = [[[NSUUID UUID] UUIDString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
 +        NSString *path = [NSString stringWithFormat:@"/note/%@.%@",fileName,extension];
++        NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"milo_note_%@.%@",fileName,extension]];
++        [imageData writeToFile:tmpPath atomically:YES];
 +        dispatch_group_enter(group);
-+        [[WKCOSUploader shared] fetchCredentialForPath:path type:@"note" complete:^(WKCOSCredential *credential, NSError *error) {
-+            if(error) {
-+                @synchronized(uploadedImages) {
++        NSURLSessionDataTask *task = [[WKAPIClient sharedClient] uploadChatFileDirect:path localPath:tmpPath progress:nil completeCallback:^(NSString *remoteURL, NSError *error) {
++            @synchronized(uploadedImages) {
++                if(error) {
 +                    if(!uploadError) {
 +                        uploadError = error;
 +                    }
++                }else if(remoteURL.length>0) {
++                    uploadedImages[index] = remoteURL;
++                }else if(!uploadError) {
++                    uploadError = [NSError errorWithDomain:WKCOSUploaderErrorDomain code:1102 userInfo:@{NSLocalizedDescriptionKey:@"笔记图片上传地址为空"}];
 +                }
-+                dispatch_group_leave(group);
-+                return;
 +            }
-+            NSURLSessionUploadTask *task = [[WKCOSUploader shared] uploadData:imageData credential:credential contentType:contentType progress:nil completion:^(NSString *remoteURL, NSError *error) {
-+                @synchronized(uploadedImages) {
-+                    if(error) {
-+                        if(!uploadError) {
-+                            uploadError = error;
-+                        }
-+                    }else if(remoteURL.length>0) {
-+                        uploadedImages[index] = remoteURL;
-+                    }else if(!uploadError) {
-+                        uploadError = [NSError errorWithDomain:WKCOSUploaderErrorDomain code:1102 userInfo:@{NSLocalizedDescriptionKey:@"笔记图片上传地址为空"}];
-+                    }
-+                }
-+                dispatch_group_leave(group);
-+            }];
-+            [task resume];
++            dispatch_group_leave(group);
 +        }];
++        [task resume];
 +    }
 +    dispatch_group_notify(group,dispatch_get_main_queue(),^{
 +        if(uploadError) {
@@ -22799,11 +22797,116 @@ index b626191..3e055de 100644
  + (NSString *)getTimeStringAutoShort2:(NSDate *)dt mustIncludeTime:(BOOL)includeTime containToday:(BOOL)today{
      NSString *ret = nil;
      NSCalendar *calendar = [NSCalendar currentCalendar];
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.h b/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.h
+index 86cbea0..62142f7 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.h
++++ b/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.h
+@@ -101,6 +101,17 @@ NS_ASSUME_NONNULL_BEGIN
+  */
+ -(NSURLSessionDataTask*_Nullable) createFileUploadTask:(NSString* _Nonnull)path fileURL:(NSString*_Nullable)fileUrl  progress:(void (^_Nullable)(NSProgress * _Nullable uploadProgress)) uploadProgressBlock completeCallback:(void(^_Nullable)(id _Nullable responseObj,NSError * _Nullable error)) completeCallback;
+ 
++/**
++ 直传聊天文件到服务端对象存储（multipart POST file/upload）
++
++ @param serverPath 服务端存储路径（如 /3/xxx/yyy.jpg）
++ @param localPath 本地文件绝对路径
++ @param progressCallback 上传进度回调
++ @param completeCallback 成功时返回可直接访问的完整 URL
++ @return 上传任务
++ */
++-(NSURLSessionDataTask*_Nullable) uploadChatFileDirect:(NSString*_Nonnull)serverPath localPath:(NSString*_Nonnull)localPath progress:(void (^_Nullable)(NSProgress * _Nullable progress)) progressCallback completeCallback:(void(^_Nullable)(NSString * _Nullable remoteURL,NSError * _Nullable error)) completeCallback;
++
+ 
+ 
+ 
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.m b/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.m
-index d12be1b..ca080a4 100644
+index d12be1b..eeaf0f4 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.m
-@@ -413,6 +413,9 @@
+@@ -283,6 +283,82 @@
+     return task;
+ }
+ 
++// 直传聊天文件到服务端对象存储，成功后返回可直接访问的完整 URL
++-(NSURLSessionDataTask*) uploadChatFileDirect:(NSString*)serverPath localPath:(NSString*)localPath progress:(void (^)(NSProgress * _Nullable))progressCallback completeCallback:(void(^)(NSString * _Nullable,NSError * _Nullable))completeCallback {
++    NSError *invalidError = nil;
++    if(localPath.length == 0) {
++        invalidError = [NSError errorWithDomain:@"WKFileUpload" code:-1 userInfo:@{NSLocalizedDescriptionKey:@"本地文件不存在"}];
++    }else {
++        NSString *base = [WKApp shared].config.fileBaseUrl;
++        if(base.length == 0) {
++            invalidError = [NSError errorWithDomain:@"WKFileUpload" code:-2 userInfo:@{NSLocalizedDescriptionKey:@"文件服务地址未配置"}];
++        }
++    }
++    if(invalidError) {
++        if(completeCallback) {
++            completeCallback(nil, invalidError);
++        }
++        return nil;
++    }
++    
++    NSString *base = [WKApp shared].config.fileBaseUrl;
++    if(![base hasSuffix:@"/"]) {
++        base = [base stringByAppendingString:@"/"];
++    }
++    NSString *encodedPath = [serverPath stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
++    NSString *urlString = [NSString stringWithFormat:@"%@file/upload?type=chat&path=%@", base, encodedPath ?: @""];
++    [self resetPublicHeader];
++    
++    NSError *serializationError = nil;
++    NSMutableURLRequest *request = [_sessionManager.requestSerializer multipartFormRequestWithMethod:@"POST" URLString:urlString parameters:nil constructingBodyWithBlock:^(id<AFMultipartFormData>  _Nonnull formData) {
++        NSError *fileError = nil;
++        [formData appendPartWithFileURL:[NSURL fileURLWithPath:localPath] name:@"file" fileName:[localPath lastPathComponent] mimeType:nil error:&fileError];
++        if(fileError) {
++            WKLogError(@"上传文件读取失败 %@ -> %@",localPath,fileError);
++        }
++    } error:&serializationError];
++    if(serializationError) {
++        if(completeCallback) {
++            completeCallback(nil, serializationError);
++        }
++        return nil;
++    }
++    
++    NSURLSessionDataTask *task = [_sessionManager uploadTaskWithStreamedRequest:request progress:^(NSProgress * _Nonnull uploadProgress) {
++        if(progressCallback) {
++            progressCallback(uploadProgress);
++        }
++    } completionHandler:^(NSURLResponse * _Nonnull response, id  _Nullable responseObject, NSError * _Nullable error) {
++        if(error) {
++            if(completeCallback) {
++                completeCallback(nil, error);
++            }
++            return;
++        }
++        NSString *remotePath = nil;
++        if([responseObject isKindOfClass:[NSDictionary class]]) {
++            id value = ((NSDictionary*)responseObject)[@"path"];
++            if([value isKindOfClass:[NSString class]]) {
++                remotePath = value;
++            }
++        }
++        if(remotePath.length == 0) {
++            if(completeCallback) {
++                completeCallback(nil, [NSError errorWithDomain:@"WKFileUpload" code:-3 userInfo:@{NSLocalizedDescriptionKey:@"上传响应缺少文件路径"}]);
++            }
++            return;
++        }
++        NSString *remoteURL = remotePath;
++        if(![remotePath hasPrefix:@"http"]) {
++            remoteURL = [base stringByAppendingString:remotePath];
++        }
++        if(completeCallback) {
++            completeCallback(remoteURL, nil);
++        }
++    }];
++    return task;
++}
++
+ -(AnyPromise*) POST:(NSString*)path parameters:(nullable id)parameters{
+     return [self POST:path parameters:parameters headers:nil];
+ }
+@@ -413,6 +489,9 @@
  
  
  -(void) logRequestEnd:(NSURLSessionDataTask*)task response:(id)response{
@@ -25151,7 +25254,7 @@ index 0000000..c3a448b
 +
 +@end
 diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m
-index c40b338..9430617 100644
+index c40b338..b9ebd8f 100644
 --- a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m
 +++ b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupCell.m
 @@ -4,9 +4,16 @@
@@ -25171,7 +25274,7 @@ index c40b338..9430617 100644
  @class WKMyGroupCell;
  
  @implementation WKMyGroupModel
-@@ -23,52 +30,73 @@
+@@ -23,52 +30,109 @@
  
  @interface WKMyGroupCell ()
  
@@ -25179,6 +25282,8 @@ index c40b338..9430617 100644
 +@property(nonatomic,strong) WKImageView *avatarImgView;
  @property(nonatomic,strong) UILabel *nameLbl;
 +@property(nonatomic,strong) UILabel *vipBadgeLbl; // 「高级」小标签
++@property(nonatomic,strong) CAGradientLayer *vipBadgeGradient;
++@property(nonatomic,strong) CAGradientLayer *vipBadgeHighlight;
  
  @end
  
@@ -25202,19 +25307,12 @@ index c40b338..9430617 100644
 -        _avatarImgView = [[WKUserAvatar alloc] init];
 -    }
 -    return _avatarImgView;
--}
 +    _avatarImgView = [[WKImageView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, kMyGroupAvatarSize, kMyGroupAvatarSize)];
 +    _avatarImgView.contentMode = UIViewContentModeScaleAspectFill;
 +    _avatarImgView.layer.masksToBounds = YES;
 +    _avatarImgView.layer.cornerRadius = kMyGroupAvatarRadius;
 +    [self.contentView addSubview:_avatarImgView];
- 
--- (UILabel *)nameLbl {
--    if(!_nameLbl) {
--        _nameLbl = [[UILabel alloc] init];
--        [_nameLbl setFont:[[WKApp shared].config appFontOfSizeMedium:16.0f]];
--    }
--    return _nameLbl;
++
 +    _nameLbl = [[UILabel alloc] init];
 +    [_nameLbl setFont:[[WKApp shared].config appFontOfSizeMedium:17.0f]];
 +    [_nameLbl setTextColor:[UIColor colorWithHexString:@"#3C4047"]];
@@ -25222,13 +25320,52 @@ index c40b338..9430617 100644
 +
 +    _vipBadgeLbl = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 0.0f, 15.0f)];
 +    _vipBadgeLbl.text = @"高级";
-+    _vipBadgeLbl.font = [[WKApp shared].config appFontOfSize:10.0f];
-+    [_vipBadgeLbl setTextColor:[UIColor colorWithHexString:@"#F5A623"]];
++    _vipBadgeLbl.font = [UIFont boldSystemFontOfSize:10.0f];
++    [_vipBadgeLbl setTextColor:[UIColor whiteColor]];
 +    _vipBadgeLbl.textAlignment = NSTextAlignmentCenter;
 +    _vipBadgeLbl.layer.masksToBounds = YES;
-+    _vipBadgeLbl.layer.cornerRadius = 3.0f;
-+    [_vipBadgeLbl setBackgroundColor:[UIColor colorWithHexString:@"#FFF3E0"]];
++    _vipBadgeLbl.layer.cornerRadius = 4.0f;
++    [_vipBadgeLbl setBackgroundColor:[UIColor colorWithHexString:@"#F5A623"]];
++    
++    // 立体金色渐变
++    _vipBadgeGradient = [CAGradientLayer layer];
++    _vipBadgeGradient.colors = @[(id)[UIColor colorWithHexString:@"#FFD466"].CGColor,
++                                 (id)[UIColor colorWithHexString:@"#F5A623"].CGColor,
++                                 (id)[UIColor colorWithHexString:@"#D98200"].CGColor];
++    _vipBadgeGradient.locations = @[@0.0f, @0.55f, @1.0f];
++    _vipBadgeGradient.startPoint = CGPointMake(0.5f, 0.0f);
++    _vipBadgeGradient.endPoint = CGPointMake(0.5f, 1.0f);
++    _vipBadgeGradient.cornerRadius = 4.0f;
++    [_vipBadgeGradient setFrame:_vipBadgeLbl.bounds];
++    [_vipBadgeLbl.layer insertSublayer:_vipBadgeGradient atIndex:0];
++    
++    // 上半部高光，制造立体感
++    _vipBadgeHighlight = [CAGradientLayer layer];
++    _vipBadgeHighlight.colors = @[(id)[UIColor colorWithWhite:1.0f alpha:0.55f].CGColor,
++                                  (id)[UIColor colorWithWhite:1.0f alpha:0.0f].CGColor];
++    _vipBadgeHighlight.startPoint = CGPointMake(0.5f, 0.0f);
++    _vipBadgeHighlight.endPoint = CGPointMake(0.5f, 1.0f);
++    _vipBadgeHighlight.cornerRadius = 4.0f;
++    [_vipBadgeLbl.layer insertSublayer:_vipBadgeHighlight atIndex:1];
++    
 +    [self.contentView addSubview:_vipBadgeLbl];
+ }
+ 
+-- (UILabel *)nameLbl {
+-    if(!_nameLbl) {
+-        _nameLbl = [[UILabel alloc] init];
+-        [_nameLbl setFont:[[WKApp shared].config appFontOfSizeMedium:16.0f]];
++- (void)layoutSubviews {
++    [super layoutSubviews];
++    if(self.vipBadgeLbl && !self.vipBadgeLbl.hidden) {
++        CGRect bounds = self.vipBadgeLbl.bounds;
++        [CATransaction begin];
++        [CATransaction setDisableActions:YES];
++        self.vipBadgeGradient.frame = bounds;
++        self.vipBadgeHighlight.frame = CGRectMake(0.0f, 0.0f, bounds.size.width, bounds.size.height / 2.0f);
++        [CATransaction commit];
+     }
+-    return _nameLbl;
  }
  
  - (void)refresh:(WKMyGroupModel *)model {
@@ -25574,7 +25711,7 @@ index cb5c4a8..46aacfe 100644
  }
  
 diff --git a/Modules/WuKongDataSource/WuKongDataSource/Classes/WKFileUploadTask.m b/Modules/WuKongDataSource/WuKongDataSource/Classes/WKFileUploadTask.m
-index 57f83d2..c2fe374 100644
+index 57f83d2..df108c2 100644
 --- a/Modules/WuKongDataSource/WuKongDataSource/Classes/WKFileUploadTask.m
 +++ b/Modules/WuKongDataSource/WuKongDataSource/Classes/WKFileUploadTask.m
 @@ -31,12 +31,12 @@
@@ -25592,7 +25729,7 @@ index 57f83d2..c2fe374 100644
       }
      
      
-@@ -44,94 +44,98 @@
+@@ -44,94 +44,79 @@
          __weak typeof(self) weakSelf = self;
          [self uploadVideoCoverImage:^{ // 先上传封面图,再上传视频
              WKLogDebug(@"封面上传成功！");
@@ -25621,59 +25758,59 @@ index 57f83d2..c2fe374 100644
 -// 创建和添加下载上传任务
 --(void) createAndAddUploadTask:(NSString*)path sourceFileURL:(NSString*)fileURL {
 -    
-+// 创建和添加 COS 上传任务
++// 上传文件到服务端对象存储（MinIO），返回可直接访问的 URL
 +-(void) createAndAddUploadTask:(NSString*)path sourceFilePath:(NSString*)filePath {
      id<WKMediaProto> media = [self getMessageMedia:self.message];
-+    NSString *contentType = WKCOSContentType([media isKindOfClass:WKVoiceContent.class] ? media.thumbExtension : media.extension);
      __weak typeof(self) weakSelf = self;
 -    [self getUploadURL:path].then(^(NSDictionary *result){
 -        NSString *uploadUrl = result[@"url"];
 -        NSURLSessionDataTask *task = [[WKAPIClient sharedClient] createFileUploadTask:uploadUrl fileURL:fileURL progress:^(NSProgress * _Nullable uploadProgress) {
-+    [[WKCOSUploader shared] fetchCredentialForPath:path type:@"chat" complete:^(WKCOSCredential *credential, NSError *error) {
-+        if(error) {
-+            weakSelf.status = WKTaskStatusError;
-+            weakSelf.error = error;
-+            weakSelf.remoteUrl = @"";
-+            [weakSelf update];
-+            return;
-+        }
-+        NSURLSessionUploadTask *task = [[WKCOSUploader shared] uploadFileAtPath:filePath credential:credential contentType:contentType progress:^(NSProgress *uploadProgress) {
-             weakSelf.progress = uploadProgress.fractionCompleted;
-             weakSelf.status = WKTaskStatusProgressing;
-             [weakSelf update];
+-            weakSelf.progress = uploadProgress.fractionCompleted;
+-            weakSelf.status = WKTaskStatusProgressing;
+-            [weakSelf update];
 -        } completeCallback:^(id  _Nullable responseObj, NSError * _Nullable error) {
-+        } completion:^(NSString *remoteURL, NSError *error) {
-             if(error) {
-                 weakSelf.status = WKTaskStatusError;
-                 weakSelf.error = error;
-                 weakSelf.remoteUrl = @"";
-             }else {
+-            if(error) {
+-                weakSelf.status = WKTaskStatusError;
+-                weakSelf.error = error;
+-                weakSelf.remoteUrl = @"";
+-            }else {
 -                 weakSelf.status = WKTaskStatusSuccess;
-+                weakSelf.status = WKTaskStatusSuccess;
-                 weakSelf.error = nil;
+-                weakSelf.error = nil;
 -                media.remoteUrl = responseObj[@"path"];
 -                weakSelf.remoteUrl = media.remoteUrl;
 -                
 -                WKLogDebug(@"上传结果：%@",responseObj);
-+                media.remoteUrl = remoteURL;
-+                weakSelf.remoteUrl = remoteURL;
-             }
+-            }
 -             [weakSelf update];
-+            [weakSelf update];
-         }];
+-        }];
 -        [self.tasks addObject:task];
 -        [task resume]; // 这里直接执行了。如果WKTaskManager的执行task的resume 慢于这里可能会有问题（一般这里要慢，因为网络请求要比代码执行慢）
 -    }).catch(^(NSError *error){
 -        weakSelf.status = WKTaskStatusError;
 -        weakSelf.error = error;
 -        weakSelf.remoteUrl = @"";
--        [weakSelf update];
--    });
-+        if(task) {
-+            [weakSelf.tasks addObject:task];
-+            [task resume];
++    NSURLSessionDataTask *task = [[WKAPIClient sharedClient] uploadChatFileDirect:path localPath:filePath progress:^(NSProgress *uploadProgress) {
++        weakSelf.progress = uploadProgress.fractionCompleted;
++        weakSelf.status = WKTaskStatusProgressing;
++        [weakSelf update];
++    } completeCallback:^(NSString *remoteURL, NSError *error) {
++        if(error) {
++            weakSelf.status = WKTaskStatusError;
++            weakSelf.error = error;
++            weakSelf.remoteUrl = @"";
++        }else {
++            weakSelf.status = WKTaskStatusSuccess;
++            weakSelf.error = nil;
++            media.remoteUrl = remoteURL;
++            weakSelf.remoteUrl = remoteURL;
 +        }
+         [weakSelf update];
+-    });
 +    }];
++    if(task) {
++        [weakSelf.tasks addObject:task];
++        [task resume];
++    }
  }
  
  // 上传封面图
@@ -25699,8 +25836,20 @@ index 57f83d2..c2fe374 100644
 -        NSString *uploadUrl = result[@"url"];
 -        NSURLSessionDataTask *task = [[WKAPIClient sharedClient] createFileUploadTask:uploadUrl fileURL:[NSString stringWithFormat:@"file://%@",coverFileURL] progress:^(NSProgress * _Nullable uploadProgress) {
 -        } completeCallback:^(id  _Nullable responseObj, NSError * _Nullable error) {
+-            if(error) {
+-                weakSelf.status = WKTaskStatusError;
+-                weakSelf.error = error;
+-                weakSelf.remoteUrl = @"";
+-                 [weakSelf update];
+-                return;
+-            }
+-            [media setExtra:responseObj[@"path"] key:@"video_cover"];
+-            if(successCallback) {
+-                successCallback();
+-            }
+-        }];
 +    NSString *path = [NSString stringWithFormat:@"/%d/%@/%@%@",self.message.channel.channelType,self.message.channel.channelId,randomFileName,media.thumbExtension?:@".jpg"];
-+    [[WKCOSUploader shared] fetchCredentialForPath:path type:@"chat" complete:^(WKCOSCredential *credential, NSError *error) {
++    NSURLSessionDataTask *task = [[WKAPIClient sharedClient] uploadChatFileDirect:path localPath:coverFilePath progress:nil completeCallback:^(NSString *remoteURL, NSError *error) {
 +        if(error) {
 +            weakSelf.status = WKTaskStatusError;
 +            weakSelf.error = error;
@@ -25708,22 +25857,14 @@ index 57f83d2..c2fe374 100644
 +            [weakSelf update];
 +            return;
 +        }
-+        NSURLSessionUploadTask *task = [[WKCOSUploader shared] uploadFileAtPath:coverFilePath credential:credential contentType:WKCOSContentType(media.thumbExtension) progress:nil completion:^(NSString *remoteURL, NSError *error) {
-             if(error) {
-                 weakSelf.status = WKTaskStatusError;
-                 weakSelf.error = error;
-                 weakSelf.remoteUrl = @"";
--                 [weakSelf update];
-+                [weakSelf update];
-                 return;
-             }
--            [media setExtra:responseObj[@"path"] key:@"video_cover"];
-+            [media setExtra:remoteURL key:@"video_cover"];
-             if(successCallback) {
-                 successCallback();
-             }
-         }];
--        [task resume];
++        [media setExtra:remoteURL key:@"video_cover"];
++        if(successCallback) {
++            successCallback();
++        }
++    }];
++    if(task) {
++        [weakSelf.tasks addObject:task];
+         [task resume];
 -    }).catch(^(NSError *error){
 -        weakSelf.status = WKTaskStatusError;
 -        weakSelf.error = error;
@@ -25732,11 +25873,7 @@ index 57f83d2..c2fe374 100644
 -    });
 -    
 -    
-+        if(task) {
-+            [weakSelf.tasks addObject:task];
-+            [task resume];
-+        }
-+    }];
++    }
  }
  
  
