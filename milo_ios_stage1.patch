@@ -11406,10 +11406,10 @@ index 0000000..78307fe
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVC.m
 new file mode 100644
-index 0000000..906b686
+index 0000000..02fadfa
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVC.m
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,326 @@
 +//
 +//  WKAccountBindVC.m
 +//  WuKongBase
@@ -11417,6 +11417,7 @@ index 0000000..906b686
 +//  账号绑定：手机号码 / 电子邮箱（脱敏展示 + 更换按钮）
 +//
 +
++#import "WKMeInputVC.h"
 +#import "WKAccountBindVC.h"
 +#import "WKMeStyleKit.h"
 +#import "UIView+WK.h"
@@ -11523,38 +11524,40 @@ index 0000000..906b686
 +- (void)showAccountInputForType:(WKAccountBindType)type {
 +    BOOL isPhone = type == WKAccountBindTypePhone;
 +    NSString *title = isPhone ? LLang(@"更换手机号码") : LLang(@"更换电子邮箱");
-+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
-+                                                                   message:isPhone ? LLang(@"验证码将发送到新手机号码") : LLang(@"验证码将发送到新邮箱")
-+                                                            preferredStyle:UIAlertControllerStyleAlert];
-+    __weak typeof(alert) weakAlert = alert;
-+    __weak typeof(self) weakSelf = self;
++
++    NSMutableArray<WKMeInputField *> *fields = [NSMutableArray array];
 +    if(isPhone) {
-+        [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-+            NSString *currentZone = [weakSelf loginExtraValueForKey:@"zone"];
-+            textField.placeholder = LLang(@"国际区号，如0086");
-+            textField.keyboardType = UIKeyboardTypeNumberPad;
-+            textField.text = currentZone.length > 0 ? currentZone : @"0086";
-+        }];
++        NSString *currentZone = [self loginExtraValueForKey:@"zone"];
++        WKMeInputField *zoneField = [WKMeInputField new];
++        zoneField.placeholder = LLang(@"国际区号，如0086");
++        zoneField.keyboardType = UIKeyboardTypeNumberPad;
++        zoneField.defaultValue = currentZone.length > 0 ? currentZone : @"0086";
++        [fields addObject:zoneField];
 +    }
-+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-+        textField.placeholder = isPhone ? LLang(@"请输入新手机号码") : LLang(@"请输入新邮箱地址");
-+        textField.keyboardType = isPhone ? UIKeyboardTypePhonePad : UIKeyboardTypeEmailAddress;
-+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
-+    }];
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"取消") style:UIAlertActionStyleCancel handler:nil]];
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"发送验证码") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
++    WKMeInputField *accountField = [WKMeInputField new];
++    accountField.placeholder = isPhone ? LLang(@"请输入新手机号码") : LLang(@"请输入新邮箱地址");
++    accountField.keyboardType = isPhone ? UIKeyboardTypePhonePad : UIKeyboardTypeEmailAddress;
++    [fields addObject:accountField];
++
++    WKMeInputVC *vc = [[WKMeInputVC alloc] initWithInputTitle:title fields:fields];
++    vc.descText = isPhone ? LLang(@"验证码将发送到新手机号码") : LLang(@"验证码将发送到新邮箱");
++    vc.confirmTitle = LLang(@"发送验证码");
++
++    __weak typeof(self) weakSelf = self;
++    __weak WKMeInputVC *weakVC = vc;
++    vc.onConfirm = ^(NSArray<NSString *> *values) {
 +        NSInteger accountIndex = isPhone ? 1 : 0;
-+        NSString *account = [weakAlert.textFields[accountIndex].text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-+        NSString *zone = isPhone ? [weakSelf normalizedZone:weakAlert.textFields[0].text] : @"";
++        NSString *account = values.count > accountIndex ? values[accountIndex] : @"";
++        NSString *zone = isPhone ? [weakSelf normalizedZone:(values.count > 0 ? values[0] : @"")] : @"";
 +        NSString *error = [weakSelf validateAccount:account zone:zone type:type];
 +        if(error.length > 0) {
-+            [weakSelf.view showHUDWithHide:error];
++            [weakVC.view showHUDWithHide:error];
 +            return;
 +        }
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +        [weakSelf sendBindCodeForType:type account:account zone:zone];
-+    }]];
-+    [self presentViewController:alert animated:YES completion:nil];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
 +}
 +
 +- (void)sendBindCodeForType:(WKAccountBindType)type account:(NSString *)account zone:(NSString *)zone {
@@ -11583,28 +11586,29 @@ index 0000000..906b686
 +}
 +
 +- (void)showCodeInputForType:(WKAccountBindType)type account:(NSString *)account zone:(NSString *)zone {
-+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LLang(@"输入验证码")
-+                                                                   message:[NSString stringWithFormat:LLang(@"请输入 %@ 收到的验证码"), account]
-+                                                            preferredStyle:UIAlertControllerStyleAlert];
-+    __weak typeof(alert) weakAlert = alert;
-+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-+        textField.placeholder = LLang(@"验证码");
-+        textField.keyboardType = UIKeyboardTypeNumberPad;
-+    }];
++    WKMeInputField *codeField = [WKMeInputField new];
++    codeField.placeholder = LLang(@"验证码");
++    codeField.keyboardType = UIKeyboardTypeNumberPad;
++
++    WKMeInputVC *vc = [[WKMeInputVC alloc] initWithInputTitle:LLang(@"输入验证码") fields:@[codeField]];
++    vc.descText = [NSString stringWithFormat:LLang(@"请输入 %@ 收到的验证码"), account ?: @""];
++    vc.confirmTitle = LLang(@"确认换绑");
++
 +    __weak typeof(self) weakSelf = self;
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"重新发送") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
++    __weak WKMeInputVC *weakVC = vc;
++    vc.onResend = ^{
 +        [weakSelf sendBindCodeForType:type account:account zone:zone];
-+    }]];
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"取消") style:UIAlertActionStyleCancel handler:nil]];
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"确认换绑") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-+        NSString *code = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
++    };
++    vc.onConfirm = ^(NSArray<NSString *> *values) {
++        NSString *code = values.count > 0 ? values[0] : @"";
 +        if(code.length == 0) {
-+            [weakSelf.view showHUDWithHide:LLang(@"请输入验证码")];
++            [weakVC.view showHUDWithHide:LLang(@"请输入验证码")];
 +            return;
 +        }
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +        [weakSelf confirmRebindType:type account:account zone:zone code:code];
-+    }]];
-+    [self presentViewController:alert animated:YES completion:nil];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
 +}
 +
 +- (void)confirmRebindType:(WKAccountBindType)type account:(NSString *)account zone:(NSString *)zone code:(NSString *)code {
@@ -11756,10 +11760,10 @@ index 0000000..1087df6
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityVC.m
 new file mode 100644
-index 0000000..4af3ad3
+index 0000000..390e0bd
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityVC.m
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,211 @@
 +//
 +//  WKAccountSecurityVC.m
 +//  WuKongBase
@@ -11770,6 +11774,7 @@ index 0000000..4af3ad3
 +//  组3：注销账号
 +//
 +
++#import "WKMeInputVC.h"
 +#import "WKAccountSecurityVC.h"
 +#import "WKSettingItemCell.h"
 +#import "WKBlacklistVC.h"
@@ -11859,26 +11864,26 @@ index 0000000..4af3ad3
 +}
 +
 +- (void)showDestroyCodeConfirmation {
-+    UIViewController *topVC = [WKNavigationManager shared].topViewController;
-+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LLang(@"二次确认")
-+                                                                   message:LLang(@"验证码已发送到当前绑定手机。请输入验证码并再次确认注销。")
-+                                                            preferredStyle:UIAlertControllerStyleAlert];
-+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-+        textField.placeholder = LLang(@"短信验证码");
-+        textField.keyboardType = UIKeyboardTypeNumberPad;
-+    }];
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"取消") style:UIAlertActionStyleCancel handler:nil]];
++    WKMeInputField *codeField = [WKMeInputField new];
++    codeField.placeholder = LLang(@"短信验证码");
++    codeField.keyboardType = UIKeyboardTypeNumberPad;
++
++    WKMeInputVC *vc = [[WKMeInputVC alloc] initWithInputTitle:LLang(@"二次确认") fields:@[codeField]];
++    vc.descText = LLang(@"验证码已发送到当前绑定手机。请输入验证码并再次确认注销。");
++    vc.confirmTitle = LLang(@"确认注销");
++
 +    __weak typeof(self) weakSelf = self;
-+    __weak typeof(alert) weakAlert = alert;
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"确认注销") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
-+        NSString *code = [weakAlert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
++    __weak WKMeInputVC *weakVC = vc;
++    vc.onConfirm = ^(NSArray<NSString *> *values) {
++        NSString *code = values.count > 0 ? values[0] : @"";
 +        if(code.length == 0) {
-+            [[WKNavigationManager shared].topViewController.view showHUDWithHide:LLang(@"请输入验证码")];
++            [weakVC.view showHUDWithHide:LLang(@"请输入验证码")];
 +            return;
 +        }
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +        [weakSelf destroyAccountWithCode:code];
-+    }]];
-+    [topVC presentViewController:alert animated:YES completion:nil];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
 +}
 +
 +- (void)destroyAccountWithCode:(NSString *)code {
@@ -13187,6 +13192,202 @@ index 7d33966..f30cf8c 100644
      return [[WKAPIClient sharedClient] PUT:@"user/current" parameters:paramDict];
  }
  
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInputVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInputVC.h
+new file mode 100644
+index 0000000..76690e2
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInputVC.h
+@@ -0,0 +1,36 @@
++//
++//  WKMeInputVC.h
++//  WuKongBase
++//
++//  通用输入页：替代系统 UIAlertController 输入弹窗，风格与「我的」设置页一致
++//
++
++#import <WuKongBase/WuKongBase.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WKMeInputField : NSObject
++
++@property (nonatomic, copy) NSString *placeholder;
++@property (nonatomic, assign) BOOL secure;
++@property (nonatomic, assign) UIKeyboardType keyboardType;
++@property (nonatomic, copy, nullable) NSString *defaultValue;
++
++@end
++
++@interface WKMeInputVC : WKBaseVC
++
++/// 顶部说明文字（可选）
++@property (nonatomic, copy, nullable) NSString *descText;
++/// 确认按钮文案，默认「确认」
++@property (nonatomic, copy, nullable) NSString *confirmTitle;
++/// 点击确认，按字段顺序回传输入值
++@property (nonatomic, copy, nullable) void (^onConfirm)(NSArray<NSString *> *values);
++/// 需要「重新发送」时设置
++@property (nonatomic, copy, nullable) void (^onResend)(void);
++
++- (instancetype)initWithInputTitle:(NSString *)title fields:(NSArray<WKMeInputField *> *)fields;
++
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInputVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInputVC.m
+new file mode 100644
+index 0000000..3c43b58
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeInputVC.m
+@@ -0,0 +1,148 @@
++//
++//  WKMeInputVC.m
++//  WuKongBase
++//
++
++#import "WKMeInputVC.h"
++#import "WKMeStyleKit.h"
++
++@implementation WKMeInputField
++@end
++
++@interface WKMeInputVC () <UITextFieldDelegate>
++
++@property (nonatomic, copy) NSString *inputTitle;
++@property (nonatomic, strong) NSArray<WKMeInputField *> *fields;
++@property (nonatomic, strong) NSMutableArray<UITextField *> *textFields;
++@property (nonatomic, strong) UIScrollView *scrollView;
++
++@end
++
++@implementation WKMeInputVC
++
++- (instancetype)initWithInputTitle:(NSString *)title fields:(NSArray<WKMeInputField *> *)fields {
++    self = [super init];
++    if(self) {
++        _inputTitle = [title copy];
++        _fields = [fields copy];
++        _textFields = [NSMutableArray array];
++    }
++    return self;
++}
++
++- (NSString *)langTitle {
++    return self.inputTitle;
++}
++
++- (void)viewDidLoad {
++    [super viewDidLoad];
++    self.view.backgroundColor = [WKMeStyleKit pageBgColor];
++    [self.view addSubview:self.scrollView];
++    [self setupUI];
++}
++
++- (void)viewDidLayoutSubviews {
++    [super viewDidLayoutSubviews];
++    self.scrollView.frame = [self visibleRect];
++}
++
++- (UIScrollView *)scrollView {
++    if(!_scrollView) {
++        _scrollView = [[UIScrollView alloc] initWithFrame:[self visibleRect]];
++        _scrollView.backgroundColor = [UIColor clearColor];
++        _scrollView.showsVerticalScrollIndicator = NO;
++        _scrollView.alwaysBounceVertical = YES;
++        _scrollView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
++    }
++    return _scrollView;
++}
++
++- (void)setupUI {
++    [self.scrollView.subviews makeObjectsPerformSelector:@selector(removeFromSuperview)];
++    [self.textFields removeAllObjects];
++
++    CGFloat margin = 16.0f;
++    CGFloat width = WKScreenWidth - margin * 2.0f;
++    CGFloat top = 16.0f;
++
++    if(self.descText.length > 0) {
++        UILabel *desc = [WKMeStyleKit labelWithText:self.descText
++                                               font:[UIFont systemFontOfSize:13.0f]
++                                              color:[WKMeStyleKit subTitleColor]];
++        desc.numberOfLines = 0;
++        CGSize size = [desc sizeThatFits:CGSizeMake(width, MAXFLOAT)];
++        desc.frame = CGRectMake(margin, top, width, size.height);
++        [self.scrollView addSubview:desc];
++        top = CGRectGetMaxY(desc.frame) + 14.0f;
++    }
++
++    CGFloat rowHeight = 52.0f;
++    UIView *card = [WKMeStyleKit cardViewWithFrame:CGRectMake(margin, top, width, rowHeight * self.fields.count)];
++    [self.scrollView addSubview:card];
++
++    __weak typeof(self) weakSelf = self;
++    [self.fields enumerateObjectsUsingBlock:^(WKMeInputField *field, NSUInteger idx, BOOL *stop) {
++        UITextField *textField = [[UITextField alloc] initWithFrame:CGRectMake(14.0f, rowHeight * idx, width - 28.0f, rowHeight)];
++        textField.placeholder = field.placeholder;
++        textField.text = field.defaultValue;
++        textField.secureTextEntry = field.secure;
++        textField.keyboardType = field.keyboardType;
++        textField.font = [UIFont systemFontOfSize:16.0f];
++        textField.textColor = [WKMeStyleKit titleColor];
++        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
++        textField.autocorrectionType = UITextAutocorrectionTypeNo;
++        textField.delegate = weakSelf;
++        [card addSubview:textField];
++        [weakSelf.textFields addObject:textField];
++
++        if(idx + 1 < weakSelf.fields.count) {
++            UIView *line = [[UIView alloc] initWithFrame:CGRectMake(14.0f, rowHeight * (idx + 1) - 0.5f, width - 28.0f, 0.5f)];
++            line.backgroundColor = [UIColor colorWithWhite:0.92f alpha:1.0f];
++            [card addSubview:line];
++        }
++    }];
++    top = CGRectGetMaxY(card.frame) + 16.0f;
++
++    if(self.onResend) {
++        UIButton *resend = [UIButton buttonWithType:UIButtonTypeCustom];
++        resend.frame = CGRectMake(WKScreenWidth - margin - 96.0f, top, 96.0f, 22.0f);
++        [resend setTitle:LLang(@"重新发送") forState:UIControlStateNormal];
++        [resend setTitleColor:[WKMeStyleKit themeColor] forState:UIControlStateNormal];
++        resend.titleLabel.font = [UIFont systemFontOfSize:13.0f];
++        [resend addTarget:self action:@selector(resendPressed) forControlEvents:UIControlEventTouchUpInside];
++        [self.scrollView addSubview:resend];
++        top = CGRectGetMaxY(resend.frame) + 14.0f;
++    }
++
++    UIButton *confirmBtn = [UIButton buttonWithType:UIButtonTypeCustom];
++    confirmBtn.frame = CGRectMake(margin, top, width, 48.0f);
++    confirmBtn.backgroundColor = [WKMeStyleKit themeColor];
++    confirmBtn.layer.cornerRadius = 8.0f;
++    confirmBtn.titleLabel.font = [UIFont boldSystemFontOfSize:16.0f];
++    [confirmBtn setTitle:(self.confirmTitle.length > 0 ? self.confirmTitle : LLang(@"确认")) forState:UIControlStateNormal];
++    [confirmBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
++    [confirmBtn addTarget:self action:@selector(confirmPressed) forControlEvents:UIControlEventTouchUpInside];
++    [self.scrollView addSubview:confirmBtn];
++
++    self.scrollView.contentSize = CGSizeMake(WKScreenWidth, CGRectGetMaxY(confirmBtn.frame) + 24.0f);
++}
++
++- (void)resendPressed {
++    if(self.onResend) {
++        self.onResend();
++    }
++}
++
++- (void)confirmPressed {
++    [self.view endEditing:YES];
++    NSMutableArray<NSString *> *values = [NSMutableArray array];
++    for(UITextField *textField in self.textFields) {
++        NSString *text = [textField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
++        [values addObject:text ?: @""];
++    }
++    if(self.onConfirm) {
++        self.onConfirm(values);
++    }
++}
++
++@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeItemCell.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeItemCell.h
 index ecc44aa..34915f9 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeItemCell.h
@@ -14514,10 +14715,10 @@ index 0000000..d3c5c18
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKPasswordManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKPasswordManageVC.m
 new file mode 100644
-index 0000000..b9a197c
+index 0000000..649f2cf
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKPasswordManageVC.m
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,234 @@
 +//
 +//  WKPasswordManageVC.m
 +//  WuKongBase
@@ -14525,6 +14726,7 @@ index 0000000..b9a197c
 +//  密码管理：登录密码 / 聊天密码 / 锁屏密码（锁屏密码进入解锁密码页）
 +//
 +
++#import "WKMeInputVC.h"
 +#import "WKPasswordManageVC.h"
 +#import "WKMeStyleKit.h"
 +#import "WKScreenPasswordSettingVC.h"
@@ -14696,40 +14898,43 @@ index 0000000..b9a197c
 +}
 +
 +- (void)showLoginPasswordEditor {
-+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:LLang(@"修改登录密码")
-+                                                                   message:LLang(@"新密码至少6位，修改后请使用新密码登录")
-+                                                            preferredStyle:UIAlertControllerStyleAlert];
-+    NSArray<NSString *> *placeholders = @[LLang(@"请输入旧密码"), LLang(@"请输入新密码"), LLang(@"请再次输入新密码")];
-+    for(NSString *placeholder in placeholders) {
-+        [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
-+            textField.placeholder = placeholder;
-+            textField.secureTextEntry = YES;
-+            textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-+            textField.autocorrectionType = UITextAutocorrectionTypeNo;
-+        }];
-+    }
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"取消") style:UIAlertActionStyleCancel handler:nil]];
++    WKMeInputField *oldField = [WKMeInputField new];
++    oldField.placeholder = LLang(@"请输入旧密码");
++    oldField.secure = YES;
++    WKMeInputField *newField = [WKMeInputField new];
++    newField.placeholder = LLang(@"请输入新密码");
++    newField.secure = YES;
++    WKMeInputField *confirmField = [WKMeInputField new];
++    confirmField.placeholder = LLang(@"请再次输入新密码");
++    confirmField.secure = YES;
++
++    WKMeInputVC *vc = [[WKMeInputVC alloc] initWithInputTitle:LLang(@"修改登录密码")
++                                                       fields:@[oldField, newField, confirmField]];
++    vc.descText = LLang(@"新密码至少6位，修改后请使用新密码登录");
++    vc.confirmTitle = LLang(@"确认修改");
++
 +    __weak typeof(self) weakSelf = self;
-+    __weak typeof(alert) weakAlert = alert;
-+    [alert addAction:[UIAlertAction actionWithTitle:LLang(@"确认修改") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-+        NSString *oldPassword = weakAlert.textFields[0].text ?: @"";
-+        NSString *newPassword = weakAlert.textFields[1].text ?: @"";
-+        NSString *confirmPassword = weakAlert.textFields[2].text ?: @"";
++    __weak WKMeInputVC *weakVC = vc;
++    vc.onConfirm = ^(NSArray<NSString *> *values) {
++        NSString *oldPassword = values.count > 0 ? values[0] : @"";
++        NSString *newPassword = values.count > 1 ? values[1] : @"";
++        NSString *confirmPassword = values.count > 2 ? values[2] : @"";
 +        if(oldPassword.length == 0 || newPassword.length < 6) {
-+            [weakSelf.view showHUDWithHide:LLang(@"旧密码不能为空，新密码至少6位")];
++            [weakVC.view showHUDWithHide:LLang(@"旧密码不能为空，新密码至少6位")];
 +            return;
 +        }
 +        if([oldPassword isEqualToString:newPassword]) {
-+            [weakSelf.view showHUDWithHide:LLang(@"新密码不能和旧密码相同")];
++            [weakVC.view showHUDWithHide:LLang(@"新密码不能和旧密码相同")];
 +            return;
 +        }
 +        if(![newPassword isEqualToString:confirmPassword]) {
-+            [weakSelf.view showHUDWithHide:LLang(@"两次新密码输入不一致")];
++            [weakVC.view showHUDWithHide:LLang(@"两次新密码输入不一致")];
 +            return;
 +        }
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +        [weakSelf updateLoginPassword:oldPassword newPassword:newPassword];
-+    }]];
-+    [self presentViewController:alert animated:YES completion:nil];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
 +}
 +
 +- (void)updateLoginPassword:(NSString *)oldPassword newPassword:(NSString *)newPassword {
