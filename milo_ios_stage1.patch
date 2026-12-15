@@ -1294,10 +1294,10 @@ index 0000000..328caff
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
 new file mode 100644
-index 0000000..487be49
+index 0000000..f51af4c
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
-@@ -0,0 +1,745 @@
+@@ -0,0 +1,756 @@
 +//
 +//  WKUserCardVC.m
 +//  WuKongBase
@@ -1482,6 +1482,17 @@ index 0000000..487be49
 +    NSString *logo = WKUserCardString(channelInfo.logo);
 +    NSString *avatarUrl = logo.length > 0 ? [WKAvatarUtil getFullAvatarWIthPath:logo] : [WKAvatarUtil getAvatar:WKUserCardString(self.uid)];
 +    [self.avatarImgView lim_setImageWithURL:[NSURL URLWithString:avatarUrl] placeholderImage:WKApp.shared.config.defaultAvatar];
++
++    // 头像下方徽章：VIP 用户显示紫色 VIP，普通用户不显示「未认证」
++    BOOL isVIP = [[WKApp shared].config miloIsSpecialChannel:WKUserCardString(self.uid)];
++    self.authBadgeLbl.hidden = !isVIP;
++    if(isVIP) {
++        self.authBadgeLbl.text = @"VIP";
++        self.authBadgeLbl.font = [UIFont boldSystemFontOfSize:10.0f];
++        self.authBadgeLbl.textColor = [UIColor whiteColor];
++        self.authBadgeLbl.backgroundColor = [UIColor colorWithRed:166.0f/255.0f green:76.0f/255.0f blue:224.0f/255.0f alpha:1.0f];
++        self.authBadgeLbl.layer.borderWidth = 0.0f;
++    }
 +
 +    NSNumber *sex = channelInfo.extra[@"sex"];
 +    self.sexImgView.hidden = !sex || (sex.integerValue != 0 && sex.integerValue != 1);
@@ -2518,7 +2529,7 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..db78c50 100644
+index 0d2c7bb..c896163 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 @@ -13,13 +13,32 @@
@@ -2636,7 +2647,7 @@ index 0d2c7bb..db78c50 100644
  }
  
 +- (BOOL)showTitleWhenCollapsed {
-+    return YES;
++    return NO;
 +}
 +
  - (UIImage *)itemIcon {
@@ -3082,7 +3093,7 @@ index 0d2c7bb..db78c50 100644
 +}
 +
 +- (BOOL)showTitleWhenCollapsed {
-+    return YES;
++    return NO;
 +}
 +
 +// 人形图标即「名片」：与更多面板共用选择、确认和发送逻辑
@@ -6036,7 +6047,7 @@ index c1138bf..d1587ef 100644
  @property(nonatomic,copy) void(^onVoiceCall)(void); // 拨打语音
  @property(nonatomic,copy) void(^onVideoCall)(void); // 拨打视频
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationChannelHeader.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationChannelHeader.m
-index 94d84e7..096636c 100644
+index 94d84e7..bbce8ef 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationChannelHeader.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationChannelHeader.m
 @@ -12,6 +12,10 @@
@@ -6095,12 +6106,12 @@ index 94d84e7..096636c 100644
 +    self.avatarBtn.lim_size = self.avatarImgView.lim_size;
 +    self.avatarBtn.lim_left = self.avatarImgView.lim_left;
 +    self.avatarBtn.lim_top = self.avatarImgView.lim_top;
-+    
+     
 +    // 三横线在最右侧
 +    self.menuBtn.lim_left = self.lim_width - self.menuBtn.lim_width;
 +    self.menuBtn.lim_centerY_parent = self;
 +    [self layoutMenuBtnLines];
-     
++    
 +    CGFloat callRightSpace = 8.0f;
      if(self.videoCallBtn.hidden) {
 -        self.voiceCallBtn.lim_left = self.lim_width - self.voiceCallBtn.lim_width;
@@ -6130,7 +6141,7 @@ index 94d84e7..096636c 100644
      }
     
      CGFloat avatarRightSpace = 5.0f;
-@@ -152,7 +179,10 @@
+@@ -152,7 +179,16 @@
              }
          }
      }
@@ -6138,11 +6149,17 @@ index 94d84e7..096636c 100644
 +    if(self.titleLbl.text.length == 0) {
 +        self.titleLbl.text = channel.channelType == WK_GROUP ? LLang(@"群聊") : (channel.channelId.length > 0 ? channel.channelId : LLang(@"聊天"));
 +    }
++    // VIP / 高级通道标题使用紫色高亮
++    if([[WKApp shared].config miloIsSpecialChannel:channel.channelId]) {
++        self.titleLbl.textColor = [UIColor colorWithRed:166.0f/255.0f green:76.0f/255.0f blue:224.0f/255.0f alpha:1.0f];
++    }else {
++        self.titleLbl.textColor = [WKApp shared].config.navBarTitleColor;
++    }
 +
      self.subtitleLbl.hidden = NO;
      if(channelInfo && (channelInfo.channel.channelType == WK_PERSON || channelInfo.channel.channelType == WK_CustomerService)) {
          
-@@ -204,9 +234,59 @@
+@@ -204,9 +240,59 @@
      return _infoBoxBtn;
  }
  
@@ -6203,7 +6220,7 @@ index 94d84e7..096636c 100644
          _avatarImgView.userInteractionEnabled = NO;
      }
      return _avatarImgView;
-@@ -215,7 +295,7 @@
+@@ -215,7 +301,7 @@
  - (UILabel *)titleLbl {
      if(!_titleLbl) {
          _titleLbl = [[UILabel alloc] init];
@@ -6212,9 +6229,16 @@ index 94d84e7..096636c 100644
          _titleLbl.lim_height = 19.0f;
          _titleLbl.textColor = [WKApp shared].config.navBarTitleColor;
          _titleLbl.lineBreakMode = NSLineBreakByTruncatingTail;
-@@ -275,6 +355,13 @@
+@@ -273,8 +359,19 @@
+ 
+ - (void)viewConfigChange:(WKViewConfigChangeType)type {
      if(type == WKViewConfigChangeTypeStyle) {
-         self.titleLbl.textColor = [WKApp shared].config.defaultTextColor;
+-        self.titleLbl.textColor = [WKApp shared].config.defaultTextColor;
++        if(self.channelInfo && [[WKApp shared].config miloIsSpecialChannel:self.channelInfo.channel.channelId]) {
++            self.titleLbl.textColor = [UIColor colorWithRed:166.0f/255.0f green:76.0f/255.0f blue:224.0f/255.0f alpha:1.0f];
++        }else {
++            self.titleLbl.textColor = [WKApp shared].config.defaultTextColor;
++        }
          self.subtitleLbl.textColor = [WKApp shared].config.tipColor;
 +        if(_menuBtn) {
 +            UIColor *lineColor = [WKApp shared].config.navBarButtonColor;
