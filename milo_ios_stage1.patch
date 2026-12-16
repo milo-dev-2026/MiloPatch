@@ -13136,12 +13136,12 @@ index 0000000..12b0a0f
 +@end
 +
 +NS_ASSUME_NONNULL_END
-diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
+﻿diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..13e5b54
+index 0000000..3ac3794
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,535 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -13150,8 +13150,12 @@ index 0000000..13e5b54
 +#import "WKGroupManageVC.h"
 +#import "WuKongBase.h"
 +#import "WKSwitchItemCell.h"
++#import "WKLabelItemCell.h"
++#import "WKMultiLabelItemCell.h"
 +#import "WKGroupManager.h"
 +#import "WKMemberListVC.h"
++#import "WKInputVC.h"
++#import "WKTextViewVC.h"
 +
 +@interface WKGroupManageVM : WKBaseTableVM
 +
@@ -13161,324 +13165,487 @@ index 0000000..13e5b54
 +
 +@implementation WKGroupManageVM
 +
-+- (WKMemberRole)myRole {
-+    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
-+    if(uid.length == 0 || !self.channel) {
-+        return WKMemberRoleCommon;
++#pragma mark - 角色与成员
++
++- (WKChannelInfo *)channelInfo {
++    return [[WKSDK shared].channelManager getChannelInfo:self.channel];
++}
++
++- (WKGroupType)groupType {
++    return [WKChannelUtil groupType:self.channelInfo];
++}
++
++// 我在本群的角色：超级群优先取频道扩展里的角色，普通群优先取本地成员角色
++- (WKMemberRole)roleOfMe {
++    WKChannelInfo *channelInfo = self.channelInfo;
++    if([self groupType] == WKGroupTypeSuper && channelInfo.extra[@"role"]) {
++        return [channelInfo.extra[@"role"] integerValue];
 +    }
-+    WKChannelMember *member = [[WKSDK shared].channelManager getMember:self.channel uid:uid];
-+    if(member) {
-+        return member.role;
++    WKChannelMember *memberOfMe = [[WKSDK shared].channelManager getMember:self.channel uid:[WKApp shared].loginInfo.uid];
++    if(memberOfMe) {
++        return memberOfMe.role;
 +    }
-+    WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:self.channel];
-+    id role = channelInfo.extra[@"role"];
-+    if(role) {
-+        return [role integerValue];
++    // 成员还没同步时用频道角色兜底
++    if(channelInfo.extra[@"role"]) {
++        return [channelInfo.extra[@"role"] integerValue];
 +    }
 +    return WKMemberRoleCommon;
 +}
 +
-+// 本地插入系统提示消息
-+// 超大群服务端不支持 SyncOnce 命令消息，管理员变更时群里收不到系统通知，
-+// 这里在本地消息库插入一条系统提示，保证群聊天窗口能看到变更记录
-+- (void)insertSystemTip:(NSString *)tipText uids:(NSArray<NSString *> *)uids {
-+    if(!self.channel || uids.count == 0) {
-+        return;
-+    }
-+    NSMutableArray *extra = [NSMutableArray array];
-+    for(NSString *uid in uids) {
-+        WKChannelMember *member = [[WKSDK shared].channelManager getMember:self.channel uid:uid];
-+        NSString *name = member.memberRemark.length > 0 ? member.memberRemark : member.memberName;
-+        if(name.length == 0) {
-+            name = uid;
-+        }
-+        [extra addObject:@{@"uid":uid ?: @"", @"name":name ?: @""}];
-+    }
-+    WKSystemContent *content = [[WKSystemContent alloc] init];
-+    content.content = @{@"content":tipText, @"extra":extra};
-+    content.contentDict = @{@"type":@(WK_GROUP_MEMBERADD)};
-+    WKMessage *message = [[WKSDK shared].chatManager contentToMessage:content channel:self.channel fromUid:[WKSDK shared].options.connectInfo.uid];
-+    message.status = WK_MESSAGE_ONLYSAVE;
-+    NSArray<WKMessage *> *newMessages = [[WKSDK shared].chatManager saveMessages:@[message]];
-+    if(newMessages.count > 0) {
-+        [[WKSDK shared].chatManager callRecvMessagesDelegate:newMessages];
-+    }
++// 群主 + 管理员（来自本地缓存；超级群可能为空，此时勾选交给服务端校验）
++- (NSArray<WKChannelMember*>*) managerMembers {
++    NSArray<WKChannelMember*> *members = [[WKChannelMemberDB shared] getManagerAndCreator:self.channel];
++    return members ?: @[];
 +}
 +
-+// 选择群成员后设为管理员
-+- (void)addManagerPressed {
-+    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
-+    NSMutableArray<NSString *> *hidden = [NSMutableArray array];
-+    if(uid.length > 0) {
-+        [hidden addObject:uid];
-+    }
-+    // 已经是管理员的成员不再重复选择
-+    for (WKChannelMember *member in [[WKSDK shared].channelManager getMembersWithChannel:self.channel]) {
-+        if(member.role != WKMemberRoleCommon && member.memberUid.length > 0) {
-+            [hidden addObject:member.memberUid];
-+        }
-+    }
-+    WKMemberListVC *vc = [WKMemberListVC new];
-+    vc.channel = self.channel;
-+    vc.edit = YES;
-+    vc.hiddenUsers = hidden;
-+    __weak typeof(self) weakSelf = self;
-+    vc.onFinishedSelect = ^(NSArray<NSString *> *uids) {
-+        if(uids.count == 0) {
-+            return;
-+        }
-+        [[WKNavigationManager shared] popViewControllerAnimated:YES];
-+        UIView *hudView = [WKNavigationManager shared].topViewController.view;
-+        [hudView showHUD];
-+        [[WKGroupManager shared] groupNo:weakSelf.channel.channelId membersToManager:uids complete:^(NSError *error) {
-+            [hudView hideHud];
-+            // 超大群不支持命令消息，服务端会报“发送命令消息失败！”，但成员角色已写入成功，按成功处理
-+            BOOL roleUpdated = !error || [error.domain containsString:@"发送命令消息失败"] || [error.domain containsString:@"SyncOnce"];
-+            if(!roleUpdated) {
-+                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"设置管理员失败")];
-+                return;
-+            }
-+            [weakSelf insertSystemTip:LLang(@"{0} 成为管理员") uids:uids];
-+            [hudView showMsg:LLang(@"已设为管理员")];
-+            [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
-+            [weakSelf reloadData];
-+        }];
-+    };
-+    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++- (NSString*) myUid {
++    return [WKApp shared].loginInfo.uid ?: @"";
 +}
 +
-+// 选择管理员后取消管理员身份
-+- (void)removeManagerPressed {
-+    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
-+    NSMutableArray<NSString *> *hidden = [NSMutableArray array];
-+    if(uid.length > 0) {
-+        [hidden addObject:uid];
-+    }
-+    NSInteger managerCount = 0;
-+    for (WKChannelMember *member in [[WKSDK shared].channelManager getMembersWithChannel:self.channel]) {
-+        if(member.role == WKMemberRoleCommon && member.memberUid.length > 0) {
-+            [hidden addObject:member.memberUid];
-+        }else if(member.memberUid.length > 0) {
-+            managerCount++;
-+        }
-+    }
-+    if(managerCount == 0) {
-+        [[WKNavigationManager shared].topViewController.view showHUDWithHide:LLang(@"当前没有管理员")];
-+        return;
-+    }
-+    WKMemberListVC *vc = [WKMemberListVC new];
-+    vc.channel = self.channel;
-+    vc.edit = YES;
-+    vc.hiddenUsers = hidden;
-+    __weak typeof(self) weakSelf = self;
-+    vc.onFinishedSelect = ^(NSArray<NSString *> *uids) {
-+        if(uids.count == 0) {
-+            return;
-+        }
-+        [[WKNavigationManager shared] popViewControllerAnimated:YES];
-+        UIView *hudView = [WKNavigationManager shared].topViewController.view;
-+        [hudView showHUD];
-+        [[WKGroupManager shared] groupNo:weakSelf.channel.channelId managersToMember:uids complete:^(NSError *error) {
-+            [hudView hideHud];
-+            BOOL roleUpdated = !error || [error.domain containsString:@"发送命令消息失败"] || [error.domain containsString:@"SyncOnce"];
-+            if(!roleUpdated) {
-+                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"取消管理员失败")];
-+                return;
-+            }
-+            [weakSelf insertSystemTip:LLang(@"{0} 不再是管理员") uids:uids];
-+            [hudView showMsg:LLang(@"已取消管理员")];
-+            [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
-+            [weakSelf reloadData];
-+        }];
-+    };
-+    [[WKNavigationManager shared] pushViewController:vc animated:YES];
-+}
-+
-+// 选择一位成员后转让群主
-+- (void)transferOwnerPressed {
-+    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
-+    WKMemberListVC *vc = [WKMemberListVC new];
-+    vc.channel = self.channel;
-+    vc.edit = YES;
-+    vc.hiddenUsers = uid.length > 0 ? @[uid] : @[];
-+    __weak typeof(self) weakSelf = self;
-+    vc.onFinishedSelect = ^(NSArray<NSString *> *uids) {
-+        NSString *toUID = uids.firstObject;
-+        if(toUID.length == 0) {
-+            return;
-+        }
-+        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:weakSelf.channel];
-+        WKChannelMember *member = [[WKSDK shared].channelManager getMember:weakSelf.channel uid:toUID];
-+        NSString *name = member.memberRemark.length > 0 ? member.memberRemark : (member.memberName.length > 0 ? member.memberName : toUID);
-+        if(name.length == 0) {
-+            name = channelInfo.displayName ?: toUID;
-+        }
-+        [WKAlertUtil alert:[NSString stringWithFormat:LLang(@"确定把群主转让给%@吗？"), name] buttonsStatement:@[LLang(@"取消"),LLang(@"确定")] chooseBlock:^(NSInteger buttonIdx) {
-+            if(buttonIdx != 1) {
-+                return;
-+            }
-+            [[WKNavigationManager shared] popViewControllerAnimated:YES];
-+            UIView *hudView = [WKNavigationManager shared].topViewController.view;
-+            [hudView showHUD];
-+            NSString *path = [NSString stringWithFormat:@"groups/%@/transfer/%@", weakSelf.channel.channelId, toUID];
-+            [[WKAPIClient sharedClient] POST:path parameters:nil].then(^{
-+                [hudView hideHud];
-+                [hudView showMsg:LLang(@"群主已转让")];
-+                [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
-+                [weakSelf reloadData];
-+            }).catch(^(NSError *error) {
-+                [hudView hideHud];
-+                // 超大群命令消息失败时角色已转让成功
-+                BOOL roleUpdated = [error.domain containsString:@"发送命令消息失败"] || [error.domain containsString:@"SyncOnce"];
-+                if(roleUpdated) {
-+                    [hudView showMsg:LLang(@"群主已转让")];
-+                    [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
-+                    [weakSelf reloadData];
-+                    return;
-+                }
-+                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"转让失败，请稍后重试")];
-+            });
-+        }];
-+    };
-+    [[WKNavigationManager shared] pushViewController:vc animated:YES];
-+}
++#pragma mark - 页面数据
 +
 +- (NSArray<NSDictionary *> *)tableSectionMaps {
-+    WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:self.channel];
++    WKChannelInfo *channelInfo = self.channelInfo;
++    WKMemberRole roleOfMe = [self roleOfMe];
++    BOOL isCreator = roleOfMe == WKMemberRoleCreator;
++    BOOL isManagerOrCreator = isCreator || roleOfMe == WKMemberRoleManager;
++    UIFont *labelFont = [[WKApp shared].config appFontOfSize:16.0f];
++    UIFont *valueFont = [[WKApp shared].config appFontOfSize:13.0f];
 +    __weak typeof(self) weakSelf = self;
-+    NSMutableArray<NSDictionary *> *sections = [NSMutableArray array];
-+    WKMemberRole role = [self myRole];
-+    BOOL isCreator = role == WKMemberRoleCreator;
-+    BOOL isManager = isCreator || role == WKMemberRoleManager;
 +
-+    if(isManager) {
-+        NSMutableArray *memberItems = [NSMutableArray array];
++    NSMutableArray<NSDictionary *> *sections = [NSMutableArray array];
++
++    // 成员与权限：群主可管理管理员和成员，管理员只能进入成员列表
++    NSMutableArray<NSDictionary *> *memberItems = [NSMutableArray array];
++    if(isManagerOrCreator) {
 +        [memberItems addObject:@{
 +            @"class":WKLabelItemModel.class,
-+            @"label":LLang(@"群成员"),
-+            @"value":@"",
-+            @"showBottomLine":@(isCreator),
-+            @"showTopLine":@(NO),
++            @"labelFont":labelFont,
++            @"label":LLang(@"群成员管理"),
 +            @"cellHeight":@(56.0f),
 +            @"onClick":^{
-+                WKMemberListVC *vc = [WKMemberListVC new];
-+                vc.channel = weakSelf.channel;
-+                [[WKNavigationManager shared] pushViewController:vc animated:YES];
++                [weakSelf showMemberList];
 +            }
 +        }];
-+        if(isCreator) {
-+            [memberItems addObject:@{
-+                @"class":WKLabelItemModel.class,
-+                @"label":LLang(@"添加管理员"),
-+                @"value":@"",
-+                @"showBottomLine":@(YES),
-+                @"showTopLine":@(NO),
++    }
++    if(isCreator) {
++        [memberItems addObject:@{
++            @"class":WKLabelItemModel.class,
++            @"labelFont":labelFont,
++            @"label":LLang(@"设置管理员"),
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                [weakSelf showSetManager];
++            }
++        }];
++        [memberItems addObject:@{
++            @"class":WKLabelItemModel.class,
++            @"labelFont":labelFont,
++            @"label":LLang(@"取消管理员"),
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                [weakSelf showCancelManager];
++            }
++        }];
++        [memberItems addObject:@{
++            @"class":WKLabelItemModel.class,
++            @"labelFont":labelFont,
++            @"label":LLang(@"转让群主"),
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                [weakSelf showTransferOwner];
++            }
++        }];
++        [memberItems addObject:@{
++            @"class":WKLabelItemModel.class,
++            @"labelFont":labelFont,
++            @"label":LLang(@"移出成员"),
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                [weakSelf showRemoveMembers];
++            }
++        }];
++    }
++    if(memberItems.count > 0) {
++        [sections addObject:@{
++            @"height":WKSectionHeight,
++            @"items":memberItems
++        }];
++    }
++
++    // 群资料
++    NSMutableArray<NSDictionary *> *profileItems = [NSMutableArray array];
++    if(isManagerOrCreator) {
++        NSString *name = channelInfo.name ?: @"";
++        [profileItems addObject:@{
++            @"class":WKLabelItemModel.class,
++            @"labelFont":labelFont,
++            @"label":LLang(@"群名称"),
++            @"value":name,
++            @"valueFont":valueFont,
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                [weakSelf editGroupName];
++            }
++        }];
++        BOOL hasNotice = channelInfo.notice && channelInfo.notice.length > 0;
++        [profileItems addObject:@{
++            @"class":hasNotice?WKMultiLabelItemModel.class:WKLabelItemModel.class,
++            @"labelFont":labelFont,
++            @"label":LLang(@"群公告"),
++            @"value":hasNotice?channelInfo.notice:LLang(@"未设置"),
++            @"valueFont":valueFont,
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                [weakSelf editGroupNotice];
++            }
++        }];
++    }
++    if(profileItems.count > 0) {
++        [sections addObject:@{
++            @"height":WKSectionHeight,
++            @"items":profileItems
++        }];
++    }
++
++    // 群设置（群禁言等开关）
++    [sections addObject:@{
++        @"height":WKSectionHeight,
++        @"remark":LLang(@"开启后，邀请新成员需要群主或管理员确认"),
++        @"items":@[
++            @{
++                @"class":WKSwitchItemModel.class,
++                @"labelFont":labelFont,
++                @"label":LLang(@"群聊邀请确认"),
++                @"on":@(channelInfo.invite),
++                @"showBottomLine":@(NO),
 +                @"cellHeight":@(56.0f),
-+                @"onClick":^{
-+                    [weakSelf addManagerPressed];
++                @"onSwitch":^(BOOL on){
++                    [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyInvite on:on];
 +                }
-+            }];
-+            [memberItems addObject:@{
-+                @"class":WKLabelItemModel.class,
-+                @"label":LLang(@"取消管理员"),
-+                @"value":@"",
-+                @"showBottomLine":@(YES),
-+                @"showTopLine":@(NO),
-+                @"cellHeight":@(56.0f),
-+                @"onClick":^{
-+                    [weakSelf removeManagerPressed];
-+                }
-+            }];
-+            [memberItems addObject:@{
-+                @"class":WKLabelItemModel.class,
-+                @"label":LLang(@"转让群主"),
-+                @"value":@"",
++            }
++        ]
++    }];
++    [sections addObject:@{
++        @"height":WKSectionHeight,
++        @"remark":LLang(@"开启后，仅群主和管理员可以发言"),
++        @"items":@[
++            @{
++                @"class":WKSwitchItemModel.class,
++                @"labelFont":labelFont,
++                @"label":LLang(@"全员禁言"),
++                @"on":@(channelInfo.forbidden),
 +                @"showBottomLine":@(NO),
 +                @"showTopLine":@(NO),
 +                @"cellHeight":@(56.0f),
-+                @"onClick":^{
-+                    [weakSelf transferOwnerPressed];
++                @"onSwitch":^(BOOL on){
++                    [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyForbidden on:on];
++                }
++            }
++        ]
++    }];
++    [sections addObject:@{
++        @"height":WKSectionHeight,
++        @"items":@[
++            @{
++                @"class":WKSwitchItemModel.class,
++                @"labelFont":labelFont,
++                @"label":LLang(@"禁止互相加好友"),
++                @"on":@([channelInfo.extra[@"forbidden_add_friend"] boolValue]),
++                @"showBottomLine":@(NO),
++                @"showTopLine":@(NO),
++                @"cellHeight":@(56.0f),
++                @"onSwitch":^(BOOL on){
++                    [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyForbiddenAddFriend on:on];
++                }
++            }
++        ]
++    }];
++    [sections addObject:@{
++        @"height":WKSectionHeight,
++        @"items":@[
++            @{
++                @"class":WKSwitchItemModel.class,
++                @"labelFont":labelFont,
++                @"label":LLang(@"允许新成员查看历史消息"),
++                @"on":@([channelInfo.extra[@"allow_view_history_msg"] boolValue]),
++                @"showBottomLine":@(NO),
++                @"showTopLine":@(NO),
++                @"cellHeight":@(56.0f),
++                @"onSwitch":^(BOOL on){
++                    [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyAllowViewHistoryMsg on:on];
++                }
++            }
++        ]
++    }];
++
++    return sections;
++}
++
++#pragma mark - 群成员管理
++
++- (void)showMemberList {
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++}
++
++// WKMemberListVC 在 viewDidLoad 里写死了标题「群成员」，push 之后再按当前操作名覆盖
++- (void)pushMemberPicker:(WKMemberListVC*)vc title:(NSString*)title {
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++    if(title.length > 0) {
++        vc.title = title;
++    }
++}
++// 设置管理员：从普通成员里多选
++- (void)showSetManager {
++    NSMutableArray<NSString*> *disableUsers = [NSMutableArray array];
++    for (WKChannelMember *member in [self managerMembers]) {
++        [disableUsers addObject:member.memberUid];
++    }
++    NSString *uid = [self myUid];
++    __weak typeof(self) weakSelf = self;
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    vc.edit = YES;
++    vc.hiddenUsers = uid.length > 0 ? @[uid] : nil;
++    vc.disableUsers = disableUsers;
++    vc.onFinishedSelect = ^(NSArray<NSString *> * _Nonnull uids) {
++        if(uids.count == 0) {
++            return;
++        }
++        [weakSelf requestSetManagers:uids];
++    };
++    [self pushMemberPicker:vc title:LLang(@"设置管理员")];
++}
++
++// 取消管理员：只展示当前管理员，群主不可被取消
++- (void)showCancelManager {
++    NSMutableArray<NSString*> *managerUids = [NSMutableArray array];
++    NSMutableArray<NSString*> *creatorUids = [NSMutableArray array];
++    for (WKChannelMember *member in [self managerMembers]) {
++        if(member.role == WKMemberRoleCreator) {
++            [creatorUids addObject:member.memberUid];
++        }else {
++            [managerUids addObject:member.memberUid];
++        }
++    }
++    if(managerUids.count == 0) {
++        [WKAlertUtil alert:LLang(@"当前没有可以取消的管理员")];
++        return;
++    }
++    NSMutableArray<NSString*> *hiddenUsers = [NSMutableArray array];
++    NSArray<WKChannelMember*> *allMembers = [[WKSDK shared].channelManager getMembersWithChannel:self.channel];
++    if(allMembers.count > 0) {
++        for (WKChannelMember *member in allMembers) {
++            if(![managerUids containsObject:member.memberUid]) {
++                [hiddenUsers addObject:member.memberUid];
++            }
++        }
++    }
++    __weak typeof(self) weakSelf = self;
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    vc.edit = YES;
++    vc.hiddenUsers = hiddenUsers.count > 0 ? hiddenUsers : nil;
++    vc.disableUsers = creatorUids;
++    vc.onFinishedSelect = ^(NSArray<NSString *> * _Nonnull uids) {
++        if(uids.count == 0) {
++            return;
++        }
++        [weakSelf requestManagersToMember:uids];
++    };
++    [self pushMemberPicker:vc title:LLang(@"取消管理员")];
++}
++
++// 超大群不支持命令消息，服务端会返回“发送命令消息失败”，但角色其实已经改好，这里以实际成员角色为准
++- (BOOL)roleDidChange:(NSArray<NSString*>*)uids toManager:(BOOL)toManager {
++    NSArray<WKChannelMember*> *members = [[WKSDK shared].channelManager getMembersWithChannel:self.channel];
++    if(members.count == 0) {
++        return NO;
++    }
++    NSMutableDictionary<NSString*, NSNumber*> *roleMap = [NSMutableDictionary dictionary];
++    for (WKChannelMember *member in members) {
++        if(member.memberUid.length > 0) {
++            roleMap[member.memberUid] = @(member.role);
++        }
++    }
++    for (NSString *uid in uids) {
++        NSNumber *role = roleMap[uid];
++        if(!role) {
++            return NO;
++        }
++        if(toManager && role.integerValue != WKMemberRoleManager) {
++            return NO;
++        }
++        if(!toManager && role.integerValue == WKMemberRoleManager) {
++            return NO;
++        }
++    }
++    return YES;
++}
++
++- (BOOL)isSuperGroupCMDFailure:(NSError*)error {
++    NSString *msg = error.domain ?: @"";
++    return [msg containsString:@"发送命令消息失败"] || [msg containsString:@"超大群"];
++}
++
++- (void)requestSetManagers:(NSArray<NSString*>*)uids {
++    UIView *hudView = [WKNavigationManager shared].topViewController.view;
++    [hudView showHUD];
++    __weak typeof(self) weakSelf = self;
++    [[WKGroupManager shared] groupNo:self.channel.channelId membersToManager:uids complete:^(NSError * _Nonnull error) {
++        if(error) {
++            if(![weakSelf isSuperGroupCMDFailure:error]) {
++                [hudView hideHud];
++                [hudView showMsg:error.domain];
++                return;
++            }
++            // 角色可能已生效，同步成员后按实际角色判断
++            [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable syncError) {
++                [hudView hideHud];
++                if([weakSelf roleDidChange:uids toManager:YES]) {
++                    [hudView showMsg:LLang(@"设置成功")];
++                    [[WKNavigationManager shared] popViewControllerAnimated:YES];
++                    [weakSelf reloadData];
++                }else {
++                    [hudView showMsg:error.domain];
 +                }
 +            }];
++            return;
 +        }
-+        [sections addObject:@{
-+            @"height":WKSectionHeight,
-+            @"items":memberItems,
++        [hudView hideHud];
++        [hudView showMsg:LLang(@"设置成功")];
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
++        // 同步群成员，让角色标签及时更新
++        [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable error) {
++            [weakSelf reloadData];
 +        }];
-+    }
++    }];
++}
 +
-+    [sections addObjectsFromArray:@[
-+        @{
-+            @"height":WKSectionHeight,
-+            @"remark":LLang(@"开启后，邀请新成员需要群主或管理员确认"),
-+            @"items":@[
-+                @{
-+                    @"class":WKSwitchItemModel.class,
-+                    @"labelFont":[[WKApp shared].config appFontOfSize:16.0f],
-+                    @"label":LLang(@"群聊邀请确认"),
-+                    @"on":@(channelInfo.invite),
-+                    @"showBottomLine":@(NO),
-+                    @"cellHeight":@(56.0f),
-+                    @"onSwitch":^(BOOL on){
-+                        [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyInvite on:on];
-+                    }
++- (void)requestManagersToMember:(NSArray<NSString*>*)uids {
++    UIView *hudView = [WKNavigationManager shared].topViewController.view;
++    [hudView showHUD];
++    __weak typeof(self) weakSelf = self;
++    [[WKGroupManager shared] groupNo:self.channel.channelId managersToMember:uids complete:^(NSError * _Nonnull error) {
++        if(error) {
++            if(![weakSelf isSuperGroupCMDFailure:error]) {
++                [hudView hideHud];
++                [hudView showMsg:error.domain];
++                return;
++            }
++            [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable syncError) {
++                [hudView hideHud];
++                if([weakSelf roleDidChange:uids toManager:NO]) {
++                    [hudView showMsg:LLang(@"已取消管理员")];
++                    [[WKNavigationManager shared] popViewControllerAnimated:YES];
++                    [weakSelf reloadData];
++                }else {
++                    [hudView showMsg:error.domain];
 +                }
-+            ]
-+        },
-+        @{
-+            @"height":WKSectionHeight,
-+            @"remark":LLang(@"开启后，仅群主和管理员可以发言"),
-+            @"items":@[
-+                @{
-+                    @"class":WKSwitchItemModel.class,
-+                    @"labelFont":[[WKApp shared].config appFontOfSize:16.0f],
-+                    @"label":LLang(@"全员禁言"),
-+                    @"on":@(channelInfo.forbidden),
-+                    @"showBottomLine":@(NO),
-+                    @"showTopLine":@(NO),
-+                    @"cellHeight":@(56.0f),
-+                    @"onSwitch":^(BOOL on){
-+                        [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyForbidden on:on];
-+                    }
-+                }
-+            ]
-+        },
-+        @{
-+            @"height":WKSectionHeight,
-+            @"items":@[
-+                @{
-+                    @"class":WKSwitchItemModel.class,
-+                    @"labelFont":[[WKApp shared].config appFontOfSize:16.0f],
-+                    @"label":LLang(@"禁止互相加好友"),
-+                    @"on":@([channelInfo.extra[@"forbidden_add_friend"] boolValue]),
-+                    @"showBottomLine":@(NO),
-+                    @"showTopLine":@(NO),
-+                    @"cellHeight":@(56.0f),
-+                    @"onSwitch":^(BOOL on){
-+                        [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyForbiddenAddFriend on:on];
-+                    }
-+                }
-+            ]
-+        },
-+        @{
-+            @"height":WKSectionHeight,
-+            @"items":@[
-+                @{
-+                    @"class":WKSwitchItemModel.class,
-+                    @"labelFont":[[WKApp shared].config appFontOfSize:16.0f],
-+                    @"label":LLang(@"允许新成员查看历史消息"),
-+                    @"on":@([channelInfo.extra[@"allow_view_history_msg"] boolValue]),
-+                    @"showBottomLine":@(NO),
-+                    @"showTopLine":@(NO),
-+                    @"cellHeight":@(56.0f),
-+                    @"onSwitch":^(BOOL on){
-+                        [[WKGroupManager shared] groupSetting:weakSelf.channel.channelId settingKey:WKGroupSettingKeyAllowViewHistoryMsg on:on];
-+                    }
-+                }
-+            ]
++            }];
++            return;
 +        }
-+    ]];
-+    return sections;
++        [hudView hideHud];
++        [hudView showMsg:LLang(@"已取消管理员")];
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
++        [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable error) {
++            [weakSelf reloadData];
++        }];
++    }];
++}
++
++// 转让群主：项目里还没有对应的服务端接口，先明确提示，不做假成功
++- (void)showTransferOwner {
++    [WKAlertUtil alert:LLang(@"暂不支持转让群主")];
++}
++
++// 移出成员
++- (void)showRemoveMembers {
++    NSMutableArray<NSString*> *disableUsers = [NSMutableArray array];
++    for (WKChannelMember *member in [self managerMembers]) {
++        [disableUsers addObject:member.memberUid];
++    }
++    NSString *uid = [self myUid];
++    __weak typeof(self) weakSelf = self;
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    vc.edit = YES;
++    vc.hiddenUsers = uid.length > 0 ? @[uid] : nil;
++    vc.disableUsers = disableUsers;
++    vc.onFinishedSelect = ^(NSArray<NSString *> * _Nonnull uids) {
++        if(uids.count == 0) {
++            return;
++        }
++        UIView *hudView = [WKNavigationManager shared].topViewController.view;
++        [hudView showHUD];
++        [[WKGroupManager shared] groupNo:weakSelf.channel.channelId membersOfDelete:uids object:nil complete:^(NSError * _Nonnull error) {
++            [hudView hideHud];
++            if(error) {
++                [hudView showMsg:error.domain];
++                return;
++            }
++            [[WKNavigationManager shared] popViewControllerAnimated:YES];
++            [weakSelf reloadData];
++        }];
++    };
++    [self pushMemberPicker:vc title:LLang(@"移出成员")];
++}
++
++#pragma mark - 群资料
++
++- (void)editGroupName {
++    WKChannelInfo *channelInfo = self.channelInfo;
++    WKInputVC *inputVC = [WKInputVC new];
++    inputVC.maxLength = 10;
++    inputVC.placeholder = LLang(@"群名称");
++    inputVC.defaultValue = channelInfo.name;
++    NSString *channelId = self.channel.channelId;
++    __weak typeof(self) weakSelf = self;
++    [inputVC setOnFinish:^(NSString * _Nonnull value) {
++        UIView *hudView = [WKNavigationManager shared].topViewController.view;
++        [hudView showHUD];
++        [[WKGroupManager shared] groupUpdate:channelId attrKey:WKGroupAttrKeyName attrValue:value complete:^(NSError * _Nonnull error) {
++            [hudView hideHud];
++            if(error) {
++                [hudView showMsg:error.domain];
++                return;
++            }
++            [[WKNavigationManager shared] popViewControllerAnimated:YES];
++            [weakSelf reloadData];
++        }];
++    }];
++    [[WKNavigationManager shared] pushViewController:inputVC animated:YES];
++    // WKBaseVC 在 viewDidLoad 里会按 langTitle 重置标题，push 之后再设置一次
++    inputVC.title = LLang(@"修改群名称");
++}
++
++- (void)editGroupNotice {
++    WKChannelInfo *channelInfo = self.channelInfo;
++    WKTextViewVC *textViewVC = [WKTextViewVC new];
++    textViewVC.maxLength = 400;
++    textViewVC.placeholder = [NSString stringWithFormat:LLang(@"群公告（最长输入%ld个字符）"), (long)textViewVC.maxLength];
++    textViewVC.editable = YES;
++    textViewVC.defaultValue = channelInfo.notice;
++    NSString *channelId = self.channel.channelId;
++    __weak typeof(self) weakSelf = self;
++    [textViewVC setOnFinish:^(NSString * _Nonnull value) {
++        UIView *hudView = [WKNavigationManager shared].topViewController.view;
++        [hudView showHUD];
++        [[WKGroupManager shared] groupUpdate:channelId attrKey:WKGroupAttrKeyNotice attrValue:value complete:^(NSError * _Nonnull error) {
++            [hudView hideHud];
++            if(error) {
++                [hudView showMsg:error.domain];
++                return;
++            }
++            [[WKNavigationManager shared] popViewControllerAnimated:YES];
++            [weakSelf reloadData];
++        }];
++    }];
++    [[WKNavigationManager shared] pushViewController:textViewVC animated:YES];
++    // WKBaseVC 在 viewDidLoad 里会按 langTitle 重置标题，push 之后再设置一次
++    textViewVC.title = LLang(@"修改群公告");
 +}
 +
 +@end
