@@ -3402,7 +3402,7 @@ index 4ec23ba..0c26ac0 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
-index 0d2c7bb..4ff6f8e 100644
+index 0d2c7bb..959cffd 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKPanelDefaultFuncItem.m
 @@ -13,13 +13,37 @@
@@ -4005,7 +4005,7 @@ index 0d2c7bb..4ff6f8e 100644
  }
  
  - (NSString *)title {
-@@ -257,3 +715,1324 @@
+@@ -257,3 +715,1328 @@
  
  @end
  
@@ -4625,7 +4625,9 @@ index 0d2c7bb..4ff6f8e 100644
 +        [self.tableView reloadData];
 +        return;
 +    }
-+    [self.view showHUD];
++    // 非阻塞提示，避免遮罩挡住搜索键
++    self.emptyLabel.text = LLang(@"正在搜索…");
++    self.emptyLabel.hidden = NO;
 +    __weak typeof(self) weakSelf = self;
 +    self.searchTask = [WKPanelLocationSearch searchWithKeyword:keyword coordinate:self.coordinate completion:^(NSArray<NSDictionary *> *pois, NSError *error) {
 +        __strong typeof(weakSelf) self = weakSelf;
@@ -5038,7 +5040,9 @@ index 0d2c7bb..4ff6f8e 100644
 +    if(!CLLocationCoordinate2DIsValid(coordinate) || (coordinate.latitude == 0.0 && coordinate.longitude == 0.0)) {
 +        coordinate = [self defaultMapCoordinate];
 +    }
-+    [self.view showHUD];
++    // 不用阻塞式 HUD：搜索期间仍可点搜索键/发送键
++    self.emptyLabel.text = LLang(@"正在搜索…");
++    self.emptyLabel.hidden = NO;
 +    __weak typeof(self) weakSelf = self;
 +    self.searchTask = [WKPanelLocationSearch searchWithKeyword:keyword coordinate:coordinate completion:^(NSArray<NSDictionary *> *pois, NSError *error) {
 +        __strong typeof(weakSelf) self = weakSelf;
@@ -5346,10 +5350,14 @@ index 39f5d3b..7819dc8 100644
  @property(nonatomic,strong) UIView *topView; // 输入框顶部试图
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/WKConversationInputPanel.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/WKConversationInputPanel.m
-index a27c685..ad0f77c 100644
+index a27c685..5932ba6 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/WKConversationInputPanel.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/WKConversationInputPanel.m
-@@ -29,7 +29,11 @@
+@@ -26,10 +26,15 @@
+ #import "WuKongBase.h"
+ #import "WKSendButton.h"
+ #import "WKFuncGroupView.h"
++#import "WKMiloRichTextFuncItem.h"
  #define  WKiPhoneX (WKScreenWidth == 375.f && WKScreenHeight == 812.f ? YES : NO)
  
  #define WKConversationInputHeight 36.0f // 输入框高度
@@ -5362,7 +5370,7 @@ index a27c685..ad0f77c 100644
  
  @interface WKConversationInputPanel()<WKGrowingTextViewDelegate>{
      //    CGFloat _inputPanelBorder;
-@@ -61,6 +65,10 @@
+@@ -61,6 +66,10 @@
  
  @property(nonatomic,strong) WKSendButton *sendButton;
  
@@ -5373,7 +5381,7 @@ index a27c685..ad0f77c 100644
  @property(nonatomic,assign) BOOL mentionStart; // 是否开始@
  
  @property(nonatomic,strong) NSArray<UIView*> *textViewRights;
-@@ -100,7 +108,7 @@
+@@ -100,7 +109,7 @@
      }
      
      
@@ -5382,7 +5390,7 @@ index a27c685..ad0f77c 100644
      
      [self addSubview:self.contentView];
      
-@@ -108,8 +116,8 @@
+@@ -108,8 +117,8 @@
      
      [self addSubview:self.conversationPanel];
      
@@ -5392,7 +5400,7 @@ index a27c685..ad0f77c 100644
      
      [self.messageToolBar addSubview:self.textView];
      [self.messageToolBar addSubview:self.funcGroupView];
-@@ -118,7 +126,6 @@
+@@ -118,7 +127,6 @@
      [self reloadInputPanelFrame];
      [self layoutContentView];
      
@@ -5400,7 +5408,7 @@ index a27c685..ad0f77c 100644
  }
  // 添加和布局文本框右边视图
  -(void) updateAndLayoutTextViewRightView {
-@@ -193,11 +200,13 @@ CGFloat itemSpace = 10.0f;
+@@ -193,11 +201,13 @@ CGFloat itemSpace = 10.0f;
      [self.conversationPanel setBackgroundColor:[WKApp shared].config.cellBackgroundColor];
      self.textView.internalTextView.backgroundColor = [UIColor clearColor];
      if([WKApp shared].config.style == WKSystemStyleDark) {
@@ -5417,7 +5425,7 @@ index a27c685..ad0f77c 100644
      }
      
  
-@@ -208,7 +217,7 @@ CGFloat itemSpace = 10.0f;
+@@ -208,7 +218,7 @@ CGFloat itemSpace = 10.0f;
      // messageToolBar
      CGFloat contentHeight = self.currentContentHeight;
      
@@ -5426,7 +5434,7 @@ index a27c685..ad0f77c 100644
      
      // messageToolBar
      self.contentView.lim_width = self.lim_width;
-@@ -221,49 +230,44 @@ CGFloat itemSpace = 10.0f;
+@@ -221,49 +231,44 @@ CGFloat itemSpace = 10.0f;
          self.messageToolBar.lim_top = 0.0f;
      }
      
@@ -5503,7 +5511,7 @@ index a27c685..ad0f77c 100644
      }
      self.funcGroupView.lim_left = 0;
  //    // funcGroupView
-@@ -339,21 +343,34 @@ CGFloat itemSpace = 10.0f;
+@@ -339,21 +344,41 @@ CGFloat itemSpace = 10.0f;
  #pragma mark - Panel draw
  
  
@@ -5514,21 +5522,28 @@ index a27c685..ad0f77c 100644
 -        _menusBtn.hidden = YES;
 -        _menusBtn.layer.masksToBounds = YES;
 -//        _menusBtn.layer.cornerRadius = _menusBtn.lim_height/2.0f;
-+// 右侧「A」下划线按钮（仅视觉，点击无操作）
++// 右侧红色「A」富文本入口
 +- (UIButton *)fontBtn {
 +    if(!_fontBtn) {
 +        _fontBtn = [[UIButton alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKConversationFontBtnWidth, 28.0f)];
 +        _fontBtn.backgroundColor = [UIColor clearColor];
 +        [_fontBtn setAttributedTitle:[self fontBtnAttrTitle] forState:UIControlStateNormal];
++        [_fontBtn addTarget:self action:@selector(richTextPressed) forControlEvents:UIControlEventTouchUpInside];
      }
 -    return _menusBtn;
 +    return _fontBtn;
 +}
 +
++- (void)richTextPressed {
++    WKMiloRichTextFuncItem *item = [WKMiloRichTextFuncItem new];
++    item.inputPanel = self;
++    [item onPressed:self.fontBtn];
++}
++
 +- (NSAttributedString *)fontBtnAttrTitle {
 +    UIFont *font = [UIFont systemFontOfSize:17.0f];
-+    UIColor *textColor = [UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f]; // #8A8A8E
-+    UIColor *underlineColor = [UIColor colorWithRed:255.0f/255.0f green:122.0f/255.0f blue:69.0f/255.0f alpha:1.0f]; // #FF7A45
++    UIColor *textColor = [UIColor colorWithRed:255.0f/255.0f green:59.0f/255.0f blue:48.0f/255.0f alpha:1.0f]; // 红色 A
++    UIColor *underlineColor = textColor;
 +    NSDictionary *attributes = @{
 +        NSFontAttributeName: font,
 +        NSForegroundColorAttributeName: textColor,
@@ -5547,7 +5562,7 @@ index a27c685..ad0f77c 100644
          __weak typeof(self) weakSelf = self;
          [_sendButton setOnSend:^{
              [weakSelf inputSendFinished];
-@@ -362,26 +379,23 @@ CGFloat itemSpace = 10.0f;
+@@ -362,26 +387,23 @@ CGFloat itemSpace = 10.0f;
      return _sendButton;
  }
  
@@ -5584,7 +5599,7 @@ index a27c685..ad0f77c 100644
      }
      return _textView;
  }
-@@ -476,7 +490,7 @@ CGFloat itemSpace = 10.0f;
+@@ -476,7 +498,7 @@ CGFloat itemSpace = 10.0f;
      if(self.topView) {
          topViewBottom = self.topView.lim_bottom;
      }
@@ -6241,7 +6256,7 @@ index 0964bdc..b84a67c 100644
      }else{
          [self.emojiService recentEmoji:emoji];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
-index 6a50d5b..1cf286d 100644
+index 6a50d5b..a2f940d 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Panel/WKEmojiPanel.m
 @@ -7,16 +7,26 @@
@@ -6277,17 +6292,15 @@ index 6a50d5b..1cf286d 100644
  
  
  @interface WKEmojiInputChangeTextRespondResult : NSObject<WKInputChangeRespondResult>
-@@ -110,197 +120,701 @@
+@@ -110,197 +120,706 @@
  
  @end
  
 +#pragma mark - 本地自定义表情
- 
--@interface WKEmojiPanel () <WKTabPageViewDelegate,WKStickerManagerDelegate>
++
 +static NSString * const WKMiloCustomStickerManifestKey = @"WKMiloCustomSticker.files.v1";
 +static NSString * const WKMiloCustomStickerDidChangeNotification = @"WKMiloCustomStickerDidChangeNotification";
- 
--@property(nonatomic,strong) WKTabPageView *tabPageVIew;
++
 +// 只保存沙盒文件名，避免应用重装或沙盒路径变化后清单失效。
 +@interface WKMiloCustomStickerStore : NSObject
 ++ (NSString *)directory;
@@ -6296,11 +6309,9 @@ index 6a50d5b..1cf286d 100644
 ++ (BOOL)saveImage:(UIImage *)image;
 ++ (BOOL)deleteStickerAtPath:(NSString *)path;
 +@end
- 
--@property(nonatomic,strong) NSArray<WKStickerContentView*> *panelContentNewList;
++
 +@implementation WKMiloCustomStickerStore
- 
--@property(nonatomic,strong) UIButton *stickerStoreBtn;
++
 ++ (NSString *)directory {
 +    NSString *documents = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
 +    if (documents.length == 0) documents = NSTemporaryDirectory();
@@ -6311,14 +6322,12 @@ index 6a50d5b..1cf286d 100644
 +    }
 +    return directory;
 +}
- 
--@end
++
 ++ (NSArray<NSString *> *)manifest {
 +    NSArray *stored = [NSUserDefaults.standardUserDefaults arrayForKey:WKMiloCustomStickerManifestKey];
 +    return [stored isKindOfClass:NSArray.class] ? stored : @[];
 +}
- 
--@implementation WKEmojiPanel
++
 ++ (NSArray<NSString *> *)stickerPaths {
 +    @synchronized(self) {
 +        NSMutableArray<NSString *> *paths = [NSMutableArray array];
@@ -6339,12 +6348,7 @@ index 6a50d5b..1cf286d 100644
 +    }
 +}
  
---(instancetype) initWithContext:(id<WKConversationContext>)context {
--    self = [super initWithContext:context];
--    if (self) {
--        [self.contentView addSubview:self.tabPageVIew];
--        if([self hasStickerStore]) {
--            [self.tabPageVIew addSubview:self.stickerStoreBtn];
+-@interface WKEmojiPanel () <WKTabPageViewDelegate,WKStickerManagerDelegate>
 ++ (void)postChangeNotification {
 +    dispatch_async(dispatch_get_main_queue(), ^{
 +        [NSNotificationCenter.defaultCenter postNotificationName:WKMiloCustomStickerDidChangeNotification object:nil];
@@ -6363,15 +6367,8 @@ index 6a50d5b..1cf286d 100644
 +            extension = @"png";
 +        } else {
 +            extension = @"jpg";
-         }
--        
--        self.panelContentNewList = [[WKApp shared] invokes:WKPOINT_CATEGORY_PANELCONTENT param:nil];
--        
--        [[WKStickerManager shared] addDelegate:self];
--        
--       
-     }
--    return self;
++        }
++    }
 +    @synchronized(self) {
 +        NSString *fileName = [NSString stringWithFormat:@"sticker_%@.%@", NSUUID.UUID.UUIDString, extension];
 +        NSString *path = [[self directory] stringByAppendingPathComponent:fileName];
@@ -6382,21 +6379,18 @@ index 6a50d5b..1cf286d 100644
 +    }
 +    [self postChangeNotification];
 +    return YES;
- }
++}
  
---(BOOL) hasStickerStore {
--    return [[WKApp shared] hasMethod:WKPOINT_TO_STICKER_STORE];
+-@property(nonatomic,strong) WKTabPageView *tabPageVIew;
 ++ (BOOL)saveImage:(UIImage *)image {
 +    if (![image isKindOfClass:UIImage.class] || !image.CGImage) return NO;
 +    CGImageAlphaInfo alphaInfo = CGImageGetAlphaInfo(image.CGImage);
 +    BOOL hasAlpha = alphaInfo != kCGImageAlphaNone && alphaInfo != kCGImageAlphaNoneSkipLast && alphaInfo != kCGImageAlphaNoneSkipFirst;
 +    NSData *data = hasAlpha ? UIImagePNGRepresentation(image) : UIImageJPEGRepresentation(image, 0.9f);
 +    return [self saveData:data preferredExtension:hasAlpha ? @"png" : @"jpg"];
- }
++}
  
--- (void)dealloc
--{
--    [[WKStickerManager shared] removeDelegate:self];
+-@property(nonatomic,strong) NSArray<WKStickerContentView*> *panelContentNewList;
 ++ (BOOL)deleteStickerAtPath:(NSString *)path {
 +    NSString *fileName = path.lastPathComponent;
 +    if (fileName.length == 0) return NO;
@@ -6410,31 +6404,35 @@ index 6a50d5b..1cf286d 100644
 +    }
 +    if (removed) [self postChangeNotification];
 +    return removed;
- }
++}
  
---(WKTabPageView*) tabPageVIew {
--    if(!_tabPageVIew) {
--        _tabPageVIew = [[WKTabPageView alloc] initWithFrame:CGRectMake(0, 0, WKScreenWidth, 0)];
--        _tabPageVIew.delegate = self;
--        if([self hasStickerStore]) {
--            [_tabPageVIew setTabbarScrollViewLeftSpace:44.0f];
--        }else {
--            [_tabPageVIew setTabbarScrollViewLeftSpace:0.0f];
--        }
--        
+-@property(nonatomic,strong) UIButton *stickerStoreBtn;
 +@end
-+
+ 
 +@interface WKMiloCustomStickerCell : UICollectionViewCell
 +@property(nonatomic, strong) SDAnimatedImageView *imageView;
 +@property(nonatomic, strong) UILabel *addLabel;
 +@property(nonatomic, assign) BOOL addCell;
-+@end
-+
+ @end
+ 
+-@implementation WKEmojiPanel
 +@implementation WKMiloCustomStickerCell
-+
+ 
+--(instancetype) initWithContext:(id<WKConversationContext>)context {
+-    self = [super initWithContext:context];
 +- (instancetype)initWithFrame:(CGRect)frame {
 +    self = [super initWithFrame:frame];
-+    if (self) {
+     if (self) {
+-        [self.contentView addSubview:self.tabPageVIew];
+-        if([self hasStickerStore]) {
+-            [self.tabPageVIew addSubview:self.stickerStoreBtn];
+-        }
+-        
+-        self.panelContentNewList = [[WKApp shared] invokes:WKPOINT_CATEGORY_PANELCONTENT param:nil];
+-        
+-        [[WKStickerManager shared] addDelegate:self];
+-        
+-       
 +        self.contentView.backgroundColor = [UIColor colorWithWhite:0.95f alpha:1.0f];
 +        self.contentView.layer.cornerRadius = 7.0f;
 +        self.contentView.layer.masksToBounds = YES;
@@ -6450,28 +6448,34 @@ index 6a50d5b..1cf286d 100644
 +        self.addLabel.textColor = UIColor.grayColor;
 +        [self.contentView addSubview:self.addLabel];
      }
--    return _tabPageVIew;
-+    return self;
+     return self;
  }
  
--- (UIButton *)stickerStoreBtn {
--    if(!_stickerStoreBtn) {
--        _stickerStoreBtn = [[UIButton alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 32.0f, 32.0f)];
--        [_stickerStoreBtn setImage:[self imageName:@"Conversation/Panel/IconStickerStore"] forState:UIControlStateNormal];
--        _stickerStoreBtn.lim_left = 15.0f;
--        [_stickerStoreBtn addTarget:self action:@selector(stickerStorePressed) forControlEvents:UIControlEventTouchUpInside];
+--(BOOL) hasStickerStore {
+-    return [[WKApp shared] hasMethod:WKPOINT_TO_STICKER_STORE];
 +- (void)setAddCell:(BOOL)addCell {
 +    _addCell = addCell;
 +    self.imageView.hidden = addCell;
 +    self.addLabel.hidden = !addCell;
-+}
-+
+ }
+ 
+-- (void)dealloc
+-{
+-    [[WKStickerManager shared] removeDelegate:self];
 +- (void)prepareForReuse {
 +    [super prepareForReuse];
 +    self.imageView.image = nil;
 +    self.addCell = NO;
-+}
-+
+ }
+ 
+--(WKTabPageView*) tabPageVIew {
+-    if(!_tabPageVIew) {
+-        _tabPageVIew = [[WKTabPageView alloc] initWithFrame:CGRectMake(0, 0, WKScreenWidth, 0)];
+-        _tabPageVIew.delegate = self;
+-        if([self hasStickerStore]) {
+-            [_tabPageVIew setTabbarScrollViewLeftSpace:44.0f];
+-        }else {
+-            [_tabPageVIew setTabbarScrollViewLeftSpace:0.0f];
 +@end
 +
 +@interface WKMiloCustomStickerView : UIView <UICollectionViewDataSource, UICollectionViewDelegate>
@@ -6503,67 +6507,64 @@ index 6a50d5b..1cf286d 100644
 +        [self.collectionView addGestureRecognizer:longPress];
 +        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadData) name:WKMiloCustomStickerDidChangeNotification object:nil];
 +        [self reloadData];
-     }
--    return _stickerStoreBtn;
++    }
 +    return self;
- }
- 
---(void) stickerStorePressed {
--    [[WKApp shared] invoke:WKPOINT_TO_STICKER_STORE param:nil];
++}
++
 +- (void)dealloc {
 +    [NSNotificationCenter.defaultCenter removeObserver:self];
- }
- 
- - (void)layoutSubviews {
-     [super layoutSubviews];
--    
--    self.stickerStoreBtn.lim_top = self.tabPageVIew.lim_bottom - 46.0f + (46.0f/2.0f - self.stickerStoreBtn.lim_height/2.0f);
--    
++}
++
++- (void)layoutSubviews {
++    [super layoutSubviews];
 +    self.collectionView.frame = self.bounds;
 +    CGFloat width = MAX(56.0f, floor((self.bounds.size.width-24.0f-30.0f)/4.0f));
 +    ((UICollectionViewFlowLayout *)self.collectionView.collectionViewLayout).itemSize = CGSizeMake(width, width);
- }
- 
---(void) layoutPanel:(CGFloat)height {
--    [super layoutPanel:height];
--    
--    self.tabPageVIew.frame = self.contentView.bounds;
--    
--    
++}
++
 +- (void)reloadData {
 +    self.paths = [WKMiloCustomStickerStore stickerPaths];
 +    [self.collectionView reloadData];
- }
- 
--#pragma mark -- WKStickerManagerDelegate
++}
++
 +- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
 +    return self.paths.count+1;
 +}
- 
--- (void)stickerUserCategoryLoadFinished:(WKStickerManager *)manager {
--    
--    // 延迟一点执行 ，让WKPOINT_CATEGORY_PANELCONTENT注册完成
--    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
--        self.panelContentNewList = [[WKApp shared] invokes:WKPOINT_CATEGORY_PANELCONTENT param:nil];
--        [self.tabPageVIew reloadTabPageView];
++
 +- (__kindof UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
 +    WKMiloCustomStickerCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"WKMiloCustomStickerCell" forIndexPath:indexPath];
 +    cell.addCell = indexPath.item == (NSInteger)self.paths.count;
 +    if (!cell.addCell) {
 +        NSData *data = [NSData dataWithContentsOfFile:self.paths[indexPath.item]];
-+        cell.imageView.image = data.length > 0 ? [SDAnimatedImage imageWithData:data] : nil;
-+    }
++        // SDAnimatedImage 只保证动图格式；HEIC/WebP 等静态图解码失败时回退系统解码，避免显示灰块
++        UIImage *image = data.length > 0 ? [SDAnimatedImage imageWithData:data] : nil;
++        if (!image && data.length > 0) {
++            image = [UIImage imageWithData:data];
+         }
+-        
++        cell.imageView.image = image;
+     }
+-    return _tabPageVIew;
 +    return cell;
-+}
-+
+ }
+ 
+-- (UIButton *)stickerStoreBtn {
+-    if(!_stickerStoreBtn) {
+-        _stickerStoreBtn = [[UIButton alloc] initWithFrame:CGRectMake(0.0f, 0.0f, 32.0f, 32.0f)];
+-        [_stickerStoreBtn setImage:[self imageName:@"Conversation/Panel/IconStickerStore"] forState:UIControlStateNormal];
+-        _stickerStoreBtn.lim_left = 15.0f;
+-        [_stickerStoreBtn addTarget:self action:@selector(stickerStorePressed) forControlEvents:UIControlEventTouchUpInside];
 +- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
 +    if (indexPath.item == (NSInteger)self.paths.count) {
 +        if (self.onAdd) self.onAdd();
 +    } else if (indexPath.item < (NSInteger)self.paths.count && self.onSelect) {
 +        self.onSelect(self.paths[indexPath.item]);
-+    }
-+}
-+
+     }
+-    return _stickerStoreBtn;
+ }
+ 
+--(void) stickerStorePressed {
+-    [[WKApp shared] invoke:WKPOINT_TO_STICKER_STORE param:nil];
 +- (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
 +    if (gesture.state != UIGestureRecognizerStateBegan) return;
 +    NSIndexPath *indexPath = [self.collectionView indexPathForItemAtPoint:[gesture locationInView:self.collectionView]];
@@ -6575,15 +6576,20 @@ index 6a50d5b..1cf286d 100644
 +        [WKMiloCustomStickerStore deleteStickerAtPath:path];
 +    }]];
 +    [[WKNavigationManager shared].topViewController presentViewController:alert animated:YES completion:nil];
-+}
-+
+ }
+ 
+-- (void)layoutSubviews {
+-    [super layoutSubviews];
+-    
+-    self.stickerStoreBtn.lim_top = self.tabPageVIew.lim_bottom - 46.0f + (46.0f/2.0f - self.stickerStoreBtn.lim_height/2.0f);
+-    
 +@end
 +
 +@interface WKMiloCustomStickerVC : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate, PHPickerViewControllerDelegate>
 +@property(nonatomic, strong) WKMiloCustomStickerView *stickerView;
 +- (void)presentStickerImagePicker;
 +@end
- 
++
 +@implementation WKMiloCustomStickerVC
 +
 +- (void)viewDidLoad {
@@ -6596,14 +6602,21 @@ index 6a50d5b..1cf286d 100644
 +        [weakSelf presentStickerImagePicker];
 +    };
 +    [self.view addSubview:self.stickerView];
-+}
-+
+ }
+ 
+--(void) layoutPanel:(CGFloat)height {
+-    [super layoutPanel:height];
+-    
+-    self.tabPageVIew.frame = self.contentView.bounds;
+-    
+-    
 +- (void)viewDidLayoutSubviews {
 +    [super viewDidLayoutSubviews];
 +    UIEdgeInsets insets = self.view.safeAreaInsets;
 +    self.stickerView.frame = UIEdgeInsetsInsetRect(self.view.bounds, insets);
-+}
-+
+ }
+ 
+-#pragma mark -- WKStickerManagerDelegate
 +- (void)presentStickerImagePicker {
 +    if (@available(iOS 14.0, *)) {
 +        // PHPicker 无需相册权限，可一次选择多张图片。
@@ -6627,22 +6640,26 @@ index 6a50d5b..1cf286d 100644
 +    picker.allowsEditing = NO;
 +    [self presentViewController:picker animated:YES completion:nil];
 +}
-+
+ 
+-- (void)stickerUserCategoryLoadFinished:(WKStickerManager *)manager {
+-    
+-    // 延迟一点执行 ，让WKPOINT_CATEGORY_PANELCONTENT注册完成
+-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+-        self.panelContentNewList = [[WKApp shared] invokes:WKPOINT_CATEGORY_PANELCONTENT param:nil];
+-        [self.tabPageVIew reloadTabPageView];
 +- (void)savePickedImage:(UIImage *)image sourceURL:(NSURL *)sourceURL {
 +    NSData *data = sourceURL.isFileURL ? [NSData dataWithContentsOfURL:sourceURL] : nil;
 +    BOOL success = data.length > 0 ? [WKMiloCustomStickerStore saveData:data preferredExtension:sourceURL.pathExtension] : [WKMiloCustomStickerStore saveImage:image];
 +    dispatch_async(dispatch_get_main_queue(), ^{
 +        [self.stickerView reloadData];
 +        [self.view showMsg:success ? @"已添加到我的表情" : @"添加表情失败"];
-     });
--   
- }
- 
++    });
++}
++
 +- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
 +    [picker dismissViewControllerAnimated:YES completion:nil];
 +}
- 
--#pragma mark - WKTabPageViewDelegate
++
 +- (void)imagePickerController:(UIImagePickerController *)picker didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey,id> *)info {
 +    UIImage *image = info[UIImagePickerControllerOriginalImage];
 +    NSURL *imageURL = info[UIImagePickerControllerImageURL];
@@ -6650,15 +6667,6 @@ index 6a50d5b..1cf286d 100644
 +    [self savePickedImage:image sourceURL:imageURL];
 +}
  
--/**
-- 获取指定下标的正文视图
-- 
-- @param tabPageView <#tabPageView description#>
-- @param suggestContentFrame 建议正文视图的frame
-- @param index 下标
-- @return 正文视图
-- */
---(UIView*) tabPageView:(WKTabPageView*) tabPageView suggestContentFrame:(CGRect)suggestContentFrame atIndex:(NSInteger)index {
 +- (void)importPickerResult:(PHPickerResult *)result completion:(void(^)(BOOL success))completion API_AVAILABLE(ios(14.0)) {
 +    NSItemProvider *provider = result.itemProvider;
 +    if (![provider hasItemConformingToTypeIdentifier:@"public.image"]) {
@@ -6681,8 +6689,7 @@ index 6a50d5b..1cf286d 100644
 +        }
 +    }];
 +}
- 
--    return [self newContentView:suggestContentFrame index:index];
++
 +- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results API_AVAILABLE(ios(14.0)) {
 +    [picker dismissViewControllerAnimated:YES completion:nil];
 +    if (results.count == 0) return;
@@ -6707,19 +6714,12 @@ index 6a50d5b..1cf286d 100644
 +        } else {
 +            [weakSelf.view showMsg:@"添加表情失败"];
 +        }
-+    });
+     });
+-   
  }
  
---(UIView*) newContentView:(CGRect)suggestContentFrame index:(NSInteger) index {
 +@end
- 
--    WKStickerContentView *contentView =self.panelContentNewList[index];
--    contentView.frame = suggestContentFrame;
--    contentView.context = self.context;
--    [contentView setBackgroundColor:[WKApp shared].config.backgroundColor];
--   
--    [contentView loadData];
--    return contentView;
++
 +#pragma mark - 底部工具条
 +
 +// 工具条项
@@ -6740,39 +6740,13 @@ index 6a50d5b..1cf286d 100644
 +        }
 +    }
 +    return nil;
- }
- 
--/**
-- 获取指定下标的tab视图
-- 
-- @param tabPageView <#tabPageView description#>
-- @param suggestTabFrame 建议bar的frame
-- @param index 下标
-- @return bar视图
-- */
---(UIView*) tabPageView:(WKTabPageView*)tabPageView suggestTabFrame:(CGRect)suggestTabFrame atIndex:(NSInteger) index {
--   
--    return [self newTaView:suggestTabFrame atIndex:index];
++}
++
 +// #8A8A8E 工具条未选中颜色
 +static UIColor * WKEmojiToolNormalColor(void) {
 +    return [UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f];
- }
- 
---(UIView*) newTaView:(CGRect)suggestTabFrame atIndex:(NSInteger)index{
--    WKStickerContentView *contentView =self.panelContentNewList[index];
--    UIView *view = [[UIView alloc] initWithFrame:CGRectMake(suggestTabFrame.origin.x+(index==0?10:10.0f), suggestTabFrame.origin.y, 37.0f, 37.0f)];
--    view.layer.masksToBounds = YES;
--    view.layer.cornerRadius = 10.0f;
--    CGFloat iconHeight =view.lim_height - 5.0f - 5.0f;
--    CGFloat iconWidth =view.lim_width - 5.0f - 5.0f;
--    
--    if(contentView.customTabView){
--        contentView.customTabView.frame = CGRectMake(view.frame.size.width/2.0f - iconWidth/2.0f,view.frame.size.height/2.0f - iconHeight/2.0f, iconWidth, iconHeight);
--        [view addSubview:contentView.customTabView];
--    }else  if([contentView tabIcon]) {
--        UIImageView *imgView = [[UIImageView alloc] initWithFrame:CGRectMake(view.frame.size.width/2.0f - iconWidth/2.0f,view.frame.size.height/2.0f - iconHeight/2.0f, iconWidth, iconHeight)];
--        imgView.image =[contentView tabIcon];
--        [view addSubview:imgView];
++}
++
 +// #3F74FC 发送按钮颜色
 +static UIColor * WKEmojiSendNormalColor(void) {
 +    return [UIColor colorWithRed:63.0f/255.0f green:116.0f/255.0f blue:252.0f/255.0f alpha:1.0f];
@@ -6796,14 +6770,25 @@ index 6a50d5b..1cf286d 100644
 +@property(nonatomic,strong) UIButton *sendBtn; // 发送按钮
 +
 +@property(nonatomic,strong) NSMutableArray<UIButton*> *toolButtons; // 工具条按钮
-+
+ 
+-#pragma mark - WKTabPageViewDelegate
 +- (void)addStickerPack;
 +- (void)sendCustomStickerAtPath:(NSString *)path;
-+
+ 
+-/**
+- 获取指定下标的正文视图
+- 
+- @param tabPageView <#tabPageView description#>
+- @param suggestContentFrame 建议正文视图的frame
+- @param index 下标
+- @return 正文视图
+- */
+--(UIView*) tabPageView:(WKTabPageView*) tabPageView suggestContentFrame:(CGRect)suggestContentFrame atIndex:(NSInteger)index {
 +@end
 +
 +@implementation WKEmojiPanel
-+
+ 
+-    return [self newContentView:suggestContentFrame index:index];
 +-(instancetype) initWithContext:(id<WKConversationContext>)context {
 +    self = [super initWithContext:context];
 +    if (self) {
@@ -6815,12 +6800,11 @@ index 6a50d5b..1cf286d 100644
 +        [self setupToolButtons];
 +        [self applyBackgroundColor];
 +        [self selectToolItem:WKEmojiToolItemEmoji];
-     }
--    
--    return view;
++    }
 +    return self;
-+}
-+
+ }
+ 
+--(UIView*) newContentView:(CGRect)suggestContentFrame index:(NSInteger) index {
 +#pragma mark - 界面布局
 +
 +-(void) layoutPanel:(CGFloat)height {
@@ -6858,13 +6842,28 @@ index 6a50d5b..1cf286d 100644
 +                                    (WKEmojiToolBarHeight - WKEmojiSendButtonHeight) / 2.0f,
 +                                    WKEmojiSendButtonWidth,
 +                                    WKEmojiSendButtonHeight);
-+
+ 
+-    WKStickerContentView *contentView =self.panelContentNewList[index];
+-    contentView.frame = suggestContentFrame;
+-    contentView.context = self.context;
+-    [contentView setBackgroundColor:[WKApp shared].config.backgroundColor];
+-   
+-    [contentView loadData];
+-    return contentView;
 +    [self refreshSendButtonState];
  }
  
---(UIImage*) imageName:(NSString*)name {
--    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
--//    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
+-/**
+- 获取指定下标的tab视图
+- 
+- @param tabPageView <#tabPageView description#>
+- @param suggestTabFrame 建议bar的frame
+- @param index 下标
+- @return bar视图
+- */
+--(UIView*) tabPageView:(WKTabPageView*)tabPageView suggestTabFrame:(CGRect)suggestTabFrame atIndex:(NSInteger) index {
+-   
+-    return [self newTaView:suggestTabFrame atIndex:index];
 +-(void) applyBackgroundColor {
 +    UIColor *color = [WKApp shared].config.cellBackgroundColor;
 +    [self setBackgroundColor:color];
@@ -6874,10 +6873,22 @@ index 6a50d5b..1cf286d 100644
 +    [self.favoriteContentView setBackgroundColor:color];
 +    [self.stickerContentView setBackgroundColor:color];
  }
--+(UIImage*) imageName:(NSString*)name {
--    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
--//    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
-+
+ 
+--(UIView*) newTaView:(CGRect)suggestTabFrame atIndex:(NSInteger)index{
+-    WKStickerContentView *contentView =self.panelContentNewList[index];
+-    UIView *view = [[UIView alloc] initWithFrame:CGRectMake(suggestTabFrame.origin.x+(index==0?10:10.0f), suggestTabFrame.origin.y, 37.0f, 37.0f)];
+-    view.layer.masksToBounds = YES;
+-    view.layer.cornerRadius = 10.0f;
+-    CGFloat iconHeight =view.lim_height - 5.0f - 5.0f;
+-    CGFloat iconWidth =view.lim_width - 5.0f - 5.0f;
+-    
+-    if(contentView.customTabView){
+-        contentView.customTabView.frame = CGRectMake(view.frame.size.width/2.0f - iconWidth/2.0f,view.frame.size.height/2.0f - iconHeight/2.0f, iconWidth, iconHeight);
+-        [view addSubview:contentView.customTabView];
+-    }else  if([contentView tabIcon]) {
+-        UIImageView *imgView = [[UIImageView alloc] initWithFrame:CGRectMake(view.frame.size.width/2.0f - iconWidth/2.0f,view.frame.size.height/2.0f - iconHeight/2.0f, iconWidth, iconHeight)];
+-        imgView.image =[contentView tabIcon];
+-        [view addSubview:imgView];
 +#pragma mark - 子视图
 +
 +-(WKEmojiContentView*) emojiContentView {
@@ -6891,17 +6902,11 @@ index 6a50d5b..1cf286d 100644
 +            [weakSelf.context inputInsertText:emoji.faceName];
 +            [weakSelf refreshSendButtonState];
 +        }];
-+    }
+     }
+-    
+-    return view;
 +    return _emojiContentView;
- }
--/**
-- tab数量
-- 
-- @param tabPageView <#tabPageView description#>
-- @return <#return value description#>
-- */
---(NSInteger) numOfTabPageView:(WKTabPageView*)tabPageView {
--    return self.panelContentNewList?self.panelContentNewList.count:0;
++}
 +
 +- (WKStickerContentView *)favoriteContentView {
 +    if(!_favoriteContentView) {
@@ -6920,9 +6925,9 @@ index 6a50d5b..1cf286d 100644
 +    return _favoriteContentView;
  }
  
--// 发送按钮点击
--- (void)didSendOfTabPageView:(nonnull WKTabPageView *)tabPageView {
--    [self.context inputTextToSend];
+--(UIImage*) imageName:(NSString*)name {
+-    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
+-//    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
 +- (WKMiloCustomStickerView *)stickerContentView {
 +    if(!_stickerContentView) {
 +        _stickerContentView = [[WKMiloCustomStickerView alloc] init];
@@ -6935,14 +6940,25 @@ index 6a50d5b..1cf286d 100644
 +        };
 +    }
 +    return _stickerContentView;
-+}
+ }
+-+(UIImage*) imageName:(NSString*)name {
+-    return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
+-//    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
 +
 +-(UIView*) toolBar {
 +    if(!_toolBar) {
 +        _toolBar = [[UIView alloc] init];
 +    }
 +    return _toolBar;
-+}
+ }
+-/**
+- tab数量
+- 
+- @param tabPageView <#tabPageView description#>
+- @return <#return value description#>
+- */
+--(NSInteger) numOfTabPageView:(WKTabPageView*)tabPageView {
+-    return self.panelContentNewList?self.panelContentNewList.count:0;
 +
 +-(UIButton*) sendBtn {
 +    if(!_sendBtn) {
@@ -6957,19 +6973,22 @@ index 6a50d5b..1cf286d 100644
 +    return _sendBtn;
  }
  
+-// 发送按钮点击
+-- (void)didSendOfTabPageView:(nonnull WKTabPageView *)tabPageView {
+-    [self.context inputTextToSend];
++-(NSMutableArray<UIButton*>*) toolButtons {
++    if(!_toolButtons) {
++        _toolButtons = [NSMutableArray array];
++    }
++    return _toolButtons;
+ }
+ 
 --(void) didSelectOfTabPageView:(WKTabPageView*)tabPageView index:(NSInteger)index {
 -    for (NSInteger i=0; i<self.panelContentNewList.count; i++) {
 -        WKStickerContentView *contentView = self.panelContentNewList[i];
 -        
 -        if(index == i) {
 -            contentView.selected = true;
-+-(NSMutableArray<UIButton*>*) toolButtons {
-+    if(!_toolButtons) {
-+        _toolButtons = [NSMutableArray array];
-+    }
-+    return _toolButtons;
-+}
-+
 +-(void) setupToolButtons {
 +    NSArray<NSString*> *icons = @[@"plus", @"face.smiling", @"heart", @"face.dashed"];
 +    NSArray<NSString*> *titles = @[@"+", @"☺", @"♥", @"▣"];
@@ -10339,10 +10358,10 @@ index 1fbf0e6..6a384f4 100644
  
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m
-index b981bc4..9c1ac7a 100644
+index b981bc4..f1eb9f8 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m
-@@ -30,6 +30,12 @@
+@@ -30,6 +30,14 @@
  @property(nonatomic,assign) BOOL hasMore;// 是否有更多数据
  @property(nonatomic,copy) NSString *tabType;
  
@@ -10352,10 +10371,12 @@ index b981bc4..9c1ac7a 100644
 +-(NSArray<NSDictionary*>*) localMessagesWithKeyword:(NSString*)keyword limit:(NSInteger)limit;
 +// 本地搜索指定会话内的聊天记录
 +-(NSArray<NSDictionary*>*) localChannelMessagesWithKeyword:(NSString*)keyword limit:(NSInteger)limit;
++// 本地读取指定会话内的图片/视频消息
++-(NSArray<NSDictionary*>*) localChannelMediaMessagesWithLimit:(NSInteger)limit;
  
  @end
  
-@@ -47,12 +53,12 @@
+@@ -47,12 +55,12 @@
  
  - (NSArray<WKFormSection *> *)tableSections {
      if(!self.searchResult) {
@@ -10370,7 +10391,7 @@ index b981bc4..9c1ac7a 100644
  }
  
  -(void) initQuery {
-@@ -111,6 +117,16 @@
+@@ -111,6 +119,16 @@
  
  -(void) search:(void(^)(NSError * _Nullable))complete {
      __weak typeof(self) weakSelf = self;
@@ -10387,7 +10408,7 @@ index b981bc4..9c1ac7a 100644
      
      NSMutableArray<NSNumber*>  *contentTypes = [NSMutableArray array];
      BOOL onlyMessage = false;
-@@ -132,7 +148,15 @@
+@@ -132,9 +150,24 @@
          onlyMessage = true;
      }
      
@@ -10403,8 +10424,17 @@ index b981bc4..9c1ac7a 100644
 +    }
      if([self.tabType isEqualToString:@"media"]) { // 图片和视频不能通过关键字搜索，所以这里抹掉关键字
          keyword = @"";
++        // 会话内图片/视频搜索以本地消息库为准，避免服务端按 payload.content 过滤导致空结果
++        if(self.searchInChannel) {
++            NSArray<NSDictionary*> *localMedia = [self localChannelMediaMessagesWithLimit:self.limit];
++            if(localMedia.count > 0) {
++                localResult = @{@"messages":localMedia};
++            }
++        }
      }
-@@ -151,11 +175,19 @@
+     
+     NSMutableDictionary *param = [NSMutableDictionary dictionaryWithDictionary:@{
+@@ -151,11 +184,19 @@
      
      [self requestSearch:param callback:^(NSError *err,NSDictionary * result) {
          if(err) {
@@ -10425,7 +10455,7 @@ index b981bc4..9c1ac7a 100644
          
          if(weakSelf.pullup) {
              if(!weakSelf.searchResult) {
-@@ -187,6 +219,182 @@
+@@ -187,6 +228,219 @@
      }];
  }
  
@@ -10541,6 +10571,43 @@ index b981bc4..9c1ac7a 100644
 +}
 +
 +// 本地搜索当前会话，保留消息定位字段供点击后跳转
++-(NSArray<NSDictionary*>*) localChannelMediaMessagesWithLimit:(NSInteger)limit {
++    if(!self.channel || self.channel.channelId.length == 0 || limit <= 0) {
++        return @[];
++    }
++    NSArray<NSNumber*> *contentTypes = [WKApp.shared hasMethod:WKPOINT_SEARCH_ITEM_VIDEO] ? @[@(WK_IMAGE),@(WK_SMALLVIDEO)] : @[@(WK_IMAGE)];
++    NSArray<WKMessage*> *list = [[WKMessageDB shared] getMessages:self.channel contentTypes:contentTypes limit:(int)limit];
++    NSMutableArray<NSDictionary*> *messages = [NSMutableArray array];
++    for(WKMessage *message in list) {
++        NSMutableDictionary *payload = [NSMutableDictionary dictionary];
++        payload[@"type"] = @(message.contentType);
++        NSString *url = @"";
++        if([message.content isKindOfClass:WKMediaMessageContent.class]) {
++            url = ((WKMediaMessageContent *)message.content).remoteUrl ?: @"";
++        }
++        if(url.length > 0) {
++            payload[@"url"] = url;
++        }
++        if(message.contentType == WK_SMALLVIDEO) {
++            id cover = [message.content getExtra:@"video_cover"];
++            if([cover isKindOfClass:NSString.class] && [cover hasPrefix:@"http"]) {
++                payload[@"cover"] = cover;
++            }
++        }
++        [messages addObject:@{
++            @"channel_id": self.channel.channelId,
++            @"channel_type": @(self.channel.channelType),
++            @"from_uid": message.fromUid?:@"",
++            @"message_seq": @(message.messageSeq),
++            @"order_seq": @(message.orderSeq),
++            @"content_type": @(message.contentType),
++            @"timestamp": @(message.timestamp),
++            @"payload": payload,
++        }];
++    }
++    return messages;
++}
++
 +-(NSArray<NSDictionary*>*) localChannelMessagesWithKeyword:(NSString*)keyword limit:(NSInteger)limit {
 +    if(!self.channel || self.channel.channelId.length == 0 || keyword.length == 0 || limit <= 0) {
 +        return @[];
@@ -10608,7 +10675,7 @@ index b981bc4..9c1ac7a 100644
  -(NSMutableArray<NSDictionary*>*) handleSearchResult:(NSDictionary * )result {
      NSArray<NSDictionary*> *friends = result[@"friends"];
      NSArray<NSDictionary*> *groups = result[@"groups"];
-@@ -297,6 +505,15 @@
+@@ -297,6 +551,15 @@
              if(message[@"channel"] && message[@"channel"] != [NSNull null]) {
                  channelId = message[@"channel"][@"channel_id"];
                  channelType = message[@"channel"][@"channel_type"];
@@ -10624,7 +10691,7 @@ index b981bc4..9c1ac7a 100644
              }
              
              NSNumber *messageSeq = message[@"message_seq"]?:@(0);
-@@ -305,18 +522,24 @@
+@@ -305,18 +568,24 @@
              NSNumber *contentType = @(0);
              if(payload) {
                  contentType = payload[@"type"];
@@ -10653,7 +10720,7 @@ index b981bc4..9c1ac7a 100644
              // 文件由文件服务提供item视图
              if([self.tabType isEqualToString:@"file"]) {
                  NSMutableDictionary *param = [NSMutableDictionary dictionary];
-@@ -344,6 +567,11 @@
+@@ -344,6 +613,11 @@
             
              
              
@@ -10665,7 +10732,7 @@ index b981bc4..9c1ac7a 100644
              [messagesItems addObject:@{
                  @"class":WKSearchMessageModel.class,
                  @"channel":requestChannel,
-@@ -356,7 +584,7 @@
+@@ -356,7 +630,7 @@
                  @"onClick":^{
                  WKConversationVC *vc = [[WKConversationVC alloc] init];
                  vc.channel = channel;
@@ -12303,7 +12370,7 @@ index 32198c9..4c2bd7e 100644
      return [WKApp.shared loadImage:name moduleID:@"WuKongBase"];
  //    return [[WKResource shared] resourceForImage:name podName:@"WuKongBase_images"];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m
-index 4ca44e3..b58e4f9 100644
+index 4ca44e3..514bdbb 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationSettingVM.m
 @@ -19,10 +19,15 @@
@@ -12432,7 +12499,7 @@ index 4ca44e3..b58e4f9 100644
                      @"onClick":^{
                          WKGlobalSearchResultController *vc = [WKGlobalSearchResultController new];
                          vc.channel = weakSelf.channel;
-@@ -245,43 +285,146 @@
+@@ -245,43 +285,157 @@
                  }
              ]
          };
@@ -12552,11 +12619,22 @@ index 4ca44e3..b58e4f9 100644
 +                    @"class":WKLabelItemModel.class,
 +                    @"label":LLang(@"设置当前聊天背景"),
 +                    @"value":@"",
-+                    @"showBottomLine":@(NO),
++                    @"showBottomLine":@(YES),
 +                    @"showTopLine":@(NO),
 +                    @"cellHeight":@(56.0f),
 +                    @"onClick":^{
 +                        [weakSelf showChatBackgroundPicker];
++                    }
++                },
++                @{
++                    @"class":WKLabelItemModel.class,
++                    @"label":LLang(@"应用到全部聊天"),
++                    @"value":@"",
++                    @"showBottomLine":@(NO),
++                    @"showTopLine":@(NO),
++                    @"cellHeight":@(56.0f),
++                    @"onClick":^{
++                        [weakSelf applyChatBackgroundToAll];
 +                    }
 +                }
 +            ]
@@ -12583,7 +12661,7 @@ index 4ca44e3..b58e4f9 100644
      
      [[WKApp shared] setMethod:@"channelsetting.groupsave" handler:^id _Nullable(id  _Nonnull param) {
          WKChannel *channel = param[@"channel"];
-@@ -293,10 +436,12 @@
+@@ -293,10 +447,12 @@
              @"items":@[
                  @{
                      @"class":WKSwitchItemModel.class,
@@ -12596,7 +12674,7 @@ index 4ca44e3..b58e4f9 100644
                      @"onSwitch":^(BOOL on){
                          [[WKChannelSettingManager shared] group:self.channel.channelId save:on];
  
-@@ -304,7 +449,7 @@
+@@ -304,7 +460,7 @@
                  }
              ]
          };
@@ -12605,7 +12683,7 @@ index 4ca44e3..b58e4f9 100644
      
      
      
-@@ -321,9 +466,12 @@
+@@ -321,9 +477,12 @@
                  @{
                      @"class":WKLabelItemModel.class,
                      @"label":LLang(@"我在本群的昵称"),
@@ -12618,7 +12696,7 @@ index 4ca44e3..b58e4f9 100644
                      @"onClick":^{
                          if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnGroupNoticeClick:)]) {
                              [weakSelf.delegate settingOnNickNameInGroup:weakSelf];
-@@ -333,7 +481,7 @@
+@@ -333,7 +492,7 @@
                 ]
  
          };
@@ -12627,7 +12705,7 @@ index 4ca44e3..b58e4f9 100644
      
     
      
-@@ -352,6 +500,7 @@
+@@ -352,6 +511,7 @@
                      @"showBottomLine":@(NO),
                      @"bottomLeftSpace":@(0.0f),
                      @"showTopLine":@(NO),
@@ -12635,7 +12713,7 @@ index 4ca44e3..b58e4f9 100644
                      @"onClick":^{
                          if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnBlacklist:action:)]) {
                             [weakSelf.delegate settingOnBlacklist:weakSelf action:self.channelInfo && self.channelInfo.status != WKChannelStatusBlacklist];
-@@ -378,6 +527,7 @@
+@@ -378,6 +538,7 @@
                      @"showBottomLine":@(NO),
                      @"bottomLeftSpace":@(0.0f),
                      @"showTopLine":@(NO),
@@ -12643,7 +12721,7 @@ index 4ca44e3..b58e4f9 100644
                      @"onClick":^{
                         if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnReport:)]) {
                             [weakSelf.delegate settingOnReport:weakSelf];
-@@ -396,9 +546,11 @@
+@@ -396,9 +557,11 @@
                  @{
                      @"class":WKButtonItemModel.class,
                      @"title":LLang(@"清空聊天记录"),
@@ -12655,7 +12733,7 @@ index 4ca44e3..b58e4f9 100644
                      @"onClick":^{
                          if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnClearMessages:)]) {
                              [weakSelf.delegate settingOnClearMessages:weakSelf];
-@@ -408,7 +560,7 @@
+@@ -408,7 +571,7 @@
                 ]
  
          };
@@ -12664,7 +12742,7 @@ index 4ca44e3..b58e4f9 100644
      
      [[WKApp shared] setMethod:@"channelsetting.groupexit" handler:^id _Nullable(id  _Nonnull param) {
          WKChannel *channel = param[@"channel"];
-@@ -424,6 +576,7 @@
+@@ -424,6 +587,7 @@
                      @"showBottomLine":@(NO),
                      @"bottomLeftSpace":@(0.0f),
                      @"showTopLine":@(NO),
@@ -12672,7 +12750,7 @@ index 4ca44e3..b58e4f9 100644
                      @"onClick":^{
                             if(weakSelf.delegate && [weakSelf.delegate respondsToSelector:@selector(settingOnGroupExit:)]) {
                                 [weakSelf.delegate settingOnGroupExit:weakSelf];
-@@ -436,6 +589,79 @@
+@@ -436,6 +600,95 @@
  }
  
  
@@ -12712,6 +12790,22 @@ index 4ca44e3..b58e4f9 100644
 +    }
 +    [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_CHATBACKGROUND_CHANGE object:self.channel];
 +    [[WKNavigationManager shared].topViewController.view showMsg:LLangW(@"设置成功", self)];
++}
++
++// 把当前会话的背景复制为全部聊天的默认背景
++-(void) applyChatBackgroundToAll {
++    NSData *data = [WKThemeUtil getChatBackground:self.channel style:WKApp.shared.config.style];
++    if(data.length == 0) {
++        [[WKNavigationManager shared].topViewController.view showMsg:LLangW(@"请先设置当前聊天背景", self)];
++        return;
++    }
++    BOOL success = [WKThemeUtil saveDefaultBackground:data style:WKApp.shared.config.style];
++    if(!success) {
++        [[WKNavigationManager shared].topViewController.view showMsg:LLangW(@"应用失败，请稍后重试", self)];
++        return;
++    }
++    [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_CHATBACKGROUND_CHANGE object:nil];
++    [[WKNavigationManager shared].topViewController.view showMsg:LLangW(@"已应用到全部聊天", self)];
 +}
 +
 +- (void)picker:(PHPickerViewController *)picker didFinishPicking:(NSArray<PHPickerResult *> *)results  API_AVAILABLE(ios(14.0)){
@@ -12777,10 +12871,10 @@ index 0000000..12b0a0f
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..b16ee07
+index 0000000..eb0de46
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,271 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -12790,6 +12884,7 @@ index 0000000..b16ee07
 +#import "WuKongBase.h"
 +#import "WKSwitchItemCell.h"
 +#import "WKGroupManager.h"
++#import "WKMemberListVC.h"
 +
 +@interface WKGroupManageVM : WKBaseTableVM
 +
@@ -12799,10 +12894,156 @@ index 0000000..b16ee07
 +
 +@implementation WKGroupManageVM
 +
++- (WKMemberRole)myRole {
++    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
++    if(uid.length == 0 || !self.channel) {
++        return WKMemberRoleCommon;
++    }
++    WKChannelMember *member = [[WKSDK shared].channelManager getMember:self.channel uid:uid];
++    if(member) {
++        return member.role;
++    }
++    WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:self.channel];
++    id role = channelInfo.extra[@"role"];
++    if(role) {
++        return [role integerValue];
++    }
++    return WKMemberRoleCommon;
++}
++
++// 选择群成员后设为管理员
++- (void)addManagerPressed {
++    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
++    NSMutableArray<NSString *> *hidden = [NSMutableArray array];
++    if(uid.length > 0) {
++        [hidden addObject:uid];
++    }
++    // 已经是管理员的成员不再重复选择
++    for (WKChannelMember *member in [[WKSDK shared].channelManager getMembersWithChannel:self.channel]) {
++        if(member.role != WKMemberRoleCommon && member.memberUid.length > 0) {
++            [hidden addObject:member.memberUid];
++        }
++    }
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    vc.edit = YES;
++    vc.hiddenUsers = hidden;
++    __weak typeof(self) weakSelf = self;
++    vc.onFinishedSelect = ^(NSArray<NSString *> *uids) {
++        if(uids.count == 0) {
++            return;
++        }
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
++        UIView *hudView = [WKNavigationManager shared].topViewController.view;
++        [hudView showHUD];
++        [[WKGroupManager shared] groupNo:weakSelf.channel.channelId membersToManager:uids complete:^(NSError *error) {
++            [hudView hideHud];
++            if(error) {
++                [hudView showMsg:LLang(@"设置管理员失败")];
++                return;
++            }
++            [hudView showMsg:LLang(@"已设为管理员")];
++            [weakSelf reloadData];
++        }];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++}
++
++// 选择一位成员后转让群主
++- (void)transferOwnerPressed {
++    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    vc.edit = YES;
++    vc.hiddenUsers = uid.length > 0 ? @[uid] : @[];
++    __weak typeof(self) weakSelf = self;
++    vc.onFinishedSelect = ^(NSArray<NSString *> *uids) {
++        NSString *toUID = uids.firstObject;
++        if(toUID.length == 0) {
++            return;
++        }
++        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:weakSelf.channel];
++        WKChannelMember *member = [[WKSDK shared].channelManager getMember:weakSelf.channel uid:toUID];
++        NSString *name = member.memberRemark.length > 0 ? member.memberRemark : (member.memberName.length > 0 ? member.memberName : toUID);
++        if(name.length == 0) {
++            name = channelInfo.displayName ?: toUID;
++        }
++        [WKAlertUtil alert:[NSString stringWithFormat:LLang(@"确定把群主转让给%@吗？"), name] buttonsStatement:@[LLang(@"取消"),LLang(@"确定")] chooseBlock:^(NSInteger buttonIdx) {
++            if(buttonIdx != 1) {
++                return;
++            }
++            [[WKNavigationManager shared] popViewControllerAnimated:YES];
++            UIView *hudView = [WKNavigationManager shared].topViewController.view;
++            [hudView showHUD];
++            NSString *path = [NSString stringWithFormat:@"groups/%@/transfer/%@", weakSelf.channel.channelId, toUID];
++            [[WKAPIClient sharedClient] POST:path parameters:nil].then(^{
++                [hudView hideHud];
++                [hudView showMsg:LLang(@"群主已转让")];
++                [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
++                [weakSelf reloadData];
++            }).catch(^(NSError *error) {
++                [hudView hideHud];
++                [hudView showMsg:LLang(@"转让失败，请稍后重试")];
++            });
++        }];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++}
++
 +- (NSArray<NSDictionary *> *)tableSectionMaps {
 +    WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:self.channel];
 +    __weak typeof(self) weakSelf = self;
-+    return @[
++    NSMutableArray<NSDictionary *> *sections = [NSMutableArray array];
++    WKMemberRole role = [self myRole];
++    BOOL isCreator = role == WKMemberRoleCreator;
++    BOOL isManager = isCreator || role == WKMemberRoleManager;
++
++    if(isManager) {
++        NSMutableArray *memberItems = [NSMutableArray array];
++        [memberItems addObject:@{
++            @"class":WKLabelItemModel.class,
++            @"label":LLang(@"群成员"),
++            @"value":@"",
++            @"showBottomLine":@(YES),
++            @"showTopLine":@(NO),
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                WKMemberListVC *vc = [WKMemberListVC new];
++                vc.channel = weakSelf.channel;
++                [[WKNavigationManager shared] pushViewController:vc animated:YES];
++            }
++        }];
++        [memberItems addObject:@{
++            @"class":WKLabelItemModel.class,
++            @"label":LLang(@"添加管理员"),
++            @"value":@"",
++            @"showBottomLine":@(isCreator),
++            @"showTopLine":@(NO),
++            @"cellHeight":@(56.0f),
++            @"onClick":^{
++                [weakSelf addManagerPressed];
++            }
++        }];
++        if(isCreator) {
++            [memberItems addObject:@{
++                @"class":WKLabelItemModel.class,
++                @"label":LLang(@"转让群主"),
++                @"value":@"",
++                @"showBottomLine":@(NO),
++                @"showTopLine":@(NO),
++                @"cellHeight":@(56.0f),
++                @"onClick":^{
++                    [weakSelf transferOwnerPressed];
++                }
++            }];
++        }
++        [sections addObject:@{
++            @"height":WKSectionHeight,
++            @"items":memberItems,
++        }];
++    }
++
++    [sections addObjectsFromArray:@[
 +        @{
 +            @"height":WKSectionHeight,
 +            @"remark":LLang(@"开启后，邀请新成员需要群主或管理员确认"),
@@ -12872,7 +13113,8 @@ index 0000000..b16ee07
 +                }
 +            ]
 +        }
-+    ];
++    ]];
++    return sections;
 +}
 +
 +@end
@@ -13260,10 +13502,10 @@ index 0000000..14c3763
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.m
 new file mode 100644
-index 0000000..f3c7b86
+index 0000000..2936577
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Favorite/WKMiloFavoriteVC.m
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,606 @@
 +#import "WKMiloFavoriteVC.h"
 +#import "WKMiloFavoriteDetailVC.h"
 +#import "WKMiloNoteContent.h"
@@ -13306,6 +13548,7 @@ index 0000000..f3c7b86
 +@property(nonatomic,strong) UIImageView *iconImageView;
 +@property(nonatomic,strong) UILabel *titleLabel;
 +@property(nonatomic,strong) UILabel *metaLabel;
++@property(nonatomic,strong) NSLayoutConstraint *titleLeadingConstraint;
 +- (void)configureWithTitle:(NSString *)title meta:(NSString *)meta symbol:(NSString *)symbol color:(UIColor *)color imageURL:(NSURL *)imageURL;
 +@end
 +
@@ -13345,6 +13588,7 @@ index 0000000..f3c7b86
 +        self.metaLabel.textColor = [UIColor colorWithHexString:@"#92959B"];
 +        [self.contentView addSubview:self.metaLabel];
 +
++        self.titleLeadingConstraint = [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.thumbView.trailingAnchor constant:12.0f];
 +        [NSLayoutConstraint activateConstraints:@[
 +            [self.thumbView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16.0f],
 +            [self.thumbView.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
@@ -13358,7 +13602,7 @@ index 0000000..f3c7b86
 +            [self.iconImageView.centerYAnchor constraintEqualToAnchor:self.thumbView.centerYAnchor],
 +            [self.iconImageView.widthAnchor constraintEqualToConstant:25.0f],
 +            [self.iconImageView.heightAnchor constraintEqualToConstant:25.0f],
-+            [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.thumbView.trailingAnchor constant:12.0f],
++            self.titleLeadingConstraint,
 +            [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16.0f],
 +            [self.titleLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:12.0f],
 +            [self.metaLabel.leadingAnchor constraintEqualToAnchor:self.titleLabel.leadingAnchor],
@@ -13379,12 +13623,17 @@ index 0000000..f3c7b86
 +- (void)configureWithTitle:(NSString *)title meta:(NSString *)meta symbol:(NSString *)symbol color:(UIColor *)color imageURL:(NSURL *)imageURL {
 +    self.titleLabel.text = title;
 +    self.metaLabel.text = meta;
++    BOOL hasSymbol = symbol.length > 0;
++    BOOL showThumb = imageURL != nil || hasSymbol;
++    // 文字类收藏不显示前置图标，标题直接靠左
++    self.thumbView.hidden = !showThumb;
++    self.titleLeadingConstraint.constant = showThumb ? 12.0f : -52.0f;
 +    self.iconImageView.tintColor = color;
 +    UIImageSymbolConfiguration *configuration = [UIImageSymbolConfiguration configurationWithPointSize:23.0f weight:UIImageSymbolWeightRegular];
-+    self.iconImageView.image = [UIImage systemImageNamed:symbol withConfiguration:configuration];
++    self.iconImageView.image = hasSymbol ? [UIImage systemImageNamed:symbol withConfiguration:configuration] : nil;
 +    self.thumbImageView.image = nil;
 +    self.thumbImageView.hidden = imageURL == nil;
-+    self.iconImageView.hidden = imageURL != nil;
++    self.iconImageView.hidden = imageURL != nil || !hasSymbol;
 +    if(imageURL) {
 +        [self.thumbImageView lim_setImageWithURL:imageURL placeholderImage:nil];
 +    }
@@ -13720,7 +13969,7 @@ index 0000000..f3c7b86
 +    NSInteger type = [item[@"type"] integerValue];
 +    if(type == WKMiloNoteContent.contentType.integerValue) return @"note.text";
 +    switch (type) {
-+        case WK_TEXT: return @"text.bubble";
++        case WK_TEXT: return @"";
 +        case WK_IMAGE: return @"photo";
 +        case WK_GIF: return @"face.smiling";
 +        case WK_VOICE: return @"waveform";
@@ -14502,10 +14751,10 @@ index 0000000..92be85e
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m
 new file mode 100644
-index 0000000..7af40ea
+index 0000000..e718a8e
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,157 @@
 +//
 +//  WKAboutVC.m
 +//  WuKongBase
@@ -14552,7 +14801,8 @@ index 0000000..7af40ea
 +                            // 打开 Milo 官网
 +                            NSURL *url = [NSURL URLWithString:@"http://101.35.120.27:8080/"];
 +                            if(url) {
-+                                [[UIApplication sharedApplication] openURL:url];
++                                // iOS 10 起必须使用带 options 的接口，旧的 openURL: 会静默失败
++                                [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 +                            }
 +                        }],
 +                ],
@@ -23476,10 +23726,10 @@ index 0a92d9b..0000000
 -
 -@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
-index 99cac4b..74acc38 100644
+index 99cac4b..92a9c78 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKCardCell.m
-@@ -9,116 +9,158 @@
+@@ -9,116 +9,187 @@
  #import "WKResource.h"
  #import "WKCardContent.h"
  #import "WKAvatarUtil.h"
@@ -23591,23 +23841,12 @@ index 99cac4b..74acc38 100644
 +        [self.cardAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getAvatar:uid]]];
      } else {
 -        [self.recommendAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getFullAvatarWIthPath:content.avatar]]];
--    }
--   
--    self.recommendNameLbl.text = content.name;
--    
--    [self.messageContentView setBackgroundColor:[WKApp shared].config.cellBackgroundColor];
--    if([WKApp shared].config.style == WKSystemStyleDark) {
--        [self.lineView setBackgroundColor:[UIColor colorWithRed:16.0f/255.0f green:16.0f/255.0f blue:16.0f/255.0f alpha:1.0f]];
--    }else{
--        [self.lineView setBackgroundColor:[UIColor colorWithRed:250.0f/255.0f green:250.0f/255.0f blue:250.0f/255.0f alpha:1.0]];
 +        [self.cardAvatarImgView lim_setImageWithURL:[NSURL URLWithString:[WKAvatarUtil getFullAvatarWIthPath:avatar]]];
-     }
--    
--    self.recommendNameLbl.textColor = [WKApp shared].config.messageRecvTextColor;
--    
++    }
 +
 +    self.cardNameLbl.text = [content.name isKindOfClass:NSString.class] && content.name.length > 0 ? content.name : @"未知用户";
-+    self.cardSubtitleLbl.text = uid.length > 0 ? [NSString stringWithFormat:@"ID：%@", uid] : @"";
++    NSString *displayID = [self displayIDForUID:uid];
++    self.cardSubtitleLbl.text = displayID.length > 0 ? [NSString stringWithFormat:@"ID：%@", displayID] : @"";
 +    self.cardLineView.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.72f];
 +    self.cardNameLbl.textColor = [UIColor colorWithHexString:@"#333333"];
 +    self.cardSubtitleLbl.textColor = [UIColor colorWithHexString:@"#777777"];
@@ -23616,6 +23855,45 @@ index 99cac4b..74acc38 100644
 +    self.trailingView.statusImgView.tintColor = [UIColor colorWithHexString:@"#888888"];
 +
 +    [self loadCoverForUID:uid];
++}
++
++// 优先展示账号短编号；没有时回退 uid，并过滤不可读的异常值，避免名片上出现乱码
++- (NSString *)displayIDForUID:(NSString *)uid {
++    if(![uid isKindOfClass:NSString.class] || uid.length == 0) {
++        return @"";
+     }
+-   
+-    self.recommendNameLbl.text = content.name;
+-    
+-    [self.messageContentView setBackgroundColor:[WKApp shared].config.cellBackgroundColor];
+-    if([WKApp shared].config.style == WKSystemStyleDark) {
+-        [self.lineView setBackgroundColor:[UIColor colorWithRed:16.0f/255.0f green:16.0f/255.0f blue:16.0f/255.0f alpha:1.0f]];
+-    }else{
+-        [self.lineView setBackgroundColor:[UIColor colorWithRed:250.0f/255.0f green:250.0f/255.0f blue:250.0f/255.0f alpha:1.0]];
++    NSString *shortNo = @"";
++    WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:[WKChannel personWithChannelID:uid]];
++    id extraShortNo = [channelInfo extraValueForKey:@"short_no"];
++    if([extraShortNo isKindOfClass:NSString.class]) {
++        shortNo = extraShortNo;
++    } else if([extraShortNo isKindOfClass:NSNumber.class]) {
++        shortNo = [(NSNumber *)extraShortNo stringValue];
+     }
+-    
+-    self.recommendNameLbl.textColor = [WKApp shared].config.messageRecvTextColor;
+-    
++    NSString *value = shortNo.length > 0 ? shortNo : uid;
++    if([self isReadableDisplayID:value]) {
++        return value;
++    }
++    return shortNo.length > 0 ? shortNo : @"";
++}
++
++- (BOOL)isReadableDisplayID:(NSString *)value {
++    if(![value isKindOfClass:NSString.class] || value.length == 0 || value.length > 24) {
++        return NO;
++    }
++    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"];
++    return [value rangeOfCharacterFromSet:allowed.invertedSet].location == NSNotFound;
  }
  
  - (void)layoutSubviews {
@@ -23721,7 +23999,7 @@ index 99cac4b..74acc38 100644
  }
  
  
-@@ -140,6 +182,117 @@
+@@ -140,6 +211,117 @@
      }];
  }
  
@@ -28377,10 +28655,10 @@ index 0000000..8825ce4
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
 new file mode 100644
-index 0000000..a354ecc
+index 0000000..8e36412
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteListVC.m
-@@ -0,0 +1,1115 @@
+@@ -0,0 +1,1117 @@
 +#import "WKMiloNoteListVC.h"
 +#import "WKMiloNoteEditVC.h"
 +#import "WKMiloNoteShareSelectVC.h"
@@ -28670,6 +28948,8 @@ index 0000000..a354ecc
 +    [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"WKMiloNoteGroupCell"];
 +    [self.view addSubview:self.tableView];
 +    [self.tableView setEditing:YES animated:NO];
++    // 编辑态下仍允许点击“新建分组”，否则 didSelectRow 不触发
++    self.tableView.allowsSelectionDuringEditing = YES;
 +}
 +
 +- (WKNavigationBar *)navigationBar {
@@ -32274,10 +32554,10 @@ index 0000000..96dbef3
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
 new file mode 100644
-index 0000000..4868525
+index 0000000..10cc3dd
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
-@@ -0,0 +1,724 @@
+@@ -0,0 +1,742 @@
 +#import "WKMiloVoiceManager.h"
 +#import "WKMiloVoiceContent.h"
 +#import <WuKongBase/WuKongBase.h>
@@ -32344,7 +32624,6 @@ index 0000000..4868525
 +@property(nonatomic, strong) WKMiloVoiceCallVC *callVC;
 +@property(nonatomic, strong) UIButton *floatingCallButton;
 +@property(nonatomic, strong) AVAudioPlayer *ringbackPlayer;
-+@property(nonatomic, strong) NSURL *ringbackToneURL;
 +@end
 +
 +@implementation WKMiloVoiceManager
@@ -32565,41 +32844,61 @@ index 0000000..4868525
 +- (void)startRingback {
 +    if (!self.caller || self.accepted || self.ringbackPlayer) return;
 +
-+    AVAudioFrameCount sampleRate = 16000;
-+    AVAudioFrameCount frameCount = sampleRate * 5;
-+    AVAudioFormat *format = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16 sampleRate:sampleRate channels:1 interleaved:YES];
-+    AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:frameCount];
-+    buffer.frameLength = frameCount;
-+    int16_t *samples = buffer.int16ChannelData[0];
-+    for (AVAudioFrameCount frame = 0; frame < frameCount; frame++) {
-+        samples[frame] = frame < sampleRate ? (int16_t)(sin(2.0 * M_PI * 450.0 * frame / sampleRate) * 0.25 * 32767) : 0;
++    // 直接手工拼 WAV 字节，避免 AVAudioPCMBuffer/AVAudioFile 在部分机型上断言导致闪退。
++    // 450Hz 响 1 秒、静音 4 秒，循环播放。
++    const uint32_t sampleRate = 16000;
++    const uint32_t ringSeconds = 5;
++    const uint32_t toneFrames = sampleRate;
++    const uint32_t totalFrames = sampleRate * ringSeconds;
++    const uint32_t pcmLength = totalFrames * 2;
++    NSMutableData *pcm = [NSMutableData dataWithLength:pcmLength];
++    int16_t *samples = (int16_t *)pcm.mutableBytes;
++    if (!samples) {
++        return;
++    }
++    for (uint32_t frame = 0; frame < totalFrames; frame++) {
++        samples[frame] = frame < toneFrames ? (int16_t)(sin(2.0 * M_PI * 450.0 * frame / sampleRate) * 0.25 * 32767) : 0;
 +    }
 +
-+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"milo_ringback_%@.wav", [NSUUID UUID].UUIDString]];
-+    NSURL *toneURL = [NSURL fileURLWithPath:path];
++    NSMutableData *wav = [NSMutableData dataWithCapacity:pcmLength + 44];
++    uint32_t chunkSize = 36 + pcmLength;
++    uint32_t subChunk1Size = 16;
++    uint16_t audioFormat = 1;
++    uint16_t channels = 1;
++    uint32_t byteRate = sampleRate * channels * 2;
++    uint16_t blockAlign = channels * 2;
++    uint16_t bitsPerSample = 16;
++    uint32_t subChunk2Size = pcmLength;
++    [wav appendBytes:"RIFF" length:4];
++    [wav appendBytes:&chunkSize length:4];
++    [wav appendBytes:"WAVE" length:4];
++    [wav appendBytes:"fmt " length:4];
++    [wav appendBytes:&subChunk1Size length:4];
++    [wav appendBytes:&audioFormat length:2];
++    [wav appendBytes:&channels length:2];
++    [wav appendBytes:&sampleRate length:4];
++    [wav appendBytes:&byteRate length:4];
++    [wav appendBytes:&blockAlign length:2];
++    [wav appendBytes:&bitsPerSample length:2];
++    [wav appendBytes:"data" length:4];
++    [wav appendBytes:&subChunk2Size length:4];
++    [wav appendData:pcm];
++
 +    NSError *error = nil;
-+    AVAudioFile *audioFile = [[AVAudioFile alloc] initForWriting:toneURL settings:format.settings error:&error];
-+    if (!audioFile || ![audioFile writeFromBuffer:buffer error:&error]) {
-+        [[NSFileManager defaultManager] removeItemAtURL:toneURL error:nil];
-+        return;
-+    }
-+    audioFile = nil;
-+
 +    AVAudioSession *session = [AVAudioSession sharedInstance];
-+    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error] || ![session setActive:YES error:&error]) {
-+        [[NSFileManager defaultManager] removeItemAtURL:toneURL error:nil];
-+        return;
++    // 通话尚未真正入会，这里只在非录音分类时切到播放，避免与 RTC 的 PlayAndRecord 冲突
++    if (![session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) {
++        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error];
++        [session setActive:YES error:&error];
 +    }
-+    AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:toneURL error:&error];
++
++    AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:wav error:&error];
 +    if (!player) {
-+        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
-+        [[NSFileManager defaultManager] removeItemAtURL:toneURL error:nil];
 +        return;
 +    }
 +    player.numberOfLoops = -1;
 +    player.volume = 0.8f;
 +    [player prepareToPlay];
-+    self.ringbackToneURL = toneURL;
 +    self.ringbackPlayer = player;
 +    if (![player play]) {
 +        [self stopRingback];
@@ -32607,14 +32906,13 @@ index 0000000..4868525
 +}
 +
 +- (void)stopRingback {
-+    if (!self.ringbackPlayer && !self.ringbackToneURL) return;
++    if (!self.ringbackPlayer) return;
 +    [self.ringbackPlayer stop];
 +    self.ringbackPlayer = nil;
-+    if (self.ringbackToneURL) {
-+        [[NSFileManager defaultManager] removeItemAtURL:self.ringbackToneURL error:nil];
-+        self.ringbackToneURL = nil;
++    AVAudioSession *session = [AVAudioSession sharedInstance];
++    if (![session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) {
++        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
 +    }
-+    [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
 +}
 +
 +- (void)updateDuration {
@@ -33607,7 +33905,7 @@ index d80397c..8c606f4 100644
  -(BOOL) isSystemAccount:(NSString*)uid;
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-index 07f43fa..bcc5917 100644
+index 07f43fa..1872ace 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 @@ -30,10 +30,18 @@
@@ -34093,7 +34391,7 @@ index 07f43fa..bcc5917 100644
      
      [self setMethod:WKPOINT_SYNC_PROHIBITWORDS handler:^id _Nullable(id  _Nonnull param) {
          return WKProhibitwordsService.shared;
-@@ -1090,30 +1268,46 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1090,30 +1268,41 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          return item;
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
      
@@ -34109,15 +34407,10 @@ index 07f43fa..bcc5917 100644
 +        WKPanelDefaultFuncItem *item = [[WKPanelNoteFuncItem alloc] init];
          item.sort = 4000;
 -        item.channelType = WK_GROUP;
-+        return item;
-+    } category:WKPOINT_CATEGORY_PANELFUNCITEM];
-+
-+    // rich text（会话内图文混排，图片与文字作为一条消息发送）
-+    [self setMethod:@"apm.wukong.rich" handler:^id _Nullable(id  _Nonnull param) {
-+        WKPanelDefaultFuncItem *item = [[WKMiloRichTextFuncItem alloc] init];
-+        item.sort = 4500;
          return item;
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
++
++    // rich text（会话内图文混排）入口在输入框右侧红色「A」，不再占用工具栏
      
 -    // card
 -    [self setMethod:WKPOINT_CATEGORY_PANELFUNCITEM_CARD handler:^id _Nullable(id  _Nonnull param) {
@@ -34155,7 +34448,7 @@ index 07f43fa..bcc5917 100644
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
      
      
-@@ -1123,36 +1317,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1123,36 +1312,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      } category:WKPOINT_CATEGORY_PANELCONTENT sort:4000];
     
      
@@ -34193,7 +34486,7 @@ index 07f43fa..bcc5917 100644
      // 更多面板
      [self setMethod:WKPOINT_PANEL_MORE handler:^id _Nullable(id  _Nonnull param) {
          id<WKConversationContext> context = param[@"context"];
-@@ -1171,39 +1336,18 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1171,39 +1331,18 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          return [WKEmojiInputChangeTextRespond new];
      } category:WKPOINT_CATEGORY_CONVERSATION_INPUT_TEXT_RESPOND];
      
@@ -34241,7 +34534,7 @@ index 07f43fa..bcc5917 100644
      // 回复
      [self setMethod:WKPOINT_LONGMENUS_REPLY handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
-@@ -1217,7 +1361,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1217,7 +1356,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          return [WKMessageLongMenusItem initWithTitle:LLangW(@"回复", weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
              [context replyTo:message.message];
          }];
@@ -34250,7 +34543,7 @@ index 07f43fa..bcc5917 100644
      
      
      // 复制
-@@ -1240,54 +1384,14 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1240,54 +1379,14 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
              UIView *topView = [WKNavigationManager shared].topViewController.view;
              [topView showHUDWithHide:LLangW(@"已复制", weakSelf)];
          }];
@@ -34308,7 +34601,7 @@ index 07f43fa..bcc5917 100644
      [self setMethod:WKPOINT_LONGMENUS_FORWARD handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
          
-@@ -1312,7 +1416,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1312,7 +1411,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
              }];
              [[WKNavigationManager shared] pushViewController:vc animated:YES];
          }];
@@ -34317,7 +34610,7 @@ index 07f43fa..bcc5917 100644
      
      
     
-@@ -1320,14 +1424,11 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1320,14 +1419,11 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      // 删除
      [self setMethod:WKPOINT_LONGMENUS_DELETE handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
@@ -34333,7 +34626,7 @@ index 07f43fa..bcc5917 100644
  
      
      // 多选
-@@ -1337,18 +1438,52 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1337,18 +1433,52 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          return [WKMessageLongMenusItem initWithTitle:LLangW(@"多选", weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
              [context setMultipleOn:YES selectedMessage:message];
          }];
@@ -34390,7 +34683,7 @@ index 07f43fa..bcc5917 100644
          vc.uid = uid;
          vc.vercode = param[@"vercode"]?:@"";
          vc.fromChannel = param[@"channel"];
-@@ -1402,6 +1537,28 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1402,6 +1532,28 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          }];
      } category:WKPOINT_CATEGORY_SCAN_HANDLER];
      
@@ -34419,7 +34712,7 @@ index 07f43fa..bcc5917 100644
      // ---------- 最近会话列表的+  ----------
      
      [self setMethod:WKPOINT_CONVERSATION_ADD_STARTCHAT handler:^id _Nullable(id  _Nonnull param) {
-@@ -1424,12 +1581,20 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1424,12 +1576,20 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      
      
      // ---------- 我的  ----------
@@ -34431,21 +34724,21 @@ index 07f43fa..bcc5917 100644
 +    [self setMethod:WKPOINT_ME_FAVORITE handler:^id _Nullable(id  _Nonnull param) {
 +        return [WKMeItem initWithTitle:@"收藏" icon:[weakSelf imageName:@"Conversation/ContextMenu/Favorites"] nextSectionHeight:10.0f onClick:^{
 +            [[WKNavigationManager shared] pushViewController:[WKMiloFavoriteVC new] animated:YES];
-+        }];
+         }];
+-    } category:WKPOINT_CATEGORY_ME sort:18000];
 +    } category:WKPOINT_CATEGORY_ME sort:19000];
 +
 +    // 我的笔记
 +    [self setMethod:@"me.milo.note" handler:^id _Nullable(id  _Nonnull param) {
 +        return [WKMeItem initWithTitle:@"笔记" icon:[UIImage systemImageNamed:@"note.text"] nextSectionHeight:0.0f onClick:^{
 +            [[WKNavigationManager shared] pushViewController:[WKMiloNoteListVC new] animated:YES];
-         }];
--    } category:WKPOINT_CATEGORY_ME sort:18000];
++        }];
 +    } category:WKPOINT_CATEGORY_ME sort:18900];
 +
      // 新消息通知
      [self setMethod:WKPOINT_ME_NEWMSGNOTICE handler:^id _Nullable(id  _Nonnull param) {
          return [WKMeItem initWithTitle:LLangW(@"新消息通知",weakSelf) icon:[weakSelf imageName:@"Me/Index/IconNotify"] onClick:^{
-@@ -1457,19 +1622,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1457,19 +1617,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      } category:WKPOINT_CATEGORY_ME sort:6000];
     
      
@@ -34465,7 +34758,7 @@ index 07f43fa..bcc5917 100644
  }
  
  #pragma mark - WKNetworkListenerDelegate
-@@ -1725,35 +1877,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1725,35 +1872,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_CHANNEL_AVATAR_UPDATE object:channel];
  }
  
@@ -36104,7 +36397,7 @@ index 4080962..2908c94 100644
  
  NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVC.m b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVC.m
-index df596aa..cfb5f09 100644
+index df596aa..4046058 100644
 --- a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVC.m
 +++ b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVC.m
 @@ -10,6 +10,7 @@
@@ -36185,7 +36478,7 @@ index df596aa..cfb5f09 100644
          [_groupCreateBtn setTitleColor:[WKApp shared].config.navBarButtonColor forState:UIControlStateNormal];
          [_groupCreateBtn sizeToFit];
          [_groupCreateBtn addTarget:self action:@selector(groupCreatePressed) forControlEvents:UIControlEventTouchUpInside];
-@@ -47,27 +99,33 @@
+@@ -47,27 +99,39 @@
  }
  
  - (NSString *)langTitle {
@@ -36225,16 +36518,22 @@ index df596aa..cfb5f09 100644
 +        [weakSelf.view hideHud];
 +    }).catch(^(NSError *error){
 +        [weakSelf.view hideHud];
-+        [weakSelf.view showHUDWithHide:error.domain.length > 0 ? error.domain : LLang(@"移除失败，请稍后重试")];
++        if([WKMyGroupListVM isNetworkError:error]) {
++            [weakSelf.view showHUDWithHide:LLang(@"网络异常，请稍后重试")];
++            return;
++        }
++        // 服务端已明确返回群不存在/无权限等，本地同步清理，避免列表卡住无法删除
++        [weakSelf.viewModel removeLocalSavedGroup:groupResp.groupNo];
++        [weakSelf.view showHUDWithHide:LLang(@"群已不存在，已从列表移除")];
 +    });
  }
  
  @end
 diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.h b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.h
-index a12d75b..ead2d31 100644
+index a12d75b..f879189 100644
 --- a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.h
 +++ b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.h
-@@ -9,9 +9,20 @@
+@@ -9,9 +9,26 @@
  @class WKMyGroupResp;
  NS_ASSUME_NONNULL_BEGIN
  
@@ -36252,11 +36551,17 @@ index a12d75b..ead2d31 100644
 +
 +// 取消保存群聊，并同步清理本地频道状态与列表
 +-(AnyPromise*) removeSavedGroup:(NSString*)groupNo;
++
++// 仅清理本地状态（服务端已明确群不存在/无权限时使用）
++-(void) removeLocalSavedGroup:(NSString*)groupNo;
++
++// 是否为网络类错误（超时、断网等），这类错误应提示用户重试
+++(BOOL) isNetworkError:(NSError*)error;
  
  @end
  
 diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.m b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.m
-index 6531b9f..257bd52 100644
+index 6531b9f..8a2cb8f 100644
 --- a/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.m
 +++ b/Modules/WuKongContacts/WuKongContacts/Classes/Src/WKMyGroupListVM.m
 @@ -7,6 +7,9 @@
@@ -36331,7 +36636,7 @@ index 6531b9f..257bd52 100644
          [items addObject:@{
              @"class": WKMyGroupModel.class,
              @"groupNo": model.groupNo?:@"",
-@@ -48,6 +98,57 @@
+@@ -48,6 +98,85 @@
      ];
  }
  
@@ -36365,31 +36670,59 @@ index 6531b9f..257bd52 100644
 +- (AnyPromise *)removeSavedGroup:(NSString *)groupNo {
 +    __weak typeof(self) weakSelf = self;
 +    return [[WKChannelSettingManager shared] group:groupNo save:NO].then(^{
-+        [weakSelf setGroupNo:groupNo removed:YES];
-+
-+        // 先从数据源删除，搜索状态下也同步更新 filteredGroups
-+        NSMutableArray<WKMyGroupResp *> *groups = [NSMutableArray arrayWithArray:weakSelf.groups ?: @[]];
-+        NSIndexSet *indexes = [groups indexesOfObjectsPassingTest:^BOOL(WKMyGroupResp *group, NSUInteger idx, BOOL *stop) {
-+            return [group.groupNo isEqualToString:groupNo];
-+        }];
-+        [groups removeObjectsAtIndexes:indexes];
-+        weakSelf.groups = groups;
-+        [weakSelf reloadData];
-+
-+        // 保存的群聊只是取消 save 标记，不退群，也不删除会话及其他群设置
-+        WKChannel *channel = [[WKChannel alloc] initWith:groupNo channelType:WK_GROUP];
-+        WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:channel];
-+        if(channelInfo) {
-+            channelInfo.save = NO;
-+            [[WKSDK shared].channelManager updateChannelInfo:channelInfo];
-+        }
++        [weakSelf removeLocalSavedGroup:groupNo];
 +    });
++}
++
++- (void)removeLocalSavedGroup:(NSString *)groupNo {
++    if(groupNo.length == 0) {
++        return;
++    }
++    [self setGroupNo:groupNo removed:YES];
++
++    // 先从数据源删除，搜索状态下也同步更新 filteredGroups
++    NSMutableArray<WKMyGroupResp *> *groups = [NSMutableArray arrayWithArray:self.groups ?: @[]];
++    NSIndexSet *indexes = [groups indexesOfObjectsPassingTest:^BOOL(WKMyGroupResp *group, NSUInteger idx, BOOL *stop) {
++        return [group.groupNo isEqualToString:groupNo];
++    }];
++    [groups removeObjectsAtIndexes:indexes];
++    self.groups = groups;
++    [self reloadData];
++
++    // 保存的群聊只是取消 save 标记，不退群，也不删除会话及其他群设置
++    WKChannel *channel = [[WKChannel alloc] initWith:groupNo channelType:WK_GROUP];
++    WKChannelInfo *channelInfo = [[WKSDK shared].channelManager getChannelInfo:channel];
++    if(channelInfo) {
++        channelInfo.save = NO;
++        [[WKSDK shared].channelManager updateChannelInfo:channelInfo];
++    }
++}
++
+++ (BOOL)isNetworkError:(NSError *)error {
++    if(![error isKindOfClass:NSError.class]) {
++        return NO;
++    }
++    if(![error.domain isEqualToString:NSURLErrorDomain] && ![error.domain isEqualToString:@"AFNetworkingErrorDomain"]) {
++        return NO;
++    }
++    switch(error.code) {
++        case NSURLErrorTimedOut:
++        case NSURLErrorCannotFindHost:
++        case NSURLErrorCannotConnectToHost:
++        case NSURLErrorNetworkConnectionLost:
++        case NSURLErrorNotConnectedToInternet:
++        case NSURLErrorDataNotAllowed:
++        case NSURLErrorSecureConnectionFailed:
++            return YES;
++        default:
++            return NO;
++    }
 +}
 +
  - (void)requestData:(void (^)(NSError * _Nullable))complete {
      __weak typeof(self) weakSelf = self;
      [self myGroupList].then(^(NSArray<WKMyGroupResp*>* groups){
-@@ -59,8 +160,9 @@
+@@ -59,8 +188,9 @@
  }
  
  -(AnyPromise*) myGroupList {
@@ -36401,7 +36734,7 @@ index 6531b9f..257bd52 100644
      } model:WKMyGroupResp.class];
  }
  - (void)dealloc {
-@@ -73,28 +175,38 @@
+@@ -73,28 +203,38 @@
      if(channelInfo.channel.channelType != WK_GROUP) {
          return;
      }
@@ -36805,10 +37138,20 @@ index 1ee996f..b3464f9 100644
      return channelInfo;
  }
 diff --git a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.h b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.h
-index 0a58aa9..a237b9b 100644
+index 0a58aa9..9efd903 100644
 --- a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.h
 +++ b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.h
-@@ -202,6 +202,7 @@ NS_ASSUME_NONNULL_BEGIN
+@@ -54,6 +54,9 @@ NS_ASSUME_NONNULL_BEGIN
+ /// @param keyword 关键字
+ -(NSArray<WKMessage*>*) getMessages:(WKChannel*)channel keyword:(NSString*)keyword limit:(int) limit;
+ 
++/// 按内容类型获取频道内的消息（用于聊天搜索的图片/视频）
++-(NSArray<WKMessage*>*) getMessages:(WKChannel*)channel contentTypes:(NSArray<NSNumber*>*)contentTypes limit:(int) limit;
++
+ /// 获取消息
+ /// @param messageSeq 偏移的messageSeq
+ /// @param limit 数据限制
+@@ -202,6 +205,7 @@ NS_ASSUME_NONNULL_BEGIN
  /// @param revoke <#revoke description#>
  /// @param clientMsgNo <#clientMsgNo description#>
  -(void) updateMessageRevoke:(BOOL)revoke clientMsgNo:(NSString*)clientMsgNo;
@@ -36817,7 +37160,7 @@ index 0a58aa9..a237b9b 100644
  /**
   获取某个频道消息表中最大的message_seq
 diff --git a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.m b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.m
-index e89e263..a8bdb11 100644
+index e89e263..1fe0c60 100644
 --- a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.m
 +++ b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/db/WKMessageDB.m
 @@ -20,6 +20,7 @@
@@ -36837,7 +37180,38 @@ index e89e263..a8bdb11 100644
  
  #define SQL_MESSAGE_QUERY_OLDESTID_DESC(symbol,symbol2) [NSString stringWithFormat:@"select message.*,%@  from %@ left join message_extra on message.message_id=message_extra.message_id  where  message.channel_id=? and message.channel_type=? and message.is_deleted=0  and message.content_type<>99 and message.order_seq %@ ? %@  order by message.order_seq desc,message.timestamp desc limit 0,?",SQL_EXTRA_COLS,TB_MESSAGE,symbol,symbol2?[NSString stringWithFormat:@" and message.order_seq %@ ?",symbol2]:@""]
  
-@@ -907,8 +908,13 @@ static WKMessageDB *_instance;
+@@ -386,6 +387,30 @@ static WKMessageDB *_instance;
+     return messages;
+ }
+ 
++-(NSArray<WKMessage*>*) getMessages:(WKChannel*)channel contentTypes:(NSArray<NSNumber*>*)contentTypes limit:(int) limit {
++    if(channel.channelId.length == 0 || contentTypes.count == 0 || limit <= 0) {
++        return @[];
++    }
++    NSMutableArray *placeholders = [NSMutableArray array];
++    NSMutableArray *arguments = [NSMutableArray arrayWithObjects:channel.channelId,@(channel.channelType),nil];
++    for(NSNumber *contentType in contentTypes) {
++        [placeholders addObject:@"?"];
++        [arguments addObject:contentType];
++    }
++    [arguments addObject:@(limit)];
++    NSString *sql = [NSString stringWithFormat:@"select message.* from %@ where message.channel_id=? and message.channel_type=? and message.is_deleted=0 and message.content_type in (%@) order by message.order_seq desc,message.timestamp desc limit ?",TB_MESSAGE,[placeholders componentsJoinedByString:@","]];
++    __block NSMutableArray *messages = [NSMutableArray new];
++    [[WKDB sharedDB].dbQueue inDatabase:^(FMDatabase * _Nonnull db) {
++        FMResultSet *result = [db executeQuery:sql withArgumentsInArray:arguments];
++        while (result.next) {
++            NSDictionary *resultDic = result.resultDictionary;
++            [messages addObject:[self toMessage:resultDic db:db]];
++        }
++        [result close];
++    }];
++    return messages;
++}
++
+ -(NSArray<WKMessage*>*) getMessages:(uint32_t)messageSeq limit:(int)limit {
+     __block NSMutableArray *messages = [NSMutableArray new];
+     [[WKDB sharedDB].dbQueue inDatabase:^(FMDatabase * _Nonnull db) {
+@@ -907,8 +932,13 @@ static WKMessageDB *_instance;
  
  
  -(void) updateMessageRevoke:(BOOL)revoke clientMsgNo:(NSString*)clientMsgNo {
@@ -36853,10 +37227,40 @@ index e89e263..a8bdb11 100644
  }
  
 diff --git a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/manager/WKChatManager.m b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/manager/WKChatManager.m
-index 3320270..d5815c3 100644
+index 3320270..ff979bc 100644
 --- a/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/manager/WKChatManager.m
 +++ b/Modules/WuKongIMiOSSDK/WuKongIMSDK/Classes/manager/WKChatManager.m
-@@ -1512,7 +1512,7 @@
+@@ -949,6 +949,18 @@
+         
+         if(newMessages.count == 0 || maxMessageSeq == 0 || newMessages[newMessages.count-1].messageSeq != maxMessageSeq) { // 当查询出来的最大的messageSeq 等于 maxMessageSeq的时候 不需要同步
+             realStartMessageSeq = 0;
++            // 本地这一页为空但仍有更早游标时，必须从游标继续向服务端翻页；
++            // 从 0 同步会取到最新消息，导致误判“没有历史”而提前停止。
++            if(newMessages.count == 0 && pullMode == WKPullModeDown && startOrderSeq > 0) {
++                if(startOrderSeq % WKOrderSeqFactor == 0) {
++                    realStartMessageSeq = startOrderSeq / WKOrderSeqFactor;
++                }else {
++                    WKMessage *cursorMessage = [[WKMessageDB shared] getMessage:channel moreThanAndFirstMessageSeq:startOrderSeq];
++                    if(cursorMessage) {
++                        realStartMessageSeq = cursorMessage.messageSeq;
++                    }
++                }
++            }
+             if(newMessages.count>0) {
+                 if(pullMode == WKPullModeUp) {
+                     for (NSInteger i=newMessages.count-1; i>=0; i--) {
+@@ -970,7 +982,9 @@
+             }
+             bool hasSync = [self calSync:channel startMessageSeq:realStartMessageSeq endMessageSeq:0 pullMode:pullMode complete:^(WKSyncChannelMessageModel *syncChannelMessageModel, NSError *error) {
+                 if(error) {
+-                    [weakSelf completePullMessages:messages error:error complete:complete];
++                    // 历史翻页到真正末尾时服务端无数据，按“没有更多”处理，不弹错误
++                    BOOL reachHistoryEnd = newMessages.count == 0 && pullMode == WKPullModeDown && [error.domain isEqualToString:@"拉取消息失败！"];
++                    [weakSelf completePullMessages:messages error:reachHistoryEnd ? nil : error complete:complete];
+                     return;
+                 }
+                 if(!syncChannelMessageModel.messages || syncChannelMessageModel.messages.count<=0) {
+@@ -1512,7 +1526,7 @@
  }
  
  -(void) revokeMessage:(WKMessage*)message {
