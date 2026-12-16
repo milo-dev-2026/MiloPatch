@@ -13136,12 +13136,11 @@ index 0000000..12b0a0f
 +@end
 +
 +NS_ASSUME_NONNULL_END
-﻿diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..90801e1
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,573 @@
+@@ -0,0 +1,615 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -13579,9 +13578,51 @@ index 0000000..90801e1
 +    }];
 +}
 +
-+// 转让群主：项目里还没有对应的服务端接口，先明确提示，不做假成功
++// 转让群主：选择一位成员 -> 二次确认 -> POST groups/{groupNo}/transfer/{uid}
 +- (void)showTransferOwner {
-+    [WKAlertUtil alert:LLang(@"暂不支持转让群主")];
++    NSString *uid = [self myUid];
++    __weak typeof(self) weakSelf = self;
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    vc.edit = YES;
++    vc.hiddenUsers = uid.length > 0 ? @[uid] : nil;
++    vc.onFinishedSelect = ^(NSArray<NSString *> * _Nonnull uids) {
++        if(uids.count != 1) {
++            [WKAlertUtil alert:LLang(@"请选择一位成员作为新群主")];
++            return;
++        }
++        NSString *toUID = uids.firstObject;
++        WKChannelMember *member = [[WKSDK shared].channelManager getMember:weakSelf.channel uid:toUID];
++        NSString *name = member.displayName.length > 0 ? member.displayName : toUID;
++        [WKAlertUtil alert:[NSString stringWithFormat:LLang(@"确定将群主转让给“%@”吗？转让后你将成为普通成员。"), name]
++         buttonsStatement:@[LLang(@"取消"), LLang(@"确定")]
++             chooseBlock:^(NSInteger buttonIdx) {
++            if(buttonIdx == 1) {
++                [weakSelf requestTransferOwner:toUID];
++            }
++        }];
++    };
++    [self pushMemberPicker:vc title:LLang(@"转让群主")];
++}
++
++- (void)requestTransferOwner:(NSString*)toUID {
++    UIView *hudView = [WKNavigationManager shared].topViewController.view;
++    [hudView showHUD];
++    NSString *groupNo = self.channel.channelId;
++    __weak typeof(self) weakSelf = self;
++    [[WKAPIClient sharedClient] POST:[NSString stringWithFormat:@"groups/%@/transfer/%@", groupNo, toUID] parameters:@{}].then(^{
++        [hudView hideHud];
++        [hudView showMsg:LLang(@"群主已转让")];
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
++        // 转让后本机角色变为普通成员，重新同步群信息与成员，避免仍显示旧的群主身份
++        [[WKGroupManager shared] syncGroupInfo:groupNo complete:^(NSError * _Nullable error) {
++            [[WKGroupManager shared] syncMemebers:groupNo];
++            [weakSelf reloadData];
++        }];
++    }).catch(^(NSError *error) {
++        [hudView hideHud];
++        [hudView showMsg:error.domain];
++    });
 +}
 +
 +// 移出成员
