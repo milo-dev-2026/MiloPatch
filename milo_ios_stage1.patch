@@ -10358,7 +10358,7 @@ index 1fbf0e6..6a384f4 100644
  
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m
-index b981bc4..f1eb9f8 100644
+index b981bc4..c5ba5b4 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/Search/WKGlobalSearchVM.m
 @@ -30,6 +30,14 @@
@@ -10455,7 +10455,7 @@ index b981bc4..f1eb9f8 100644
          
          if(weakSelf.pullup) {
              if(!weakSelf.searchResult) {
-@@ -187,6 +228,219 @@
+@@ -187,6 +228,220 @@
      }];
  }
  
@@ -10582,14 +10582,15 @@ index b981bc4..f1eb9f8 100644
 +        NSMutableDictionary *payload = [NSMutableDictionary dictionary];
 +        payload[@"type"] = @(message.contentType);
 +        NSString *url = @"";
-+        if([message.content isKindOfClass:WKMediaMessageContent.class]) {
-+            url = ((WKMediaMessageContent *)message.content).remoteUrl ?: @"";
++        WKMediaMessageContent *media = [message.content isKindOfClass:WKMediaMessageContent.class] ? (WKMediaMessageContent *)message.content : nil;
++        if(media) {
++            url = media.remoteUrl ?: @"";
 +        }
 +        if(url.length > 0) {
 +            payload[@"url"] = url;
 +        }
-+        if(message.contentType == WK_SMALLVIDEO) {
-+            id cover = [message.content getExtra:@"video_cover"];
++        if(message.contentType == WK_SMALLVIDEO && media) {
++            id cover = [media getExtra:@"video_cover"];
 +            if([cover isKindOfClass:NSString.class] && [cover hasPrefix:@"http"]) {
 +                payload[@"cover"] = cover;
 +            }
@@ -10675,7 +10676,7 @@ index b981bc4..f1eb9f8 100644
  -(NSMutableArray<NSDictionary*>*) handleSearchResult:(NSDictionary * )result {
      NSArray<NSDictionary*> *friends = result[@"friends"];
      NSArray<NSDictionary*> *groups = result[@"groups"];
-@@ -297,6 +551,15 @@
+@@ -297,6 +552,15 @@
              if(message[@"channel"] && message[@"channel"] != [NSNull null]) {
                  channelId = message[@"channel"][@"channel_id"];
                  channelType = message[@"channel"][@"channel_type"];
@@ -10691,7 +10692,7 @@ index b981bc4..f1eb9f8 100644
              }
              
              NSNumber *messageSeq = message[@"message_seq"]?:@(0);
-@@ -305,18 +568,24 @@
+@@ -305,18 +569,24 @@
              NSNumber *contentType = @(0);
              if(payload) {
                  contentType = payload[@"type"];
@@ -10720,7 +10721,7 @@ index b981bc4..f1eb9f8 100644
              // 文件由文件服务提供item视图
              if([self.tabType isEqualToString:@"file"]) {
                  NSMutableDictionary *param = [NSMutableDictionary dictionary];
-@@ -344,6 +613,11 @@
+@@ -344,6 +614,11 @@
             
              
              
@@ -10732,7 +10733,7 @@ index b981bc4..f1eb9f8 100644
              [messagesItems addObject:@{
                  @"class":WKSearchMessageModel.class,
                  @"channel":requestChannel,
-@@ -356,7 +630,7 @@
+@@ -356,7 +631,7 @@
                  @"onClick":^{
                  WKConversationVC *vc = [[WKConversationVC alloc] init];
                  vc.channel = channel;
