@@ -26203,10 +26203,9 @@ index d239530..0000000
 -}
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteContent.h
 new file mode 100644
-index 0000000..665a468
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteContent.h
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,27 @@
 +#import <WuKongIMSDK/WuKongIMSDK.h>
 +
 +NS_ASSUME_NONNULL_BEGIN
@@ -26229,13 +26228,16 @@ index 0000000..665a468
 +@interface WKMiloRichTextContent : WKMiloNoteContent
 +@end
 +
++// 安卓笔记2 消息（contentType 19），字段与安卓 v21 的 WKNote2Content 完全一致。
++@interface WKMiloNote19Content : WKMiloNoteContent
++@end
++
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteContent.m
 new file mode 100644
-index 0000000..0a79111
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteContent.m
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,211 @@
 +#import "WKMiloNoteContent.h"
 +#import "WKMiloNoteUtil.h"
 +#import "WKConstant.h"
@@ -26342,6 +26344,60 @@ index 0000000..0a79111
 +
 +- (NSString *)searchableWord {
 +    return [NSString stringWithFormat:@"%@ %@", self.noteTitle ?: @"", [WKMiloNoteUtil plainTextFromContent:self.noteBody]];
++}
++
++@end
++
++@implementation WKMiloNote19Content
++
+++ (NSNumber *)contentType {
++    return @(19);
++}
++
++- (NSString *)note2Summary {
++    NSString *summary = [[WKMiloNoteUtil plainTextFromContent:self.noteBody] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
++    if (summary.length > 200) {
++        summary = [summary substringToIndex:200];
++    }
++    return summary ?: @"";
++}
++
++- (NSDictionary *)encodeWithJSON {
++    [self updateDisplayContent];
++    NSMutableDictionary *dict = [[super encodeWithJSON] mutableCopy] ?: [NSMutableDictionary dictionary];
++    // 安卓 v21 WKNote2Content 约定字段，安卓端按原生笔记卡片渲染
++    dict[@"title"] = self.noteTitle ?: @"";
++    dict[@"summary"] = [self note2Summary];
++    dict[@"memo_no"] = self.noteID ?: @"";
++    dict[@"resource"] = self.cover ?: @"";
++    dict[@"resource_type"] = @"image";
++    dict[@"version"] = @"1";
++    dict[@"contain_video"] = @(0);
++    dict[@"contain_location"] = @(0);
++    return dict;
++}
++
++- (void)decodeWithJSON:(NSDictionary *)contentDic {
++    [super decodeWithJSON:contentDic];
++    if (self.noteTitle.length == 0) {
++        self.noteTitle = WKMiloNoteString(contentDic[@"title"]);
++    }
++    if (self.noteBody.length == 0) {
++        self.noteBody = WKMiloNoteString(contentDic[@"summary"]);
++    }
++    if (self.cover.length == 0) {
++        self.cover = WKMiloNoteString(contentDic[@"resource"]);
++    }
++    if (self.noteID.length == 0) {
++        NSString *memoNo = WKMiloNoteString(contentDic[@"memo_no"]);
++        if (memoNo.length > 0) {
++            self.noteID = memoNo;
++        }
++    }
++    if (self.noteTitle.length == 0) {
++        self.noteTitle = @"无标题笔记";
++    }
++    [self updateDisplayContent];
 +}
 +
 +@end
@@ -31373,7 +31429,6 @@ index 0000000..7284879
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
 new file mode 100644
-index 0000000..0007e01
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
 @@ -0,0 +1,1752 @@
@@ -33049,7 +33104,7 @@ index 0000000..0007e01
 +    [self uploadImagesInContent:body complete:^(NSString *uploadedContent, NSError *error) {
 +        BOOL sent = NO;
 +        if (!error && uploadedContent.length > 0 && channel.channelId.length > 0 && channel.channelType != 0) {
-+            WKMiloNoteContent *content = [[WKMiloNoteContent alloc] initWithNoteTitle:title noteBody:uploadedContent noteID:noteID];
++            WKMiloNote19Content *content = [[WKMiloNote19Content alloc] initWithNoteTitle:title noteBody:uploadedContent noteID:noteID];
 +            NSArray *images = [self decodeContent:uploadedContent][@"images"];
 +            if ([images isKindOfClass:NSArray.class] && [images.firstObject isKindOfClass:NSString.class]) {
 +                content.cover = images.firstObject;
@@ -33344,12 +33399,11 @@ index 0000000..96dbef3
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
 new file mode 100644
-index 0000000..10cc3dd
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
-@@ -0,0 +1,742 @@
+@@ -0,0 +1,741 @@
 +#import "WKMiloVoiceManager.h"
-+#import "WKMiloVoiceContent.h"
++#import "WKMiloCallRecordContent.h"
 +#import <WuKongBase/WuKongBase.h>
 +#import <WuKongBase/WuKongBase-Swift.h>
 +#import "UIView+WKCommon.h"
@@ -33374,31 +33428,6 @@ index 0000000..10cc3dd
 +- (void)updatePeerUID:(NSString *)peerUID name:(NSString *)name status:(NSString *)status;
 +@end
 +
-+@interface WKMiloVoiceSignalContent : WKMessageContent
-+@property(nonatomic, assign) NSInteger signalType;
-+@property(nonatomic, assign) NSInteger roomID;
-+@property(nonatomic, copy) NSString *callerID;
-+@property(nonatomic, copy) NSString *callerName;
-+@end
-+
-+@implementation WKMiloVoiceSignalContent
-+
-++ (NSNumber *)contentType {
-+    return @(9996);
-+}
-+
-+- (NSDictionary *)encodeWithJSON {
-+    return @{
-+        @"signal_type": @(self.signalType),
-+        @"call_type": @(0),
-+        @"room_id": @(self.roomID),
-+        @"caller_id": self.callerID ?: @"",
-+        @"caller_name": self.callerName ?: @"",
-+    };
-+}
-+
-+@end
-+
 +@interface WKMiloVoiceManager () <WKCMDManagerDelegate, WKChatManagerDelegate>
 +@property(nonatomic, copy) NSString *callID;
 +@property(nonatomic, copy) NSString *peerUID;
@@ -33414,6 +33443,7 @@ index 0000000..10cc3dd
 +@property(nonatomic, strong) WKMiloVoiceCallVC *callVC;
 +@property(nonatomic, strong) UIButton *floatingCallButton;
 +@property(nonatomic, strong) AVAudioPlayer *ringbackPlayer;
++@property(nonatomic, strong) NSURL *ringbackToneURL;
 +@end
 +
 +@implementation WKMiloVoiceManager
@@ -33444,8 +33474,8 @@ index 0000000..10cc3dd
 +    __weak typeof(self) weakSelf = self;
 +    dispatch_async(dispatch_get_main_queue(), ^{
 +        if (weakSelf.callID.length == 0) return;
-+        NSString *cmd = (weakSelf.caller && !weakSelf.accepted) ? @"milo.voice.cancel" : @"milo.voice.hangup";
-+        [weakSelf sendCMD:cmd peer:weakSelf.peerUID callID:weakSelf.callID extra:nil];
++        NSString *cmd = (weakSelf.caller && !weakSelf.accepted) ? @"livekit.rtc.p2p.cancel" : @"livekit.rtc.p2p.hangup";
++        [weakSelf sendRTCCommand:cmd peer:weakSelf.peerUID extra:@{@"room_id": weakSelf.callID}];
 +        [weakSelf cleanupWithMessage:@"通话被系统中断"];
 +    });
 +}
@@ -33472,8 +33502,6 @@ index 0000000..10cc3dd
 +
 +- (void)beginOutgoingCall:(WKChannel *)channel {
 +    if (self.callID.length > 0) return;
-+    // 安卓 RTC 信令使用 int 房间号；同一编号也继续作为 iOS 自定义信令的 call_id
-+    self.callID = [NSString stringWithFormat:@"%u", arc4random_uniform(2000000000) + 1];
 +    self.peerUID = channel.channelId;
 +    self.caller = YES;
 +    self.accepted = NO;
@@ -33483,17 +33511,62 @@ index 0000000..10cc3dd
 +    self.displayName = info.displayName.length > 0 ? info.displayName : channel.channelId;
 +    [self presentCallViewIncoming:NO status:@"正在呼叫…"];
 +    [self startRingback];
-+    [self sendCMD:@"milo.voice.invoke" peer:self.peerUID callID:self.callID extra:nil];
-+    [self fetchTokenAndConnect];
-+    NSString *callID = [self.callID copy];
++
++    NSString *peer = [self.peerUID copy];
++    NSString *displayName = [self.displayName copy];
++    __weak typeof(self) weakSelf = self;
++    NSDictionary *params = @{
++        @"to_uid": peer ?: @"",
++        @"name": displayName ?: @"",
++        @"call_type": @(0),
++        @"invite_on": @(0),
++    };
++    // 与安卓一致的房间创建接口，返回 room_id 作为本次通话标识
++    [[WKAPIClient sharedClient] POST:@"livekit/p2p/start" parameters:params].then(^(NSDictionary *result) {
++        NSDictionary *data = [weakSelf rtcDataOf:result];
++        NSString *roomID = [weakSelf rtcString:data[@"room_id"]];
++        if (roomID.length == 0) roomID = [weakSelf rtcString:data[@"roomId"]];
++        dispatch_async(dispatch_get_main_queue(), ^{
++            WKMiloVoiceManager *strongSelf = weakSelf;
++            if (!strongSelf.peerUID || strongSelf.callID.length > 0) return;
++            if (roomID.length == 0) {
++                strongSelf.callID = @"0";
++                [strongSelf cleanupWithMessage:@"发起通话失败"];
++                return;
++            }
++            strongSelf.callID = roomID;
++            [strongSelf sendRTCCommand:@"livekit.rtc.p2p.invoke" peer:peer extra:@{@"room_id": roomID}];
++            [strongSelf joinRoomAndConnect:roomID];
++            [strongSelf startNoAnswerTimer:roomID];
++        });
++        return nil;
++    }).catch(^(NSError *error) {
++        dispatch_async(dispatch_get_main_queue(), ^{
++            WKMiloVoiceManager *strongSelf = weakSelf;
++            if (!strongSelf.peerUID || strongSelf.callID.length > 0) return;
++            strongSelf.callID = @"0";
++            [strongSelf cleanupWithMessage:@"发起通话失败"];
++        });
++    });
++}
++
++- (void)startNoAnswerTimer:(NSString *)roomID {
 +    __weak typeof(self) weakSelf = self;
 +    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(45.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-+        if ([weakSelf.callID isEqualToString:callID] && !weakSelf.accepted) {
-+            [weakSelf sendCMD:@"milo.voice.cancel" peer:weakSelf.peerUID callID:callID extra:nil];
-+            [weakSelf sendStatus:@"未接听" peer:weakSelf.peerUID];
-+            [weakSelf cleanupWithMessage:@"对方未接听"];
-+        }
++        WKMiloVoiceManager *strongSelf = weakSelf;
++        if (![strongSelf.callID isEqualToString:roomID] || strongSelf.accepted) return;
++        [strongSelf cancelCurrentCall];
 +    });
++}
++
++- (void)cancelCurrentCall {
++    NSString *roomID = [self.callID copy];
++    NSString *peer = [self.peerUID copy];
++    if (roomID.length == 0) return;
++    [self sendRTCCommand:@"livekit.rtc.p2p.cancel" peer:peer extra:@{@"room_id": roomID}];
++    [[WKAPIClient sharedClient] POST:@"livekit/p2p/cancel" parameters:@{@"room_id": roomID, @"call_type": @(0)}].catch(^(NSError *error) {});
++    [self sendStatus:@"未接听" peer:peer];
++    [self cleanupWithMessage:@"对方未接听"];
 +}
 +
 +- (void)acceptIncoming {
@@ -33504,32 +33577,45 @@ index 0000000..10cc3dd
 +        dispatch_async(dispatch_get_main_queue(), ^{
 +            if (![weakSelf.callID isEqualToString:callID] || weakSelf.caller || weakSelf.accepted || weakSelf.connecting || weakSelf.liveKitRoom) return;
 +            if (!granted) {
-+                [weakSelf sendCMD:@"milo.voice.refuse" peer:weakSelf.peerUID callID:callID extra:nil];
++                [weakSelf sendRTCCommand:@"livekit.rtc.p2p.refuse" peer:weakSelf.peerUID extra:@{@"room_id": callID}];
 +                [weakSelf sendStatus:@"已拒绝" peer:weakSelf.peerUID];
 +                [weakSelf cleanupWithMessage:@"请在系统设置中允许 Milo 使用麦克风"];
 +                return;
 +            }
 +            [weakSelf.callVC configureIncoming:NO];
 +            weakSelf.callVC.statusLabel.text = @"正在连接…";
-+            [weakSelf fetchTokenAndConnect];
++            [weakSelf sendRTCCommand:@"livekit.rtc.p2p.accept" peer:weakSelf.peerUID extra:@{@"room_id": callID}];
++            [[WKAPIClient sharedClient] POST:@"livekit/p2p/accept" parameters:@{@"room_id": callID, @"call_type": @(0)}].catch(^(NSError *error) {});
++            [weakSelf joinRoomAndConnect:callID];
 +        });
 +    }];
 +}
 +
 +- (void)refuseIncoming {
 +    if (!self.callID || self.caller) return;
-+    [self sendCMD:@"milo.voice.refuse" peer:self.peerUID callID:self.callID extra:nil];
-+    [self sendStatus:@"已拒绝" peer:self.peerUID];
++    NSString *roomID = [self.callID copy];
++    NSString *peer = [self.peerUID copy];
++    [self sendRTCCommand:@"livekit.rtc.p2p.refuse" peer:peer extra:@{@"room_id": roomID}];
++    [[WKAPIClient sharedClient] POST:@"livekit/p2p/refuse" parameters:@{@"room_id": roomID, @"call_type": @(0)}].catch(^(NSError *error) {});
++    [self sendStatus:@"已拒绝" peer:peer];
 +    [self cleanupWithMessage:nil];
 +}
 +
 +- (void)hangup {
 +    if (!self.callID) return;
-+    NSString *cmd = (self.caller && !self.accepted) ? @"milo.voice.cancel" : @"milo.voice.hangup";
-+    [self sendCMD:cmd peer:self.peerUID callID:self.callID extra:nil];
++    NSString *roomID = [self.callID copy];
++    NSString *peer = [self.peerUID copy];
++    BOOL wasCaller = self.caller;
 +    NSInteger seconds = self.connectedAt ? MAX(0, (NSInteger)[[NSDate date] timeIntervalSinceDate:self.connectedAt]) : 0;
-+    NSString *status = self.accepted ? [NSString stringWithFormat:@"已结束 %02ld:%02ld", (long)seconds / 60, (long)seconds % 60] : (self.caller ? @"已取消" : @"已结束");
-+    [self sendStatus:status peer:self.peerUID];
++    if (wasCaller && !self.accepted) {
++        [self sendRTCCommand:@"livekit.rtc.p2p.cancel" peer:peer extra:@{@"room_id": roomID}];
++        [[WKAPIClient sharedClient] POST:@"livekit/p2p/cancel" parameters:@{@"room_id": roomID, @"call_type": @(0)}].catch(^(NSError *error) {});
++    } else {
++        [self sendRTCCommand:@"livekit.rtc.p2p.hangup" peer:peer extra:@{@"room_id": roomID, @"second": @(seconds), @"is_caller": @(wasCaller ? 1 : 0)}];
++        [[WKAPIClient sharedClient] POST:@"livekit/p2p/hangup" parameters:@{@"room_id": roomID, @"second": @(seconds), @"call_type": @(0), @"is_caller": @(wasCaller ? 1 : 0)}].catch(^(NSError *error) {});
++    }
++    NSString *status = self.accepted ? [NSString stringWithFormat:@"已结束 %02ld:%02ld", (long)seconds / 60, (long)seconds % 60] : (wasCaller ? @"已取消" : @"已结束");
++    [self sendStatus:status peer:peer];
 +    [self cleanupWithMessage:nil];
 +}
 +
@@ -33548,31 +33634,73 @@ index 0000000..10cc3dd
 +    [self.callVC.speakerButton setTitle:self.speaker ? @"听筒" : @"免提" forState:UIControlStateNormal];
 +}
 +
-+- (void)fetchTokenAndConnect {
-+    NSString *callID = [self.callID copy];
-+    NSString *peerUID = [self.peerUID copy];
-+    if (callID.length == 0 || peerUID.length == 0 || self.connecting || self.liveKitRoom) return;
++#pragma mark - 与安卓统一的 LiveKit 房间接口
++
++- (NSString *)rtcString:(id)value {
++    if ([value isKindOfClass:NSString.class]) return value;
++    if ([value isKindOfClass:NSNumber.class]) return [value stringValue];
++    return @"";
++}
++
++- (NSDictionary *)rtcDataOf:(NSDictionary *)result {
++    if (![result isKindOfClass:NSDictionary.class]) return nil;
++    id data = result[@"data"];
++    if ([data isKindOfClass:NSDictionary.class]) return data;
++    return result;
++}
++
++- (void)sendRTCCommand:(NSString *)cmd peer:(NSString *)peer extra:(NSDictionary *)extra {
++    if (peer.length == 0) return;
++    NSMutableDictionary *param = [NSMutableDictionary dictionaryWithDictionary:@{
++        @"from_uid": [self currentUID],
++        @"from_name": WKApp.shared.loginInfo.extra[@"name"] ?: [self currentUID],
++        @"channel_id": peer,
++        @"channel_type": @(1),
++        @"call_type": @(0),
++        @"uid": peer,
++    }];
++    if (extra) [param addEntriesFromDictionary:extra];
++    WKCMDContent *content = [WKCMDContent new];
++    content.cmd = cmd;
++    content.param = param;
++    [[WKSDK shared].chatManager sendMessage:content channel:[WKChannel personWithChannelID:peer]];
++}
++
++- (void)joinRoomAndConnect:(NSString *)roomID {
++    if (roomID.length == 0 || self.connecting || self.liveKitRoom) return;
 +    self.connecting = YES;
 +    __weak typeof(self) weakSelf = self;
-+    [[WKAPIClient sharedClient] POST:@"livekit/token" parameters:@{@"peer_uid": peerUID, @"room_id": callID}].then(^(NSDictionary *result) {
-+        NSDictionary *data = [result isKindOfClass:NSDictionary.class] ? (result[@"data"] ?: result) : nil;
++    NSDictionary *params = @{
++        @"roomId": roomID,
++        @"channelId": self.peerUID ?: @"",
++        @"channelType": @(1),
++        @"deviceId": @"",
++        @"deviceFlag": @(2),
++        @"platform": @(1),
++    };
++    [[WKAPIClient sharedClient] POST:@"livekit/rooms/joinRoom" parameters:params].then(^(NSDictionary *result) {
++        NSDictionary *data = [weakSelf rtcDataOf:result];
++        NSString *url = [weakSelf rtcString:data[@"liveKitUrl"]];
++        if (url.length == 0) url = [weakSelf rtcString:data[@"live_kit_url"]];
++        if (url.length == 0) url = [weakSelf rtcString:data[@"url"]];
++        NSString *token = [weakSelf rtcString:data[@"token"]];
 +        dispatch_async(dispatch_get_main_queue(), ^{
 +            WKMiloVoiceManager *strongSelf = weakSelf;
-+            if (![strongSelf.callID isEqualToString:callID]) return;
-+            NSString *url = data[@"url"];
-+            NSString *token = data[@"token"];
++            if (![strongSelf.callID isEqualToString:roomID]) return;
 +            if (url.length == 0 || token.length == 0) {
++                strongSelf.connecting = NO;
 +                [strongSelf cleanupWithMessage:@"通话服务返回异常"];
 +                return;
 +            }
-+            [strongSelf connectLiveKitURL:url token:token callID:callID];
++            [strongSelf connectLiveKitURL:url token:token callID:roomID];
 +        });
 +        return nil;
 +    }).catch(^(NSError *error) {
 +        dispatch_async(dispatch_get_main_queue(), ^{
-+            if ([weakSelf.callID isEqualToString:callID]) {
-+                [weakSelf cleanupWithMessage:@"无法连接通话服务"];
-+            }
++            WKMiloVoiceManager *strongSelf = weakSelf;
++            if (![strongSelf.callID isEqualToString:roomID]) return;
++            strongSelf.connecting = NO;
++            [strongSelf cleanupWithMessage:@"无法连接通话服务"];
 +        });
 +    });
 +}
@@ -33604,7 +33732,7 @@ index 0000000..10cc3dd
 +                return;
 +            }
 +            if (!strongSelf.caller) {
-+                [strongSelf sendCMD:@"milo.voice.accept" peer:strongSelf.peerUID callID:callID extra:nil];
++                // 接听信令已在同意接听时发送，这里只需要进入通话状态
 +                [strongSelf markAccepted];
 +            } else {
 +                [strongSelf.ringbackPlayer play];
@@ -33634,56 +33762,63 @@ index 0000000..10cc3dd
 +- (void)startRingback {
 +    if (!self.caller || self.accepted || self.ringbackPlayer) return;
 +
-+    // 直接手工拼 WAV 字节，避免 AVAudioPCMBuffer/AVAudioFile 在部分机型上断言导致闪退。
-+    // 450Hz 响 1 秒、静音 4 秒，循环播放。
-+    const uint32_t sampleRate = 16000;
-+    const uint32_t ringSeconds = 5;
-+    const uint32_t toneFrames = sampleRate;
-+    const uint32_t totalFrames = sampleRate * ringSeconds;
-+    const uint32_t pcmLength = totalFrames * 2;
-+    NSMutableData *pcm = [NSMutableData dataWithLength:pcmLength];
++    // 直接拼 PCM WAV 字节，不再用 AVAudioFormat/AVAudioPCMBuffer/AVAudioFile。
++    // 那套 API 在 Int16 格式下 int16ChannelData 可能为空、写文件也可能断言失败，是之前点击语音就闪退的原因。
++    const int sampleRate = 16000;
++    const int toneFrames = sampleRate;          // 响 1 秒
++    const int totalFrames = sampleRate * 5;     // 静 4 秒，整体循环 5 秒
++    NSMutableData *pcm = [NSMutableData dataWithLength:(NSUInteger)totalFrames * 2];
 +    int16_t *samples = (int16_t *)pcm.mutableBytes;
-+    if (!samples) {
++    if (samples == NULL) {
 +        return;
 +    }
-+    for (uint32_t frame = 0; frame < totalFrames; frame++) {
-+        samples[frame] = frame < toneFrames ? (int16_t)(sin(2.0 * M_PI * 450.0 * frame / sampleRate) * 0.25 * 32767) : 0;
++    for (int frame = 0; frame < toneFrames; frame++) {
++        // 淡入淡出 20ms，避免爆音
++        double fade = 1.0;
++        int fadeFrames = sampleRate / 50;
++        if (frame < fadeFrames) {
++            fade = (double)frame / (double)fadeFrames;
++        }
++        samples[frame] = (int16_t)(sin(2.0 * M_PI * 450.0 * frame / sampleRate) * 0.22 * fade * 32767.0);
 +    }
 +
-+    NSMutableData *wav = [NSMutableData dataWithCapacity:pcmLength + 44];
-+    uint32_t chunkSize = 36 + pcmLength;
-+    uint32_t subChunk1Size = 16;
-+    uint16_t audioFormat = 1;
-+    uint16_t channels = 1;
-+    uint32_t byteRate = sampleRate * channels * 2;
-+    uint16_t blockAlign = channels * 2;
++    NSMutableData *wav = [NSMutableData data];
++    uint32_t dataSize = (uint32_t)pcm.length;
++    uint32_t chunkSize = 36 + dataSize;
++    uint32_t byteRate = sampleRate * 2;
 +    uint16_t bitsPerSample = 16;
-+    uint32_t subChunk2Size = pcmLength;
++    uint16_t channels = 1;
++    uint32_t fmtChunkSize = 16;
++    uint16_t audioFormat = 1;
 +    [wav appendBytes:"RIFF" length:4];
 +    [wav appendBytes:&chunkSize length:4];
-+    [wav appendBytes:"WAVE" length:4];
-+    [wav appendBytes:"fmt " length:4];
-+    [wav appendBytes:&subChunk1Size length:4];
++    [wav appendBytes:"WAVEfmt " length:8];
++    [wav appendBytes:&fmtChunkSize length:4];
 +    [wav appendBytes:&audioFormat length:2];
 +    [wav appendBytes:&channels length:2];
 +    [wav appendBytes:&sampleRate length:4];
 +    [wav appendBytes:&byteRate length:4];
-+    [wav appendBytes:&blockAlign length:2];
++    [wav appendBytes:&channels length:2];      // blockAlign = channels * bits/8 = 2
 +    [wav appendBytes:&bitsPerSample length:2];
 +    [wav appendBytes:"data" length:4];
-+    [wav appendBytes:&subChunk2Size length:4];
++    [wav appendBytes:&dataSize length:4];
 +    [wav appendData:pcm];
 +
 +    NSError *error = nil;
 +    AVAudioSession *session = [AVAudioSession sharedInstance];
-+    // 通话尚未真正入会，这里只在非录音分类时切到播放，避免与 RTC 的 PlayAndRecord 冲突
-+    if (![session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) {
-+        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error];
-+        [session setActive:YES error:&error];
++    // 等待接听阶段用播放类别 + 混音，不打断用户正在听的音乐，也不抢 RTC 的录音会话
++    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error] || ![session setActive:YES error:&error]) {
++        return;
 +    }
-+
-+    AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:wav error:&error];
++    AVAudioPlayer *player = nil;
++    @try {
++        player = [[AVAudioPlayer alloc] initWithData:wav error:&error];
++    } @catch (NSException *exception) {
++        NSLog(@"[MiloVoice] 回铃音初始化异常 %@", exception);
++        player = nil;
++    }
 +    if (!player) {
++        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
 +        return;
 +    }
 +    player.numberOfLoops = -1;
@@ -33696,12 +33831,16 @@ index 0000000..10cc3dd
 +}
 +
 +- (void)stopRingback {
-+    if (!self.ringbackPlayer) return;
++    if (!self.ringbackPlayer && !self.ringbackToneURL) return;
 +    [self.ringbackPlayer stop];
 +    self.ringbackPlayer = nil;
-+    AVAudioSession *session = [AVAudioSession sharedInstance];
-+    if (![session.category isEqualToString:AVAudioSessionCategoryPlayAndRecord]) {
-+        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
++    if (self.ringbackToneURL) {
++        [[NSFileManager defaultManager] removeItemAtURL:self.ringbackToneURL error:nil];
++        self.ringbackToneURL = nil;
++    }
++    // 通话已建立时 AudioSession 交给 RTC 管理，这里不能停用，否则会掐掉通话声音
++    if (!self.liveKitRoom && !self.accepted) {
++        [[AVAudioSession sharedInstance] setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:nil];
 +    }
 +}
 +
@@ -33723,154 +33862,68 @@ index 0000000..10cc3dd
 +
 +- (void)sendStatus:(NSString *)status peer:(NSString *)peer {
 +    if (peer.length == 0 || status.length == 0) return;
-+    [[WKSDK shared].chatManager sendMessage:[WKMiloVoiceContent initWithStatus:status] channel:[WKChannel personWithChannelID:peer]];
-+}
-+
-+- (void)sendCMD:(NSString *)cmd peer:(NSString *)peer callID:(NSString *)callID extra:(NSDictionary *)extra {
-+    if (peer.length == 0 || callID.length == 0) return;
-+    NSMutableDictionary *param = [NSMutableDictionary dictionaryWithDictionary:@{
-+        @"call_id": callID,
-+        @"from_uid": [self currentUID],
-+        @"from_name": WKApp.shared.loginInfo.extra[@"name"] ?: [self currentUID],
-+        @"to_uid": peer,
-+        @"timestamp": @((NSInteger)NSDate.date.timeIntervalSince1970),
-+    }];
-+    if (extra) [param addEntriesFromDictionary:extra];
-+    WKCMDContent *content = [WKCMDContent new];
-+    content.cmd = cmd;
-+    content.param = param;
-+    [[WKSDK shared].chatManager sendMessage:content channel:[WKChannel personWithChannelID:peer]];
-+
-+    // 同时发送安卓使用的统一 RTC 信令，保证 Android/iOS 双向都能收到邀请和状态变化
-+    NSInteger signalType = -1;
-+    if([cmd isEqualToString:@"milo.voice.invoke"]) {
-+        signalType = 0;
-+    } else if([cmd isEqualToString:@"milo.voice.accept"]) {
-+        signalType = 1;
-+    } else if([cmd isEqualToString:@"milo.voice.cancel"]) {
-+        signalType = 2;
-+    } else if([cmd isEqualToString:@"milo.voice.hangup"]) {
-+        signalType = 3;
-+    } else if([cmd isEqualToString:@"milo.voice.refuse"]) {
-+        signalType = [extra[@"reason"] isEqualToString:@"busy"] ? 7 : 4;
++    // 与安卓 v21 保持一致：通话记录统一用 9989，call_type=0 语音；
++    // result_type 0未接听 1已取消 2已拒绝 3已结束，second 为通话秒数。
++    NSInteger resultType = 3;
++    NSInteger second = 0;
++    if ([status containsString:@"未接听"] || [status containsString:@"忙线"]) {
++        resultType = 0;
++    } else if ([status containsString:@"已取消"]) {
++        resultType = 1;
++    } else if ([status containsString:@"已拒绝"]) {
++        resultType = 2;
++    } else if ([status hasPrefix:@"已结束"]) {
++        resultType = 3;
++        NSString *duration = [status stringByReplacingOccurrencesOfString:@"已结束" withString:@""];
++        duration = [duration stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
++        NSArray<NSString *> *parts = [duration componentsSeparatedByString:@":"];
++        if (parts.count == 2) {
++            second = parts[0].integerValue * 60 + parts[1].integerValue;
++        }
 +    }
-+    if(signalType >= 0) {
-+        [self sendRTCSignal:signalType peer:peer callID:callID];
-+    }
-+}
-+
-+- (void)sendRTCSignal:(NSInteger)signalType peer:(NSString *)peer callID:(NSString *)callID {
-+    WKMiloVoiceSignalContent *signal = [WKMiloVoiceSignalContent new];
-+    signal.signalType = signalType;
-+    signal.roomID = callID.integerValue;
-+    signal.callerID = [self currentUID];
-+    signal.callerName = WKApp.shared.loginInfo.extra[@"name"] ?: [self currentUID];
-+    [[WKSDK shared].chatManager sendMessage:signal channel:[WKChannel personWithChannelID:peer]];
++    WKMiloCallRecordContent *record = [WKMiloCallRecordContent new];
++    record.content = @{@"call_type": @(0), @"result_type": @(resultType), @"second": @(second)};
++    [[WKSDK shared].chatManager sendMessage:record channel:[WKChannel personWithChannelID:peer]];
 +}
 +
 +- (void)cmdManager:(WKCMDManager *)manager onCMD:(WKCMDModel *)model {
-+    if (![model.cmd hasPrefix:@"milo.voice."]) return;
 +    NSDictionary *param = model.param;
 +    if (![param isKindOfClass:NSDictionary.class]) return;
-+    if (![param[@"to_uid"] isEqualToString:[self currentUID]]) return;
-+    NSString *fromUID = param[@"from_uid"];
-+    NSString *callID = param[@"call_id"];
-+    if (fromUID.length == 0 || callID.length == 0) return;
-+    __weak typeof(self) weakSelf = self;
-+    dispatch_async(dispatch_get_main_queue(), ^{
-+        if ([model.cmd isEqualToString:@"milo.voice.invoke"]) {
-+            [weakSelf handleInvokeFrom:fromUID callID:callID param:param];
-+            return;
-+        }
-+        if (![weakSelf.callID isEqualToString:callID] || ![weakSelf.peerUID isEqualToString:fromUID]) return;
-+        if ([model.cmd isEqualToString:@"milo.voice.accept"]) {
-+            [weakSelf markAccepted];
-+        } else if ([model.cmd isEqualToString:@"milo.voice.refuse"]) {
-+            [weakSelf cleanupWithMessage:[param[@"reason"] isEqualToString:@"busy"] ? @"对方正在通话中" : @"对方已拒绝"];
-+        } else if ([model.cmd isEqualToString:@"milo.voice.cancel"]) {
-+            [weakSelf cleanupWithMessage:@"对方已取消"];
-+        } else if ([model.cmd isEqualToString:@"milo.voice.hangup"]) {
-+            [weakSelf cleanupWithMessage:@"通话已结束"];
-+        }
-+    });
++    NSString *cmd = model.cmd;
++
++    // 安卓统一 RTC 信令（livekit.rtc.p2p.*），与 v21 安卓包保持一致
++    if ([cmd hasPrefix:@"livekit.rtc.p2p."]) {
++        NSString *fromUID = [self rtcString:param[@"from_uid"]];
++        NSString *roomID = [self rtcString:param[@"room_id"]];
++        if (fromUID.length == 0 || roomID.length == 0) return;
++        if ([fromUID isEqualToString:[self currentUID]]) return;
++        __weak typeof(self) weakSelf = self;
++        dispatch_async(dispatch_get_main_queue(), ^{
++            if ([cmd isEqualToString:@"livekit.rtc.p2p.invoke"]) {
++                [weakSelf handleInvokeFrom:fromUID callID:roomID param:param];
++                return;
++            }
++            if (![weakSelf.callID isEqualToString:roomID] || ![weakSelf.peerUID isEqualToString:fromUID]) return;
++            if ([cmd isEqualToString:@"livekit.rtc.p2p.accept"]) {
++                [weakSelf markAccepted];
++            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.refuse"]) {
++                [weakSelf cleanupWithMessage:@"对方已拒绝"];
++            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.cancel"]) {
++                [weakSelf cleanupWithMessage:@"对方已取消"];
++            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.hangup"]) {
++                [weakSelf cleanupWithMessage:@"通话已结束"];
++            }
++        });
++        return;
++    }
 +}
 +
-+#pragma mark - Android RTC 信令
-+
-+- (void)onRecvMessages:(WKMessage *)message left:(NSInteger)left {
-+    if(message.contentType != 9996) {
-+        return;
-+    }
-+    NSDictionary *content = message.content.contentDict;
-+    if(![content isKindOfClass:NSDictionary.class] && message.contentData.length > 0) {
-+        content = [NSJSONSerialization JSONObjectWithData:message.contentData options:0 error:nil];
-+    }
-+    if(![content isKindOfClass:NSDictionary.class]) {
-+        return;
-+    }
-+    // 信令字段可能缺失或被序列化成null，统一按数字/字符串安全取值，避免直接发消息崩溃
-+    id signalValue = content[@"signal_type"];
-+    if(![signalValue isKindOfClass:NSNumber.class] && ![signalValue isKindOfClass:NSString.class]) {
-+        return;
-+    }
-+    if([message.fromUid isEqualToString:[self currentUID]]) {
-+        return;
-+    }
-+    id callTypeValue = content[@"call_type"];
-+    NSInteger callType = ([callTypeValue isKindOfClass:NSNumber.class] || [callTypeValue isKindOfClass:NSString.class]) ? [callTypeValue integerValue] : 0;
-+    if(callType != 0) {
-+        return;
-+    }
-+    id callerValue = content[@"caller_id"];
-+    NSString *fromUID = [message.fromUid isKindOfClass:NSString.class] && message.fromUid.length > 0 ? message.fromUid : ([callerValue isKindOfClass:NSString.class] ? callerValue : nil);
-+    id roomValue = content[@"room_id"];
-+    NSString *callID = [roomValue isKindOfClass:NSString.class] ? roomValue : ([roomValue isKindOfClass:NSNumber.class] ? [roomValue stringValue] : @"");
-+    if(![fromUID isKindOfClass:NSString.class] || fromUID.length == 0 || callID.length == 0 || callID.integerValue <= 0) {
-+        return;
-+    }
-+    NSInteger signalType = [signalValue integerValue];
-+    NSMutableDictionary *param = [NSMutableDictionary dictionaryWithDictionary:content];
-+    id callerNameValue = content[@"caller_name"];
-+    param[@"from_name"] = [callerNameValue isKindOfClass:NSString.class] ? callerNameValue : @"";
-+    __weak typeof(self) weakSelf = self;
-+    dispatch_async(dispatch_get_main_queue(), ^{
-+        [weakSelf handleRTCSignal:signalType fromUID:fromUID callID:callID param:param];
-+    });
-+}
-+
-+- (void)handleRTCSignal:(NSInteger)signalType fromUID:(NSString *)fromUID callID:(NSString *)callID param:(NSDictionary *)param {
-+    if(signalType == 0) {
-+        [self handleInvokeFrom:fromUID callID:callID param:param];
-+        return;
-+    }
-+    if(![self.callID isEqualToString:callID] || ![self.peerUID isEqualToString:fromUID]) {
-+        return;
-+    }
-+    switch(signalType) {
-+        case 1:
-+            [self markAccepted];
-+            break;
-+        case 2:
-+            [self cleanupWithMessage:@"对方已取消"];
-+            break;
-+        case 3:
-+            [self cleanupWithMessage:@"通话已结束"];
-+            break;
-+        case 4:
-+            [self cleanupWithMessage:@"对方已拒绝"];
-+            break;
-+        case 7:
-+            [self cleanupWithMessage:@"对方正在通话中"];
-+            break;
-+        default:
-+            break;
-+    }
-+}
++#pragma mark - 来电处理
 +
 +- (void)handleInvokeFrom:(NSString *)fromUID callID:(NSString *)callID param:(NSDictionary *)param {
 +    if (self.callID.length > 0) {
 +        if (![self.callID isEqualToString:callID]) {
-+            [self sendCMD:@"milo.voice.refuse" peer:fromUID callID:callID extra:@{@"reason": @"busy"}];
++            [self sendRTCCommand:@"livekit.rtc.p2p.refuse" peer:fromUID extra:@{@"room_id": callID}];
 +            [self sendStatus:@"忙线未接" peer:fromUID];
 +        }
 +        return;
@@ -34695,7 +34748,6 @@ index d80397c..8c606f4 100644
  -(BOOL) isSystemAccount:(NSString*)uid;
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-index 07f43fa..1872ace 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 @@ -30,10 +30,18 @@
@@ -34708,9 +34760,9 @@ index 07f43fa..1872ace 100644
 +#import "WKMiloVideoMessageCell.h"
 +#import "WKMiloNoteMessageCell.h"
 +#import "WKMiloNoteContent.h"
-+#import "WKMiloRichTextFuncItem.h"
 +#import "WKMiloVoiceManager.h"
 +#import "WKMiloVoiceContent.h"
++#import "WKMiloCallRecordContent.h"
 +#import "WKVideoRecordUtil.h"
 +#import "WKPhotoBrowser.h"
  #import "WKEmojiContentView.h"
@@ -34772,10 +34824,11 @@ index 07f43fa..1872ace 100644
  
  @import FPSCounter.Swift;
  //#import <PINRemoteImage/PINImageView+PINRemoteImage.h>
-@@ -113,6 +118,14 @@ typedef void(^WKOnComplete)(id data,NSError *error);
+@@ -112,6 +117,14 @@
+ @property(nonatomic,assign) BOOL isShowLockScreenProtect; // 是否显示了锁屏密码
  @property(nonatomic,assign) BOOL isShowScreenProtect; // 是否显示屏幕保护
  @property(nonatomic,strong) WKScreenProtectionView *screenProtectionView; // 屏幕保护view
- 
++
 +@property(nonatomic,strong) WKTwoFactorVerifyVC *twoFactorVerifyVC; // 登录后的二次验证页
 +@property(nonatomic,assign) BOOL twoFactorVerified; // 本次登录是否已通过二次验证
 +
@@ -34783,11 +34836,10 @@ index 07f43fa..1872ace 100644
 +- (void) checkTwoFactorThenEnterMain:(void (^)(void)) enterMain;
 +- (void) presentTwoFactorVerifyWithData:(NSDictionary *) data enterMain:(void (^)(void)) enterMain;
 +- (NSDictionary *) twoFactorStatusData:(id) responseObj;
-+
  
  
- @end
-@@ -202,9 +215,6 @@ static WKApp *_instance;
+ 
+@@ -202,9 +215,6 @@
      SDImageWebPCoder *webPCoder = [SDImageWebPCoder sharedCoder];
      [[SDImageCodersManager sharedManager] addCoder:webPCoder];
      
@@ -34797,7 +34849,7 @@ index 07f43fa..1872ace 100644
      [SDImageCacheConfig defaultCacheConfig].maxMemoryCost = 400 * 1024 * 1024; // 400M
      
      SDWebImageDownloader.sharedDownloader.config.operationClass = WKSDWebImageDownloaderOperation.class;
-@@ -214,21 +224,23 @@ static WKApp *_instance;
+@@ -214,21 +224,26 @@
  -(void) registerMessages {
      // 注册消息
      [self.messageRegitry registerCellClass:[WKTextMessageCell class] forMessageContentClass:[WKTextContent class]]; // 文本
@@ -34815,6 +34867,9 @@ index 07f43fa..1872ace 100644
      [self.messageRegitry registerCellClass:WKMergeForwardCell.class forMessageContentClass:WKMergeForwardContent.class];
 +    [self.messageRegitry registerCellClass:WKMiloVideoMessageCell.class forMessageContentClass:WKMiloVideoContent.class];
 +    [self.messageRegitry registerCellClass:WKSystemMessageCell.class forMessageContentClass:WKMiloVoiceContent.class];
++    // 安卓互通：通话记录（9989）与笔记（19）
++    [self.messageRegitry registerCellClass:WKSystemMessageCell.class forMessageContentClass:WKMiloCallRecordContent.class];
++    [self.messageRegitry registerCellClass:[WKMiloNoteMessageCell class] forMessageContentClass:[WKMiloNote19Content class]]; // 安卓笔记2
      // 历史消息分割线
      [self.messageRegitry registerCellClass:[WKHistorySplitTipCell class] forMessageContentClass:[WKHistorySplitTipContent class]];
      [self.messageRegitry registerCellClass:[WKEndToEndEncryptHitCell class] forMessageContentClass:[WKEndToEndEncryptHitContent class]]; // 端对端加密提示
@@ -34825,7 +34880,7 @@ index 07f43fa..1872ace 100644
  }
  
  -(void) traceConfig {
-@@ -264,17 +276,11 @@ static WKApp *_instance;
+@@ -264,17 +279,11 @@
      return [[WKSwiftModuleManager shared] didContinue:userActivity restorationHandler:restorationHandler];
  }
  
@@ -34844,7 +34899,7 @@ index 07f43fa..1872ace 100644
      
      if([self.config.langue isEqualToString:@"zh-Hans"]) {
          [ZLPhotoUIConfiguration default].languageType = ZLLanguageTypeChineseSimplified;
-@@ -347,35 +353,47 @@ static WKApp *_instance;
+@@ -347,35 +356,47 @@
     
      // 设置登录成功回调
      [self setMethod:WKPOINT_LOGIN_SUCCESS handler:^id _Nullable(id  _Nonnull param) {
@@ -34921,7 +34976,7 @@ index 07f43fa..1872ace 100644
          return nil;
      }];
      
-@@ -389,11 +407,16 @@ static WKApp *_instance;
+@@ -389,11 +410,16 @@
          
          weakSelf.isShowScreenProtect = false;
          weakSelf.isShowLockScreenProtect = false;
@@ -34938,7 +34993,7 @@ index 07f43fa..1872ace 100644
      
      if([WKApp shared].isLogined) {
          // 切换数据库
-@@ -431,9 +454,6 @@ static WKApp *_instance;
+@@ -431,9 +457,6 @@
      
      [self remoteConfig]; // 获取下远程配置
      
@@ -34948,10 +35003,12 @@ index 07f43fa..1872ace 100644
      // 图片换成key设置
  //    [[SDWebImageManager sharedManager] setCacheKeyFilter:[[SDWebImageCacheKeyFilter alloc] initWithBlock:^NSString * _Nullable(NSURL * _Nonnull url) {
  //        return [url absoluteString];
-@@ -450,6 +470,94 @@ static WKApp *_instance;
+@@ -448,6 +471,94 @@
+             [WKSDK.shared.options setClientMsgDeviceId: [result[@"id"] integerValue]];
+         }
      });
- }
- 
++}
++
 +#pragma mark - 登录后的二次验证门禁
 +
 +static void WKRunOnMainBlock(void (^block)(void)) {
@@ -35038,12 +35095,10 @@ index 07f43fa..1872ace 100644
 +    }
 +    NSDictionary *data = [responseObj[@"data"] isKindOfClass:NSDictionary.class] ? responseObj[@"data"] : responseObj;
 +    return [data isKindOfClass:NSDictionary.class] ? data : nil;
-+}
-+
+ }
+ 
  - (void)registerForNotification {
-     UIUserNotificationType types =
-     (UIUserNotificationTypeAlert | UIUserNotificationTypeSound |
-@@ -516,7 +624,6 @@ static WKApp *_instance;
+@@ -516,7 +627,6 @@
          [[UIApplication sharedApplication]
           registerUserNotificationSettings:settings];
      }
@@ -35051,7 +35106,7 @@ index 07f43fa..1872ace 100644
  }
  
  
-@@ -578,6 +685,65 @@ static WKApp *_instance;
+@@ -578,6 +688,65 @@
      
  }
  
@@ -35117,7 +35172,7 @@ index 07f43fa..1872ace 100644
  - (WKEndpointManager *)endpointManager {
      if(!_endpointManager) {
          _endpointManager = [WKEndpointManager new];
-@@ -605,14 +771,7 @@ static WKApp *_instance;
+@@ -605,14 +774,7 @@
  }
  
  -(void) logout {
@@ -35133,7 +35188,7 @@ index 07f43fa..1872ace 100644
  }
  
  -(void) immediatelyLogout {
-@@ -629,9 +788,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -629,9 +791,6 @@
      if([WKApp shared].isLogined) {
          NSInteger unreadCount = [[WKConversationListVM shared] getAllUnreadCount];
             [[UIApplication sharedApplication] setApplicationIconBadgeNumber:unreadCount];
@@ -35143,7 +35198,7 @@ index 07f43fa..1872ace 100644
      }else {
            [[UIApplication sharedApplication] setApplicationIconBadgeNumber:0];
      }
-@@ -679,7 +835,8 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -679,7 +838,8 @@
          _bgTaskToken = UIBackgroundTaskInvalid;
      }
      if([self isLogined]) {
@@ -35153,7 +35208,7 @@ index 07f43fa..1872ace 100644
          [[WKOnlineStatusManager shared] requestUpdateChannelOnlineStatusIfNeed];
      }
      // 连接
-@@ -925,6 +1082,27 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -925,6 +1085,27 @@
  -(void) initPointMethods {
      
      __weak typeof(self) weakSelf = self;
@@ -35181,7 +35236,7 @@ index 07f43fa..1872ace 100644
      
      [self setMethod:WKPOINT_SYNC_PROHIBITWORDS handler:^id _Nullable(id  _Nonnull param) {
          return WKProhibitwordsService.shared;
-@@ -1090,30 +1268,41 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1090,30 +1271,42 @@
          return item;
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
      
@@ -35199,12 +35254,14 @@ index 07f43fa..1872ace 100644
 -        item.channelType = WK_GROUP;
          return item;
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
-+
-+    // rich text（会话内图文混排）入口在输入框右侧红色「A」，不再占用工具栏
-     
+-    
 -    // card
 -    [self setMethod:WKPOINT_CATEGORY_PANELFUNCITEM_CARD handler:^id _Nullable(id  _Nonnull param) {
 -        WKPanelCardFuncItem *item = [[WKPanelCardFuncItem alloc] init];
++
++    // 富文本不再注册工具栏入口：入口统一为输入框右侧的红色「A」按钮
++    // （逻辑见 WKMiloRichTextFuncItem 的 presentRichTextEditorWithContext:）
++
 +    // favorite（收藏星）
 +    [self setMethod:@"apm.wukong.favorite" handler:^id _Nullable(id  _Nonnull param) {
 +        WKPanelDefaultFuncItem *item = [[WKPanelFavoriteFuncItem alloc] init];
@@ -35213,16 +35270,17 @@ index 07f43fa..1872ace 100644
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
      
 -
+-    
+-    // more
+-    [self setMethod:WKPOINT_CATEGORY_PANELFUNCITEM_MORE handler:^id _Nullable(id  _Nonnull param) {
+-        return [[WKPanelMoreFuncItem alloc] init];
 +    // camera（相机）
 +    [self setMethod:@"apm.wukong.camera" handler:^id _Nullable(id  _Nonnull param) {
 +        WKPanelDefaultFuncItem *item = [[WKPanelCameraFuncItem alloc] init];
 +        item.sort = 6000;
 +        return item;
 +    } category:WKPOINT_CATEGORY_PANELFUNCITEM];
-     
--    // more
--    [self setMethod:WKPOINT_CATEGORY_PANELFUNCITEM_MORE handler:^id _Nullable(id  _Nonnull param) {
--        return [[WKPanelMoreFuncItem alloc] init];
++    
 +    // 名片（人形图标）
 +    [self setMethod:@"apm.wukong.person" handler:^id _Nullable(id  _Nonnull param) {
 +        WKPanelDefaultFuncItem *item = [[WKPanelPersonFuncItem alloc] init];
@@ -35238,7 +35296,7 @@ index 07f43fa..1872ace 100644
      } category:WKPOINT_CATEGORY_PANELFUNCITEM];
      
      
-@@ -1123,36 +1312,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1123,36 +1316,7 @@
      } category:WKPOINT_CATEGORY_PANELCONTENT sort:4000];
     
      
@@ -35276,15 +35334,25 @@ index 07f43fa..1872ace 100644
      // 更多面板
      [self setMethod:WKPOINT_PANEL_MORE handler:^id _Nullable(id  _Nonnull param) {
          id<WKConversationContext> context = param[@"context"];
-@@ -1171,39 +1331,18 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1171,39 +1335,18 @@
          return [WKEmojiInputChangeTextRespond new];
      } category:WKPOINT_CATEGORY_CONVERSATION_INPUT_TEXT_RESPOND];
      
--    // ---------- 消息长按菜单 ----------
++    [self setMethod:WKPOINT_LONGMENUS_REACTIONS handler:^id _Nullable(id  _Nonnull param) {
++        WKMessageModel *message = param[@"message"];
++        if(message.status != WK_MESSAGE_SUCCESS || message.messageId == 0) {
++            return nil;
++        }
++        return [ReactionContextItem defaultItems];
++    }];
++    [self setMethod:WKPOINT_MESSAGEEXTEND_REACTIONVIEW handler:^id _Nullable(id  _Nonnull param) {
++        return [WKReactionBaseView new];
++    }];
++
+     // ---------- 消息长按菜单 ----------
 -    //收藏表情
 -    [self setMethod:WKPOINT_LONGMENUS_ADDEMOJI handler:^id _Nullable(id  _Nonnull param) {
-+    [self setMethod:WKPOINT_LONGMENUS_REACTIONS handler:^id _Nullable(id  _Nonnull param) {
-         WKMessageModel *message = param[@"message"];
+-        WKMessageModel *message = param[@"message"];
 -        NSString *path;
 -        if(message.message.contentType == WK_GIF) {
 -            WKGIFContent *gifContent = (WKGIFContent*)message.content;
@@ -35294,9 +35362,8 @@ index 07f43fa..1872ace 100644
 -            path = content.url;
 -        }
 -        if(!path) {
-+        if(message.status != WK_MESSAGE_SUCCESS || message.messageId == 0) {
-             return nil;
-         }
+-            return nil;
+-        }
 -        
 -        // 判断此表情是否已收藏
 -       NSArray<WKSticker*> *stickers = WKApp.shared.collectStickers;
@@ -35307,12 +35374,7 @@ index 07f43fa..1872ace 100644
 -                }
 -            }
 -        }
-+        return [ReactionContextItem defaultItems];
-+    }];
-+    [self setMethod:WKPOINT_MESSAGEEXTEND_REACTIONVIEW handler:^id _Nullable(id  _Nonnull param) {
-+        return [WKReactionBaseView new];
-+    }];
- 
+-
 -        UIImage *icon = [GenerateImageUtils generateTintedImgWithImage:[weakSelf imageName:@"Conversation/ContextMenu/Favorites"] color:weakSelf.config.contextMenu.primaryColor backgroundColor:nil];
 -        return [WKMessageLongMenusItem initWithTitle:LLangW(@"添加表情", weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
 -            [[WKMessageManager shared] collectExpressions:message];
@@ -35320,11 +35382,10 @@ index 07f43fa..1872ace 100644
 -        return nil;
 -    } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:5000];
 -    
-+    // ---------- 消息长按菜单 ----------
      // 回复
      [self setMethod:WKPOINT_LONGMENUS_REPLY handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
-@@ -1217,7 +1356,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1217,7 +1360,7 @@
          return [WKMessageLongMenusItem initWithTitle:LLangW(@"回复", weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
              [context replyTo:message.message];
          }];
@@ -35333,7 +35394,7 @@ index 07f43fa..1872ace 100644
      
      
      // 复制
-@@ -1240,54 +1379,14 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1240,54 +1383,14 @@
              UIView *topView = [WKNavigationManager shared].topViewController.view;
              [topView showHUDWithHide:LLangW(@"已复制", weakSelf)];
          }];
@@ -35391,7 +35452,7 @@ index 07f43fa..1872ace 100644
      [self setMethod:WKPOINT_LONGMENUS_FORWARD handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
          
-@@ -1312,7 +1411,7 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1312,7 +1415,7 @@
              }];
              [[WKNavigationManager shared] pushViewController:vc animated:YES];
          }];
@@ -35400,7 +35461,7 @@ index 07f43fa..1872ace 100644
      
      
     
-@@ -1320,14 +1419,11 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1320,14 +1423,11 @@
      // 删除
      [self setMethod:WKPOINT_LONGMENUS_DELETE handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
@@ -35416,7 +35477,7 @@ index 07f43fa..1872ace 100644
  
      
      // 多选
-@@ -1337,18 +1433,52 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1337,18 +1437,52 @@
          return [WKMessageLongMenusItem initWithTitle:LLangW(@"多选", weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
              [context setMultipleOn:YES selectedMessage:message];
          }];
@@ -35473,7 +35534,7 @@ index 07f43fa..1872ace 100644
          vc.uid = uid;
          vc.vercode = param[@"vercode"]?:@"";
          vc.fromChannel = param[@"channel"];
-@@ -1402,6 +1532,28 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1402,6 +1536,28 @@
          }];
      } category:WKPOINT_CATEGORY_SCAN_HANDLER];
      
@@ -35502,7 +35563,7 @@ index 07f43fa..1872ace 100644
      // ---------- 最近会话列表的+  ----------
      
      [self setMethod:WKPOINT_CONVERSATION_ADD_STARTCHAT handler:^id _Nullable(id  _Nonnull param) {
-@@ -1424,12 +1576,20 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1424,12 +1580,20 @@
      
      
      // ---------- 我的  ----------
@@ -35510,12 +35571,13 @@ index 07f43fa..1872ace 100644
 -    [self setMethod:WKPOINT_ME_WEB handler:^id _Nullable(id  _Nonnull param) {
 -        return [WKMeItem initWithTitle:LLangW(@"网页端",weakSelf) icon:[weakSelf imageName:@"Me/Index/IconPC"] nextSectionHeight:10.0f onClick:^{
 -            [[WKNavigationManager shared] pushViewController:[WKWebClientInfoVC new] animated:YES];
+-        }];
+-    } category:WKPOINT_CATEGORY_ME sort:18000];
 +    // 我的收藏
 +    [self setMethod:WKPOINT_ME_FAVORITE handler:^id _Nullable(id  _Nonnull param) {
 +        return [WKMeItem initWithTitle:@"收藏" icon:[weakSelf imageName:@"Conversation/ContextMenu/Favorites"] nextSectionHeight:10.0f onClick:^{
 +            [[WKNavigationManager shared] pushViewController:[WKMiloFavoriteVC new] animated:YES];
-         }];
--    } category:WKPOINT_CATEGORY_ME sort:18000];
++        }];
 +    } category:WKPOINT_CATEGORY_ME sort:19000];
 +
 +    // 我的笔记
@@ -35528,7 +35590,7 @@ index 07f43fa..1872ace 100644
      // 新消息通知
      [self setMethod:WKPOINT_ME_NEWMSGNOTICE handler:^id _Nullable(id  _Nonnull param) {
          return [WKMeItem initWithTitle:LLangW(@"新消息通知",weakSelf) icon:[weakSelf imageName:@"Me/Index/IconNotify"] onClick:^{
-@@ -1457,19 +1617,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1457,19 +1621,6 @@
      } category:WKPOINT_CATEGORY_ME sort:6000];
     
      
@@ -35548,7 +35610,7 @@ index 07f43fa..1872ace 100644
  }
  
  #pragma mark - WKNetworkListenerDelegate
-@@ -1725,35 +1872,6 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1725,35 +1876,6 @@
      [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_CHANNEL_AVATAR_UPDATE object:channel];
  }
  
@@ -59731,3 +59793,60 @@ index 0000000..b8f229f
 +build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
 +project.save(ARGV[0])
 +puts 'MiloShare extension target added'
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.h
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.h
+@@ -0,0 +1,10 @@
++#import <WuKongIMSDK/WuKongIMSDK.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++/// 安卓客户端发来的通话记录消息（contentType 9989），以系统提示样式展示
++@interface WKMiloCallRecordContent : WKSystemContent
++
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.m
+new file mode 100644
+--- /dev/null
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.m
+@@ -0,0 +1,37 @@
++#import "WKMiloCallRecordContent.h"
++
++@implementation WKMiloCallRecordContent
++
+++ (NSNumber *)contentType {
++    return @(9989);
++}
++
++- (void)decodeWithJSON:(NSDictionary *)contentDic {
++    [super decodeWithJSON:contentDic];
++    NSInteger callType = [contentDic[@"call_type"] integerValue];
++    NSInteger resultType = [contentDic[@"result_type"] integerValue];
++    NSInteger second = [contentDic[@"second"] integerValue];
++    NSString *title = callType == 1 ? @"视频通话" : @"语音通话";
++    NSString *status = @"";
++    switch (resultType) {
++        case 0:
++            status = @"未接听";
++            break;
++        case 1:
++            status = @"已取消";
++            break;
++        case 2:
++            status = @"已拒绝";
++            break;
++        default:
++            status = second > 0 ? [NSString stringWithFormat:@"通话时长 %02ld:%02ld", (long)(second / 60), (long)(second % 60)] : @"已结束";
++            break;
++    }
++    self.displayContent = [NSString stringWithFormat:@"[%@] %@", title, status];
++}
++
++- (NSDictionary *)encodeWithJSON {
++    return self.content ?: @{};
++}
++
++@end
