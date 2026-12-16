@@ -13138,10 +13138,10 @@ index 0000000..12b0a0f
 +NS_ASSUME_NONNULL_END
 ﻿diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..3ac3794
+index 0000000..4469a0c
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,535 @@
+@@ -0,0 +1,567 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -13485,6 +13485,25 @@ index 0000000..3ac3794
 +    return YES;
 +}
 +
++- (BOOL)membersRemoved:(NSArray<NSString*>*)uids {
++    NSArray<WKChannelMember*> *members = [[WKSDK shared].channelManager getMembersWithChannel:self.channel];
++    if(members.count == 0) {
++        return NO;
++    }
++    NSMutableSet<NSString*> *ids = [NSMutableSet set];
++    for (WKChannelMember *member in members) {
++        if(member.memberUid.length > 0) {
++            [ids addObject:member.memberUid];
++        }
++    }
++    for (NSString *uid in uids) {
++        if([ids containsObject:uid]) {
++            return NO;
++        }
++    }
++    return YES;
++}
++
 +- (BOOL)isSuperGroupCMDFailure:(NSError*)error {
 +    NSString *msg = error.domain ?: @"";
 +    return [msg containsString:@"发送命令消息失败"] || [msg containsString:@"超大群"];
@@ -13581,11 +13600,24 @@ index 0000000..3ac3794
 +        UIView *hudView = [WKNavigationManager shared].topViewController.view;
 +        [hudView showHUD];
 +        [[WKGroupManager shared] groupNo:weakSelf.channel.channelId membersOfDelete:uids object:nil complete:^(NSError * _Nonnull error) {
-+            [hudView hideHud];
 +            if(error) {
-+                [hudView showMsg:error.domain];
++                if(![weakSelf isSuperGroupCMDFailure:error]) {
++                    [hudView hideHud];
++                    [hudView showMsg:error.domain];
++                    return;
++                }
++                [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable syncError) {
++                    [hudView hideHud];
++                    if([weakSelf membersRemoved:uids]) {
++                        [[WKNavigationManager shared] popViewControllerAnimated:YES];
++                        [weakSelf reloadData];
++                    }else {
++                        [hudView showMsg:error.domain];
++                    }
++                }];
 +                return;
 +            }
++            [hudView hideHud];
 +            [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +            [weakSelf reloadData];
 +        }];
