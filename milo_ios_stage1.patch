@@ -13138,10 +13138,10 @@ index 0000000..12b0a0f
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..7c94e34
+index 0000000..13e5b54
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,339 @@
+@@ -0,0 +1,368 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -13178,6 +13178,33 @@ index 0000000..7c94e34
 +    return WKMemberRoleCommon;
 +}
 +
++// 本地插入系统提示消息
++// 超大群服务端不支持 SyncOnce 命令消息，管理员变更时群里收不到系统通知，
++// 这里在本地消息库插入一条系统提示，保证群聊天窗口能看到变更记录
++- (void)insertSystemTip:(NSString *)tipText uids:(NSArray<NSString *> *)uids {
++    if(!self.channel || uids.count == 0) {
++        return;
++    }
++    NSMutableArray *extra = [NSMutableArray array];
++    for(NSString *uid in uids) {
++        WKChannelMember *member = [[WKSDK shared].channelManager getMember:self.channel uid:uid];
++        NSString *name = member.memberRemark.length > 0 ? member.memberRemark : member.memberName;
++        if(name.length == 0) {
++            name = uid;
++        }
++        [extra addObject:@{@"uid":uid ?: @"", @"name":name ?: @""}];
++    }
++    WKSystemContent *content = [[WKSystemContent alloc] init];
++    content.content = @{@"content":tipText, @"extra":extra};
++    content.contentDict = @{@"type":@(WK_GROUP_MEMBERADD)};
++    WKMessage *message = [[WKSDK shared].chatManager contentToMessage:content channel:self.channel fromUid:[WKSDK shared].options.connectInfo.uid];
++    message.status = WK_MESSAGE_ONLYSAVE;
++    NSArray<WKMessage *> *newMessages = [[WKSDK shared].chatManager saveMessages:@[message]];
++    if(newMessages.count > 0) {
++        [[WKSDK shared].chatManager callRecvMessagesDelegate:newMessages];
++    }
++}
++
 +// 选择群成员后设为管理员
 +- (void)addManagerPressed {
 +    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
@@ -13211,6 +13238,7 @@ index 0000000..7c94e34
 +                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"设置管理员失败")];
 +                return;
 +            }
++            [weakSelf insertSystemTip:LLang(@"{0} 成为管理员") uids:uids];
 +            [hudView showMsg:LLang(@"已设为管理员")];
 +            [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
 +            [weakSelf reloadData];
@@ -13235,7 +13263,7 @@ index 0000000..7c94e34
 +        }
 +    }
 +    if(managerCount == 0) {
-+        [self.view showHUDWithHide:LLang(@"当前没有管理员")];
++        [[WKNavigationManager shared].topViewController.view showHUDWithHide:LLang(@"当前没有管理员")];
 +        return;
 +    }
 +    WKMemberListVC *vc = [WKMemberListVC new];
@@ -13257,6 +13285,7 @@ index 0000000..7c94e34
 +                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"取消管理员失败")];
 +                return;
 +            }
++            [weakSelf insertSystemTip:LLang(@"{0} 不再是管理员") uids:uids];
 +            [hudView showMsg:LLang(@"已取消管理员")];
 +            [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
 +            [weakSelf reloadData];
@@ -15659,10 +15688,10 @@ index 0000000..17c3401
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m
 new file mode 100644
-index 0000000..9844e69
+index 0000000..3fec199
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m
-@@ -0,0 +1,493 @@
+@@ -0,0 +1,496 @@
 +//
 +//  WKAccountBindVerifyVC.m
 +//  WuKongBase
@@ -15813,7 +15842,10 @@ index 0000000..9844e69
 +    self.view.backgroundColor = [UIColor whiteColor];
 +    [self.view addSubview:self.scrollView];
 +    [self setupViews];
-+    [self sendCode];
++    // 合并输入模式下账号还未填写，等用户输入后再发验证码
++    if(!self.editableAccount) {
++        [self sendCode];
++    }
 +}
 +
 +- (NSString *)langTitle {
@@ -15928,7 +15960,7 @@ index 0000000..9844e69
 +        line.backgroundColor = kBindVerifyLine;
 +        [formView addSubview:line];
 +    }
-+    y = CGRectGetMaxY(formView.frame) + 40.0f;
++    y = CGRectGetMaxY(formView.frame) + 56.0f;
 +
 +    self.submitButton = [UIButton buttonWithType:UIButtonTypeCustom];
 +    self.submitButton.frame = CGRectMake(20.0f, y, width - 40.0f, kBindVerifyButtonHeight);
@@ -15942,10 +15974,10 @@ index 0000000..9844e69
 +    [self.scrollView addSubview:self.submitButton];
 +    y = CGRectGetMaxY(self.submitButton.frame) + 12.0f;
 +
-+    UILabel *otherTipLabel = [WKMeStyleKit labelWithText:LLang(@"验证方式不可用？") font:[UIFont systemFontOfSize:15.0f] color:kBindVerifyGray];
++    UILabel *otherTipLabel = [WKMeStyleKit labelWithText:LLang(@"验证方式不可用？") font:[UIFont systemFontOfSize:13.0f] color:kBindVerifyGray];
 +    CGSize tipSize = [otherTipLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, 30.0f)];
 +    UIButton *otherButton = [UIButton buttonWithType:UIButtonTypeCustom];
-+    otherButton.titleLabel.font = [UIFont systemFontOfSize:15.0f];
++    otherButton.titleLabel.font = [UIFont systemFontOfSize:13.0f];
 +    [otherButton setTitle:LLang(@"试试其他") forState:UIControlStateNormal];
 +    [otherButton setTitleColor:kBindVerifyBlue forState:UIControlStateNormal];
 +    [otherButton addTarget:self action:@selector(otherPressed) forControlEvents:UIControlEventTouchUpInside];
