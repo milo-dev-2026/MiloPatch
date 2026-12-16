@@ -11047,7 +11047,7 @@ index ea769c3..9fe2551 100644
          }
              break;;
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m
-index 7d70e9e..ab9b972 100644
+index 7d70e9e..404d222 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationList/WKConversationListCell.m
 @@ -42,6 +42,8 @@
@@ -11379,7 +11379,7 @@ index 7d70e9e..ab9b972 100644
      }
      
      // 置顶
-@@ -395,17 +506,13 @@
+@@ -395,19 +506,22 @@
  }
  
  -(void) refreshStatus:(WKConversationWrapModel*)model {
@@ -11397,9 +11397,19 @@ index 7d70e9e..ab9b972 100644
 -    // 官方图标
 +    // 官方图标（VIP 由 refreshMiloTag: 统一处理，不再在昵称右侧画徽标）
      self.officialTag.hidden = YES;
-     if(hasChannelInfo && model.channelInfo.category && ![model.channelInfo.category isEqualToString:@""]) {
+-    if(hasChannelInfo && model.channelInfo.category && ![model.channelInfo.category isEqualToString:@""]) {
++    // 首页「系统通知」使用与名片一致的新版官方徽章
++    if(model.channel.channelType == WK_PERSON && [model.channel.channelId isEqualToString:[WKApp shared].config.systemUID]) {
++        self.officialTag.frame = CGRectMake(0.0f, 0.0f, 35.0f, 14.0f);
++        self.officialTag.contentMode = UIViewContentModeScaleAspectFit;
++        self.officialTag.image = [UIImage imageNamed:@"MiloOfficialBadge"];
++        self.officialTag.hidden = self.officialTag.image == nil;
++    }
++    if(self.officialTag.hidden && hasChannelInfo && model.channelInfo.category && ![model.channelInfo.category isEqualToString:@""]) {
          NSString *category = model.channelInfo.category;
-@@ -571,6 +678,11 @@
+         if([category isEqualToString:WKChannelCategoryService]) {
+             self.officialTag.frame = CGRectMake(0.0f, 0.0f, 18.0f, 18.0f);
+@@ -571,6 +685,11 @@
      self.avatarImgView.lim_left = 15.0f;
      self.avatarImgView.lim_top = self.lim_height/2.0f - self.avatarImgView.lim_height/2.0f;
      
@@ -11411,7 +11421,7 @@ index 7d70e9e..ab9b972 100644
      // 在线标记
      if(self.model.channelInfo && self.model.channelInfo.online) {
          self.onlineBadgeView.lim_left = self.avatarImgView.lim_right - self.onlineBadgeView.lim_width;
-@@ -581,6 +693,11 @@
+@@ -581,6 +700,11 @@
     
      self.autoDeleteView.lim_left = self.avatarImgView.lim_right - self.autoDeleteView.lim_width + 2.0f;
      self.autoDeleteView.lim_top = self.avatarImgView.lim_bottom - self.autoDeleteView.lim_height + 2.0f;
@@ -11423,7 +11433,7 @@ index 7d70e9e..ab9b972 100644
      // 名称
      CGFloat statusRightSpace = 2.0f;
      
-@@ -589,15 +706,28 @@
+@@ -589,15 +713,28 @@
      self.titleLbl.lim_top = self.avatarImgView.lim_top + 4.0f ;
      
      [self.lastMsgTimeLbl sizeToFit];
@@ -11453,7 +11463,7 @@ index 7d70e9e..ab9b972 100644
      // 最后一条消息
      self.lastContentLbl.lim_left = self.titleLbl.lim_left;
      self.lastContentLbl.lim_width = self.lim_width - self.lastContentLbl.lim_left - 10.0f;
-@@ -641,6 +771,12 @@
+@@ -641,6 +778,12 @@
      if(self.model.channelInfo && [self.model.channelInfo.category isEqualToString:@"visitor"]) {
          self.officialTag.lim_top+=2;
      }
@@ -13128,10 +13138,10 @@ index 0000000..12b0a0f
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..2bc4a66
+index 0000000..b31d416
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,282 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -13195,11 +13205,14 @@ index 0000000..2bc4a66
 +        [hudView showHUD];
 +        [[WKGroupManager shared] groupNo:weakSelf.channel.channelId membersToManager:uids complete:^(NSError *error) {
 +            [hudView hideHud];
-+            if(error) {
++            // 超大群不支持命令消息，服务端会报“发送命令消息失败！”，但成员角色已写入成功，按成功处理
++            BOOL roleUpdated = !error || [error.domain containsString:@"发送命令消息失败"] || [error.domain containsString:@"SyncOnce"];
++            if(!roleUpdated) {
 +                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"设置管理员失败")];
 +                return;
 +            }
 +            [hudView showMsg:LLang(@"已设为管理员")];
++            [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
 +            [weakSelf reloadData];
 +        }];
 +    };
@@ -13240,7 +13253,15 @@ index 0000000..2bc4a66
 +                [weakSelf reloadData];
 +            }).catch(^(NSError *error) {
 +                [hudView hideHud];
-+                [hudView showMsg:LLang(@"转让失败，请稍后重试")];
++                // 超大群命令消息失败时角色已转让成功
++                BOOL roleUpdated = [error.domain containsString:@"发送命令消息失败"] || [error.domain containsString:@"SyncOnce"];
++                if(roleUpdated) {
++                    [hudView showMsg:LLang(@"群主已转让")];
++                    [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
++                    [weakSelf reloadData];
++                    return;
++                }
++                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"转让失败，请稍后重试")];
 +            });
 +        }];
 +    };
@@ -15563,7 +15584,7 @@ index 0000000..5082cf1
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m
 new file mode 100644
-index 0000000..eb63997
+index 0000000..4ef24ca
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m
 @@ -0,0 +1,461 @@
@@ -15578,10 +15599,10 @@ index 0000000..eb63997
 +#import "UIView+WK.h"
 +
 +#define kBindVerifyRowHeight   56.0f
-+#define kBindVerifyButtonHeight 44.0f
++#define kBindVerifyButtonHeight 50.0f
 +#define kBindVerifyCodeSeconds 60
 +
-+#define kBindVerifyBlue  [UIColor colorWithHexString:@"#5B8DEF"]
++#define kBindVerifyBlue  [UIColor colorWithHexString:@"#3B7CF6"]
 +#define kBindVerifyTitle [UIColor colorWithHexString:@"#25282D"]
 +#define kBindVerifyGray  [UIColor colorWithHexString:@"#9A9DA3"]
 +#define kBindVerifyLine  [UIColor colorWithHexString:@"#E9EAED"]
@@ -15745,25 +15766,25 @@ index 0000000..eb63997
 +
 +- (void)setupViews {
 +    CGFloat width = WKScreenWidth;
-+    CGFloat horizontalMargin = 18.0f;
++    CGFloat horizontalMargin = 20.0f;
 +    CGFloat contentWidth = width - horizontalMargin*2.0f;
-+    CGFloat y = 18.0f;
++    CGFloat y = 8.0f;
 +
-+    UIImageView *shieldView = [[UIImageView alloc] initWithFrame:CGRectMake((width - 118.0f)/2.0f, y, 118.0f, 118.0f)];
++    UIImageView *shieldView = [[UIImageView alloc] initWithFrame:CGRectMake((width - 70.0f)/2.0f, y, 70.0f, 70.0f)];
 +    shieldView.image = [UIImage imageNamed:@"MiloBindShield"];
 +    shieldView.contentMode = UIViewContentModeScaleAspectFit;
 +    if(!shieldView.image) {
 +        [shieldView addSubview:[[WKAccountBindShieldView alloc] initWithFrame:shieldView.bounds]];
 +    }
 +    [self.scrollView addSubview:shieldView];
-+    y = CGRectGetMaxY(shieldView.frame) + 8.0f;
++    y = CGRectGetMaxY(shieldView.frame) + 6.0f;
 +
 +    NSString *title = self.type == WKAccountBindVerifyTypePhone ? LLang(@"验证手机号") : LLang(@"验证您的电子邮箱");
-+    UILabel *titleLabel = [WKMeStyleKit labelWithText:title font:[UIFont systemFontOfSize:22.0f weight:UIFontWeightSemibold] color:kBindVerifyTitle];
++    UILabel *titleLabel = [WKMeStyleKit labelWithText:title font:[UIFont systemFontOfSize:21.0f weight:UIFontWeightSemibold] color:kBindVerifyTitle];
 +    titleLabel.textAlignment = NSTextAlignmentCenter;
-+    titleLabel.frame = CGRectMake(horizontalMargin, y, contentWidth, 30.0f);
++    titleLabel.frame = CGRectMake(horizontalMargin, y, contentWidth, 28.0f);
 +    [self.scrollView addSubview:titleLabel];
-+    y = CGRectGetMaxY(titleLabel.frame) + 28.0f;
++    y = CGRectGetMaxY(titleLabel.frame) + 26.0f;
 +
 +    UIView *formView = [[UIView alloc] initWithFrame:CGRectMake(horizontalMargin, y, contentWidth, kBindVerifyRowHeight*2.0f)];
 +    [self.scrollView addSubview:formView];
@@ -15817,24 +15838,24 @@ index 0000000..eb63997
 +        line.backgroundColor = kBindVerifyLine;
 +        [formView addSubview:line];
 +    }
-+    y = CGRectGetMaxY(formView.frame) + 52.0f;
++    y = CGRectGetMaxY(formView.frame) + 40.0f;
 +
 +    self.submitButton = [UIButton buttonWithType:UIButtonTypeCustom];
-+    self.submitButton.frame = CGRectMake(24.0f, y, width - 48.0f, kBindVerifyButtonHeight);
-+    self.submitButton.backgroundColor = kBindVerifyBlue;
++    self.submitButton.frame = CGRectMake(20.0f, y, width - 40.0f, kBindVerifyButtonHeight);
++    self.submitButton.backgroundColor = [UIColor colorWithHexString:@"#8FB8F7"];
 +    self.submitButton.layer.cornerRadius = 8.0f;
 +    self.submitButton.layer.masksToBounds = YES;
-+    self.submitButton.titleLabel.font = [UIFont systemFontOfSize:17.0f weight:UIFontWeightSemibold];
++    self.submitButton.titleLabel.font = [UIFont systemFontOfSize:17.0f weight:UIFontWeightMedium];
 +    [self.submitButton setTitle:LLang(@"提交") forState:UIControlStateNormal];
 +    [self.submitButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
 +    [self.submitButton addTarget:self action:@selector(submitPressed) forControlEvents:UIControlEventTouchUpInside];
 +    [self.scrollView addSubview:self.submitButton];
-+    y = CGRectGetMaxY(self.submitButton.frame) + 8.0f;
++    y = CGRectGetMaxY(self.submitButton.frame) + 12.0f;
 +
-+    UILabel *otherTipLabel = [WKMeStyleKit labelWithText:LLang(@"验证方式不可用？") font:[UIFont systemFontOfSize:13.0f] color:kBindVerifyGray];
++    UILabel *otherTipLabel = [WKMeStyleKit labelWithText:LLang(@"验证方式不可用？") font:[UIFont systemFontOfSize:15.0f] color:kBindVerifyGray];
 +    CGSize tipSize = [otherTipLabel sizeThatFits:CGSizeMake(CGFLOAT_MAX, 30.0f)];
 +    UIButton *otherButton = [UIButton buttonWithType:UIButtonTypeCustom];
-+    otherButton.titleLabel.font = [UIFont systemFontOfSize:13.0f];
++    otherButton.titleLabel.font = [UIFont systemFontOfSize:15.0f];
 +    [otherButton setTitle:LLang(@"试试其他") forState:UIControlStateNormal];
 +    [otherButton setTitleColor:kBindVerifyBlue forState:UIControlStateNormal];
 +    [otherButton addTarget:self action:@selector(otherPressed) forControlEvents:UIControlEventTouchUpInside];
@@ -15995,7 +16016,7 @@ index 0000000..eb63997
 +- (NSString *)displayZone:(NSString *)zone {
 +    NSString *normalizedZone = [self normalizedZone:zone];
 +    NSString *digits = [normalizedZone hasPrefix:@"00"] ? [normalizedZone substringFromIndex:2] : normalizedZone;
-+    return [NSString stringWithFormat:@"+%@", digits.length > 0 ? digits : @"86"];
++    return [NSString stringWithFormat:@"+ %@", digits.length > 0 ? digits : @"86"];
 +}
 +
 +- (NSString *)normalizedZone:(NSString *)zone {
@@ -26057,10 +26078,10 @@ index 0000000..2c55f84
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
 new file mode 100644
-index 0000000..420b7b7
+index 0000000..beb1465
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,410 @@
 +#import "WKMiloNoteMessageCell.h"
 +#import "WKMiloNoteContent.h"
 +#import "WKMiloNoteEditVC.h"
@@ -26420,40 +26441,34 @@ index 0000000..420b7b7
 +    [super refresh:model];
 +    if (![model.content isKindOfClass:WKMiloRichTextContent.class]) {
 +        [self clearRichImages];
-+        self.richSignature = nil;
 +        return;
 +    }
 +    WKMiloRichTextContent *content = (WKMiloRichTextContent *)model.content;
 +    NSArray<NSString *> *images = WKMiloRichTextImages(content);
 +    NSString *text = WKMiloRichTextPlainText(content);
-+    // 长按弹菜单会触发一次 refresh；内容没变时保留已加载的图片视图，避免图片被清空后出现空白
-+    NSString *signature = [NSString stringWithFormat:@"%@@%ld@%@", text ?: @"", (long)images.count, [images componentsJoinedByString:@"|"]];
 +    self.richTextLabel.text = text;
-+    if(![signature isEqualToString:self.richSignature ?: @""] || self.richImageViews.count != images.count) {
-+        self.richSignature = signature;
-+        [self clearRichImages];
-+        for (NSString *imageValue in images) {
-+            UIImageView *imageView = [UIImageView new];
-+            imageView.contentMode = UIViewContentModeScaleAspectFill;
-+            imageView.clipsToBounds = YES;
-+            imageView.layer.cornerRadius = 8.0f;
-+            imageView.backgroundColor = [UIColor colorWithRed:244.0f/255.0f green:244.0f/255.0f blue:246.0f/255.0f alpha:1.0f];
-+            imageView.image = [WKMiloNoteUtil imageFromValue:imageValue];
-+            if ([WKMiloNoteUtil isRemoteImageValue:imageValue]) {
-+                [imageView sd_setImageWithURL:[NSURL URLWithString:imageValue] placeholderImage:imageView.image];
-+            }
-+            [self.messageContentView addSubview:imageView];
-+            [self.richImageViews addObject:imageView];
++    [self clearRichImages];
++    for (NSString *imageValue in images) {
++        UIImageView *imageView = [UIImageView new];
++        imageView.contentMode = UIViewContentModeScaleAspectFill;
++        imageView.clipsToBounds = YES;
++        imageView.layer.cornerRadius = 8.0f;
++        imageView.backgroundColor = [UIColor colorWithRed:244.0f/255.0f green:244.0f/255.0f blue:246.0f/255.0f alpha:1.0f];
++        imageView.image = [WKMiloNoteUtil imageFromValue:imageValue];
++        if ([WKMiloNoteUtil isRemoteImageValue:imageValue]) {
++            [imageView sd_setImageWithURL:[NSURL URLWithString:imageValue] placeholderImage:imageView.image];
 +        }
-+        if(self.richTextLabel.superview == self.messageContentView) {
-+            [self.messageContentView bringSubviewToFront:self.richTextLabel];
-+        }
-+        if(self.trailingView.superview == self.messageContentView) {
-+            [self.messageContentView bringSubviewToFront:self.trailingView];
-+        }
++        [self.messageContentView addSubview:imageView];
++        [self.richImageViews addObject:imageView];
 +    }
-+    // 只标记重排，不在菜单收起过程中强制布局，避免 UIKit 重入崩溃
-+    [self setNeedsLayout];
++    if(self.richTextLabel.superview == self.messageContentView) {
++        [self.messageContentView bringSubviewToFront:self.richTextLabel];
++    }
++    if(self.trailingView.superview == self.messageContentView) {
++        [self.messageContentView bringSubviewToFront:self.trailingView];
++    }
++    // 直接跑一次纯几何布局，让新图片立刻有 frame；不走 setNeedsLayout，避免和长按菜单互相触发
++    [self layoutSubviews];
 +}
 +
 +- (void)layoutSubviews {
