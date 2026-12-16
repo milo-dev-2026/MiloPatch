@@ -33401,7 +33401,7 @@ diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceMan
 new file mode 100644
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
-@@ -0,0 +1,741 @@
+@@ -0,0 +1,745 @@
 +#import "WKMiloVoiceManager.h"
 +#import "WKMiloCallRecordContent.h"
 +#import <WuKongBase/WuKongBase.h>
@@ -33894,16 +33894,20 @@ new file mode 100644
 +    // 安卓统一 RTC 信令（livekit.rtc.p2p.*），与 v21 安卓包保持一致
 +    if ([cmd hasPrefix:@"livekit.rtc.p2p."]) {
 +        NSString *fromUID = [self rtcString:param[@"from_uid"]];
++        // 安卓的 accept/refuse/cancel/hangup 只带 uid，不带 from_uid，这里统一兜底
++        if (fromUID.length == 0) fromUID = [self rtcString:param[@"uid"]];
++        if ([fromUID isEqualToString:[self currentUID]]) fromUID = [self rtcString:param[@"channel_id"]];
 +        NSString *roomID = [self rtcString:param[@"room_id"]];
-+        if (fromUID.length == 0 || roomID.length == 0) return;
-+        if ([fromUID isEqualToString:[self currentUID]]) return;
++        if (roomID.length == 0) return;
 +        __weak typeof(self) weakSelf = self;
 +        dispatch_async(dispatch_get_main_queue(), ^{
 +            if ([cmd isEqualToString:@"livekit.rtc.p2p.invoke"]) {
++                if (fromUID.length == 0 || [fromUID isEqualToString:[self currentUID]]) return;
 +                [weakSelf handleInvokeFrom:fromUID callID:roomID param:param];
 +                return;
 +            }
-+            if (![weakSelf.callID isEqualToString:roomID] || ![weakSelf.peerUID isEqualToString:fromUID]) return;
++            // 状态类信令以 room_id 为准（每次通话唯一），避免 uid 字段差异导致挂断/拒接丢失
++            if (![weakSelf.callID isEqualToString:roomID]) return;
 +            if ([cmd isEqualToString:@"livekit.rtc.p2p.accept"]) {
 +                [weakSelf markAccepted];
 +            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.refuse"]) {
