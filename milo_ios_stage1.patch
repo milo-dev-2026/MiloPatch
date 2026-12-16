@@ -13138,10 +13138,10 @@ index 0000000..12b0a0f
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..b31d416
+index 0000000..7c94e34
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,339 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -13212,6 +13212,52 @@ index 0000000..b31d416
 +                return;
 +            }
 +            [hudView showMsg:LLang(@"已设为管理员")];
++            [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
++            [weakSelf reloadData];
++        }];
++    };
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++}
++
++// 选择管理员后取消管理员身份
++- (void)removeManagerPressed {
++    NSString *uid = [WKApp shared].loginInfo.uid ?: @"";
++    NSMutableArray<NSString *> *hidden = [NSMutableArray array];
++    if(uid.length > 0) {
++        [hidden addObject:uid];
++    }
++    NSInteger managerCount = 0;
++    for (WKChannelMember *member in [[WKSDK shared].channelManager getMembersWithChannel:self.channel]) {
++        if(member.role == WKMemberRoleCommon && member.memberUid.length > 0) {
++            [hidden addObject:member.memberUid];
++        }else if(member.memberUid.length > 0) {
++            managerCount++;
++        }
++    }
++    if(managerCount == 0) {
++        [self.view showHUDWithHide:LLang(@"当前没有管理员")];
++        return;
++    }
++    WKMemberListVC *vc = [WKMemberListVC new];
++    vc.channel = self.channel;
++    vc.edit = YES;
++    vc.hiddenUsers = hidden;
++    __weak typeof(self) weakSelf = self;
++    vc.onFinishedSelect = ^(NSArray<NSString *> *uids) {
++        if(uids.count == 0) {
++            return;
++        }
++        [[WKNavigationManager shared] popViewControllerAnimated:YES];
++        UIView *hudView = [WKNavigationManager shared].topViewController.view;
++        [hudView showHUD];
++        [[WKGroupManager shared] groupNo:weakSelf.channel.channelId managersToMember:uids complete:^(NSError *error) {
++            [hudView hideHud];
++            BOOL roleUpdated = !error || [error.domain containsString:@"发送命令消息失败"] || [error.domain containsString:@"SyncOnce"];
++            if(!roleUpdated) {
++                [hudView showMsg:error.domain.length > 0 ? error.domain : LLang(@"取消管理员失败")];
++                return;
++            }
++            [hudView showMsg:LLang(@"已取消管理员")];
 +            [[WKGroupManager shared] syncGroupInfo:weakSelf.channel.channelId complete:nil];
 +            [weakSelf reloadData];
 +        }];
@@ -13301,6 +13347,17 @@ index 0000000..b31d416
 +                @"cellHeight":@(56.0f),
 +                @"onClick":^{
 +                    [weakSelf addManagerPressed];
++                }
++            }];
++            [memberItems addObject:@{
++                @"class":WKLabelItemModel.class,
++                @"label":LLang(@"取消管理员"),
++                @"value":@"",
++                @"showBottomLine":@(YES),
++                @"showTopLine":@(NO),
++                @"cellHeight":@(56.0f),
++                @"onClick":^{
++                    [weakSelf removeManagerPressed];
 +                }
 +            }];
 +            [memberItems addObject:@{
@@ -15214,10 +15271,10 @@ index 0000000..78307fe
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVC.m
 new file mode 100644
-index 0000000..fe8f897
+index 0000000..bfe0423
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVC.m
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,347 @@
 +//
 +//  WKAccountBindVC.m
 +//  WuKongBase
@@ -15343,6 +15400,21 @@ index 0000000..fe8f897
 +#pragma mark - 发送验证码并换绑
 +
 +- (void)showAccountInputForType:(WKAccountBindType)type {
++    BOOL isPhone = type == WKAccountBindTypePhone;
++    // 直接进入与设计图一致的验证页：手机号/邮箱 + 验证码在同一页，省掉中间的输入页
++    NSString *currentZone = [self loginExtraValueForKey:@"zone"];
++    WKAccountBindVerifyType verifyType = isPhone ? WKAccountBindVerifyTypePhone : WKAccountBindVerifyTypeEmail;
++    WKAccountBindVerifyVC *verifyVC = [[WKAccountBindVerifyVC alloc] initWithType:verifyType account:@"" zone:isPhone ? (currentZone.length > 0 ? currentZone : @"0086") : @""];
++    verifyVC.editableAccount = YES;
++    __weak typeof(self) weakSelf = self;
++    verifyVC.onOtherVerification = ^{
++        [[WKNavigationManager shared] popViewControllerAnimated:NO];
++        [weakSelf showAccountInputForType:(isPhone ? WKAccountBindTypeEmail : WKAccountBindTypePhone)];
++    };
++    [[WKNavigationManager shared] pushViewController:verifyVC animated:YES];
++}
++
++- (void)legacyShowAccountInputForType:(WKAccountBindType)type {
 +    BOOL isPhone = type == WKAccountBindTypePhone;
 +    NSString *title = isPhone ? LLang(@"更换手机号码") : LLang(@"更换电子邮箱");
 +
@@ -15552,10 +15624,10 @@ index 0000000..fe8f897
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.h
 new file mode 100644
-index 0000000..5082cf1
+index 0000000..17c3401
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.h
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,29 @@
 +//
 +//  WKAccountBindVerifyVC.h
 +//  WuKongBase
@@ -15574,6 +15646,9 @@ index 0000000..5082cf1
 +
 +@interface WKAccountBindVerifyVC : WKBaseVC
 +
++/// 直接在本页输入新号码（合并“输入新号码 + 验证码”两步）
++@property(nonatomic,assign) BOOL editableAccount;
++
 +/// 点击「试试其他」，由账号绑定页切换另一种换绑类型
 +@property(nonatomic,copy,nullable) void (^onOtherVerification)(void);
 +
@@ -15584,10 +15659,10 @@ index 0000000..5082cf1
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m
 new file mode 100644
-index 0000000..4ef24ca
+index 0000000..9844e69
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountBindVerifyVC.m
-@@ -0,0 +1,461 @@
+@@ -0,0 +1,493 @@
 +//
 +//  WKAccountBindVerifyVC.m
 +//  WuKongBase
@@ -15707,6 +15782,7 @@ index 0000000..4ef24ca
 +@property(nonatomic,strong) UIButton *submitButton;
 +@property(nonatomic,strong) UIButton *zoneButton;
 +@property(nonatomic,strong) UILabel *accountLabel;
++@property(nonatomic,strong) UITextField *accountField;
 +@property(nonatomic,strong,nullable) NSTimer *countdownTimer;
 +@property(nonatomic,assign) NSInteger countdown;
 +@property(nonatomic,assign) BOOL sending;
@@ -15806,10 +15882,24 @@ index 0000000..4ef24ca
 +        [self updateZoneTitle];
 +    }
 +
-+    self.accountLabel = [WKMeStyleKit labelWithText:[self maskedAccount] font:[UIFont systemFontOfSize:16.0f] color:kBindVerifyTitle];
++    self.accountLabel = [WKMeStyleKit labelWithText:[self maskedAccount] font:[UIFont systemFontOfSize:17.0f] color:kBindVerifyTitle];
 +    self.accountLabel.frame = CGRectMake(accountLeft, 0.0f, MAX(contentWidth - accountLeft, 0.0f), kBindVerifyRowHeight);
 +    self.accountLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
 +    [formView addSubview:self.accountLabel];
++
++    if(self.editableAccount) {
++        self.accountLabel.hidden = YES;
++        self.accountField = [[UITextField alloc] initWithFrame:CGRectMake(accountLeft, 0.0f, MAX(contentWidth - accountLeft, 0.0f), kBindVerifyRowHeight)];
++        self.accountField.font = [UIFont systemFontOfSize:17.0f];
++        self.accountField.textColor = kBindVerifyTitle;
++        self.accountField.keyboardType = self.type == WKAccountBindVerifyTypePhone ? UIKeyboardTypePhonePad : UIKeyboardTypeEmailAddress;
++        self.accountField.autocorrectionType = UITextAutocorrectionTypeNo;
++        self.accountField.autocapitalizationType = UITextAutocapitalizationTypeNone;
++        self.accountField.clearButtonMode = UITextFieldViewModeWhileEditing;
++        NSString *placeholder = self.type == WKAccountBindVerifyTypePhone ? LLang(@"请输入新手机号码") : LLang(@"请输入新邮箱地址");
++        self.accountField.attributedPlaceholder = [[NSAttributedString alloc] initWithString:placeholder attributes:@{NSForegroundColorAttributeName:[UIColor colorWithHexString:@"#C4C6CB"]}];
++        [formView addSubview:self.accountField];
++    }
 +
 +    UILabel *codeTitleLabel = [WKMeStyleKit labelWithText:LLang(@"验证码") font:[UIFont systemFontOfSize:16.0f] color:kBindVerifyTitle];
 +    codeTitleLabel.frame = CGRectMake(0.0f, kBindVerifyRowHeight, 72.0f, kBindVerifyRowHeight);
@@ -15872,8 +15962,20 @@ index 0000000..4ef24ca
 +
 +#pragma mark - 验证码
 +
++- (NSString *)currentAccount {
++    if(self.editableAccount) {
++        return [self.accountField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] ?: @"";
++    }
++    return self.account ?: @"";
++}
++
 +- (void)sendCode {
 +    if(self.sending || self.countdown > 0 || self.submitting) {
++        return;
++    }
++    NSString *account = [self currentAccount];
++    if(account.length == 0) {
++        [self.view showHUDWithHide:self.type == WKAccountBindVerifyTypePhone ? LLang(@"请输入新手机号码") : LLang(@"请输入新邮箱地址")];
 +        return;
 +    }
 +    self.sending = YES;
@@ -15883,10 +15985,10 @@ index 0000000..4ef24ca
 +    NSDictionary *params;
 +    if(self.type == WKAccountBindVerifyTypePhone) {
 +        path = @"user/sms/change_phone";
-+        params = @{@"newPhone":self.account ?: @"", @"zone":self.zone ?: @"0086"};
++        params = @{@"newPhone":account, @"zone":self.zone ?: @"0086"};
 +    } else {
 +        path = @"user/email/change_email";
-+        params = @{@"newEmail":self.account ?: @""};
++        params = @{@"newEmail":account};
 +    }
 +    __weak typeof(self) weakSelf = self;
 +    [[WKAPIClient sharedClient] POST:path parameters:params].then(^{
@@ -15931,6 +16033,11 @@ index 0000000..4ef24ca
 +    if(self.submitting) {
 +        return;
 +    }
++    NSString *account = [self currentAccount];
++    if(account.length == 0) {
++        [self.view showHUDWithHide:self.type == WKAccountBindVerifyTypePhone ? LLang(@"请输入新手机号码") : LLang(@"请输入新邮箱地址")];
++        return;
++    }
 +    NSString *code = [self.codeField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 +    if(code.length == 0) {
 +        [self.view showHUDWithHide:LLang(@"请输入验证码")];
@@ -15945,19 +16052,19 @@ index 0000000..4ef24ca
 +    NSDictionary *params;
 +    if(self.type == WKAccountBindVerifyTypePhone) {
 +        path = @"user/change_phone";
-+        params = @{@"newPhone":self.account ?: @"", @"zone":self.zone ?: @"0086", @"code":code};
++        params = @{@"newPhone":account, @"zone":self.zone ?: @"0086", @"code":code};
 +    } else {
 +        path = @"user/change_email";
-+        params = @{@"newEmail":self.account ?: @"", @"code":code};
++        params = @{@"newEmail":account, @"code":code};
 +    }
 +    __weak typeof(self) weakSelf = self;
 +    [[WKAPIClient sharedClient] PUT:path parameters:params].then(^{
 +        [weakSelf.view hideHud];
 +        if(weakSelf.type == WKAccountBindVerifyTypePhone) {
-+            [WKApp shared].loginInfo.extra[@"phone"] = weakSelf.account ?: @"";
++            [WKApp shared].loginInfo.extra[@"phone"] = account;
 +            [WKApp shared].loginInfo.extra[@"zone"] = weakSelf.zone ?: @"0086";
 +        } else {
-+            [WKApp shared].loginInfo.extra[@"email"] = weakSelf.account ?: @"";
++            [WKApp shared].loginInfo.extra[@"email"] = account;
 +        }
 +        [[WKApp shared].loginInfo save];
 +        [weakSelf.view showHUDWithHide:LLang(@"换绑成功")];
@@ -26078,10 +26185,10 @@ index 0000000..2c55f84
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
 new file mode 100644
-index 0000000..beb1465
+index 0000000..79f96f2
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
-@@ -0,0 +1,410 @@
+@@ -0,0 +1,422 @@
 +#import "WKMiloNoteMessageCell.h"
 +#import "WKMiloNoteContent.h"
 +#import "WKMiloNoteEditVC.h"
@@ -26381,6 +26488,7 @@ index 0000000..beb1465
 +@property(nonatomic,strong) UILabel *richTextLabel;
 +@property(nonatomic,strong) NSMutableArray<UIImageView *> *richImageViews;
 +@property(nonatomic,copy) NSString *richSignature;
++@property(nonatomic,assign) BOOL refreshingRich;
 +@end
 +
 +@implementation WKMiloRichTextMessageCell
@@ -26438,9 +26546,15 @@ index 0000000..beb1465
 +}
 +
 +- (void)refresh:(WKMessageModel *)model {
++    // 防止 refresh -> 布局 -> refresh 的递归（曾导致栈溢出闪退）
++    if(self.refreshingRich) {
++        return;
++    }
++    self.refreshingRich = YES;
 +    [super refresh:model];
 +    if (![model.content isKindOfClass:WKMiloRichTextContent.class]) {
 +        [self clearRichImages];
++        self.refreshingRich = NO;
 +        return;
 +    }
 +    WKMiloRichTextContent *content = (WKMiloRichTextContent *)model.content;
@@ -26467,12 +26581,17 @@ index 0000000..beb1465
 +    if(self.trailingView.superview == self.messageContentView) {
 +        [self.messageContentView bringSubviewToFront:self.trailingView];
 +    }
-+    // 直接跑一次纯几何布局，让新图片立刻有 frame；不走 setNeedsLayout，避免和长按菜单互相触发
-+    [self layoutSubviews];
++    // 只做几何布局，不再递归触发 layoutSubviews
++    [self layoutRichContent];
++    self.refreshingRich = NO;
 +}
 +
 +- (void)layoutSubviews {
 +    [super layoutSubviews];
++    [self layoutRichContent];
++}
++
++- (void)layoutRichContent {
 +    CGFloat width = self.messageContentView.lim_width;
 +    CGFloat top = 8.0f;
 +    for (UIImageView *imageView in self.richImageViews) {
