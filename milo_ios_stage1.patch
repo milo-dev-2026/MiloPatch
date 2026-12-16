@@ -16679,10 +16679,10 @@ index 0000000..a38a4b7
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountOperationVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountOperationVC.m
 new file mode 100644
-index 0000000..0c8162a
+index 0000000..c5478cf
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountOperationVC.m
-@@ -0,0 +1,288 @@
+@@ -0,0 +1,282 @@
 +//
 +//  WKAccountOperationVC.m
 +//  WuKongBase
@@ -16768,12 +16768,6 @@ index 0000000..0c8162a
 +                @"desc":LLang(@"关闭设备锁保护"),
 +                @"symbol":@"iphone",
 +                @"type":@(WKAccountOperationTypeRemoveDeviceLock),
-+            },
-+            @{
-+                @"title":LLang(@"注销账号"),
-+                @"desc":LLang(@"注销当前账号"),
-+                @"symbol":@"xmark.circle.fill",
-+                @"type":@(WKAccountOperationTypeDestroyAccount),
 +            },
 +            @{
 +                @"title":LLang(@"解散群"),
@@ -16995,10 +16989,10 @@ index 0000000..0482d63
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityListVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityListVC.m
 new file mode 100644
-index 0000000..487b4a3
+index 0000000..ba69f48
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAccountSecurityListVC.m
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,202 @@
 +//
 +//  WKAccountSecurityListVC.m
 +//  WuKongBase
@@ -17114,11 +17108,8 @@ index 0000000..487b4a3
 +    [self.scrollView addSubview:descLbl];
 +    y = CGRectGetMaxY(descLbl.frame) + kAccSecRowSpacing;
 +
-+    // 注销账号沿用项目已有的账号操作及注销流程
-+    UIView *destroyCard = [WKMeStyleKit cardViewWithFrame:CGRectMake(kAccSecCardMargin, y, cardWidth, kAccSecRowHeight)];
-+    [self.scrollView addSubview:destroyCard];
-+    [self addRowInCard:destroyCard title:LLang(@"注销账号") value:nil tag:WKAccountSecurityRowTypeDestroyAccount];
-+    y = CGRectGetMaxY(destroyCard.frame) + kAccSecDescMargin;
++    // 注销账号：服务端 /v1/user/sms/destroy 未实现，内测阶段先隐藏入口，避免点进去报错
++    y = CGRectGetMaxY(descLbl.frame) + kAccSecDescMargin;
 +
 +    self.scrollView.contentSize = CGSizeMake(contentWidth, MAX(y, self.scrollView.lim_height));
 +}
