@@ -13138,10 +13138,10 @@ index 0000000..12b0a0f
 +NS_ASSUME_NONNULL_END
 ﻿diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
 new file mode 100644
-index 0000000..4469a0c
+index 0000000..90801e1
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKGroupManageVC.m
-@@ -0,0 +1,567 @@
+@@ -0,0 +1,573 @@
 +//
 +//  WKGroupManageVC.m
 +//  WuKongBase
@@ -13459,19 +13459,30 @@ index 0000000..4469a0c
 +}
 +
 +// 超大群不支持命令消息，服务端会返回“发送命令消息失败”，但角色其实已经改好，这里以实际成员角色为准
-+- (BOOL)roleDidChange:(NSArray<NSString*>*)uids toManager:(BOOL)toManager {
-+    NSArray<WKChannelMember*> *members = [[WKSDK shared].channelManager getMembersWithChannel:self.channel];
-+    if(members.count == 0) {
++// 超大群不支持命令消息：服务端返回“发送命令消息失败”，但数据其实已改，这里直接查服务端成员列表确认
++- (void)requestMemberRoles:(void(^)(NSDictionary<NSString*, NSNumber*> *roles))complete {
++    [[WKGroupManager shared] searchMembers:self.channel keyword:@"" page:1 limit:1000 requestStrategy:WKRequestStrategyOnlyNetwork complete:^(WKChannelMemberCacheType cacheType, NSArray<WKChannelMember*> *members) {
++        NSMutableDictionary<NSString*, NSNumber*> *roles = [NSMutableDictionary dictionary];
++        for (WKChannelMember *member in members) {
++            if(member.memberUid.length > 0) {
++                roles[member.memberUid] = @(member.role);
++            }
++        }
++        if(members.count > 0) {
++            [[WKSDK shared].channelManager addOrUpdateMembers:members];
++        }
++        if(complete) {
++            complete(roles);
++        }
++    }];
++}
++
++- (BOOL)roles:(NSDictionary<NSString*, NSNumber*>*)roles match:(NSArray<NSString*>*)uids toManager:(BOOL)toManager {
++    if(roles.count == 0) {
 +        return NO;
 +    }
-+    NSMutableDictionary<NSString*, NSNumber*> *roleMap = [NSMutableDictionary dictionary];
-+    for (WKChannelMember *member in members) {
-+        if(member.memberUid.length > 0) {
-+            roleMap[member.memberUid] = @(member.role);
-+        }
-+    }
 +    for (NSString *uid in uids) {
-+        NSNumber *role = roleMap[uid];
++        NSNumber *role = roles[uid];
 +        if(!role) {
 +            return NO;
 +        }
@@ -13485,19 +13496,12 @@ index 0000000..4469a0c
 +    return YES;
 +}
 +
-+- (BOOL)membersRemoved:(NSArray<NSString*>*)uids {
-+    NSArray<WKChannelMember*> *members = [[WKSDK shared].channelManager getMembersWithChannel:self.channel];
-+    if(members.count == 0) {
++- (BOOL)roles:(NSDictionary<NSString*, NSNumber*>*)roles removed:(NSArray<NSString*>*)uids {
++    if(roles.count == 0) {
 +        return NO;
 +    }
-+    NSMutableSet<NSString*> *ids = [NSMutableSet set];
-+    for (WKChannelMember *member in members) {
-+        if(member.memberUid.length > 0) {
-+            [ids addObject:member.memberUid];
-+        }
-+    }
 +    for (NSString *uid in uids) {
-+        if([ids containsObject:uid]) {
++        if(roles[uid]) {
 +            return NO;
 +        }
 +    }
@@ -13520,10 +13524,10 @@ index 0000000..4469a0c
 +                [hudView showMsg:error.domain];
 +                return;
 +            }
-+            // 角色可能已生效，同步成员后按实际角色判断
-+            [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable syncError) {
++            // 角色可能已生效，直接查服务端成员列表按实际角色判断
++            [weakSelf requestMemberRoles:^(NSDictionary<NSString*, NSNumber*> *roles) {
 +                [hudView hideHud];
-+                if([weakSelf roleDidChange:uids toManager:YES]) {
++                if([weakSelf roles:roles match:uids toManager:YES]) {
 +                    [hudView showMsg:LLang(@"设置成功")];
 +                    [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +                    [weakSelf reloadData];
@@ -13536,8 +13540,8 @@ index 0000000..4469a0c
 +        [hudView hideHud];
 +        [hudView showMsg:LLang(@"设置成功")];
 +        [[WKNavigationManager shared] popViewControllerAnimated:YES];
-+        // 同步群成员，让角色标签及时更新
-+        [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable error) {
++        // 超大群不支持成员同步，这里直接拉一次服务端成员列表刷新角色标签
++        [weakSelf requestMemberRoles:^(NSDictionary<NSString*, NSNumber*> *roles) {
 +            [weakSelf reloadData];
 +        }];
 +    }];
@@ -13554,9 +13558,9 @@ index 0000000..4469a0c
 +                [hudView showMsg:error.domain];
 +                return;
 +            }
-+            [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable syncError) {
++            [weakSelf requestMemberRoles:^(NSDictionary<NSString*, NSNumber*> *roles) {
 +                [hudView hideHud];
-+                if([weakSelf roleDidChange:uids toManager:NO]) {
++                if([weakSelf roles:roles match:uids toManager:NO]) {
 +                    [hudView showMsg:LLang(@"已取消管理员")];
 +                    [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +                    [weakSelf reloadData];
@@ -13569,7 +13573,7 @@ index 0000000..4469a0c
 +        [hudView hideHud];
 +        [hudView showMsg:LLang(@"已取消管理员")];
 +        [[WKNavigationManager shared] popViewControllerAnimated:YES];
-+        [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable error) {
++        [weakSelf requestMemberRoles:^(NSDictionary<NSString*, NSNumber*> *roles) {
 +            [weakSelf reloadData];
 +        }];
 +    }];
@@ -13606,9 +13610,9 @@ index 0000000..4469a0c
 +                    [hudView showMsg:error.domain];
 +                    return;
 +                }
-+                [[WKGroupManager shared] syncMemebers:weakSelf.channel.channelId complete:^(NSInteger syncMemberCount, NSError * _Nullable syncError) {
++                [weakSelf requestMemberRoles:^(NSDictionary<NSString*, NSNumber*> *roles) {
 +                    [hudView hideHud];
-+                    if([weakSelf membersRemoved:uids]) {
++                    if([weakSelf roles:roles removed:uids]) {
 +                        [[WKNavigationManager shared] popViewControllerAnimated:YES];
 +                        [weakSelf reloadData];
 +                    }else {
@@ -13619,7 +13623,9 @@ index 0000000..4469a0c
 +            }
 +            [hudView hideHud];
 +            [[WKNavigationManager shared] popViewControllerAnimated:YES];
-+            [weakSelf reloadData];
++            [weakSelf requestMemberRoles:^(NSDictionary<NSString*, NSNumber*> *roles) {
++                [weakSelf reloadData];
++            }];
 +        }];
 +    };
 +    [self pushMemberPicker:vc title:LLang(@"移出成员")];
