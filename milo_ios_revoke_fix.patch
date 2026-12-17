@@ -1,0 +1,75 @@
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
+index 5cea127..a8646d9 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
+@@ -262,16 +262,59 @@ bool needRemind = false; // 是否需要提醒
+         messageId =  [formatter unsignedLongLongValue];
+         revokeMessage = [[WKMessageDB shared] getMessageWithMessageId:messageId];
+     }
++    // MILO_REVOKE_FALLBACK(20261218)：扩展同步无法携带 message_id，
++    // 这里按 client_msg_no 兜底查找，并直接本地置撤回，避免整条指令被丢弃
++    if(!revokeMessage && param[@"client_msg_no"] && [param[@"client_msg_no"] isKindOfClass:[NSString class]] && [param[@"client_msg_no"] length]>0) {
++        revokeMessage = [[WKMessageDB shared] getMessageWithClientMsgNo:param[@"client_msg_no"]];
++    }
+    if(revokeMessage) {
++       NSString *revoker = param[@"revoker"] ?: @"";
++       [[WKMessageDB shared] updateMessageRevoke:true revoker:revoker clientMsgNo:revokeMessage.clientMsgNo];
++       revokeMessage.remoteExtra.revoke = true;
++       if(revoker.length>0) {
++           revokeMessage.remoteExtra.revoker = revoker;
++       }
++       [[WKSDK shared].chatManager callMessageUpdateDelegate:revokeMessage];
+        if(![[WKChannelSettingManager shared] revokeRemind:revokeMessage.channel]) {
+            [[WKMessageManager shared] deleteMessages:@[[[WKMessageModel alloc] initWithMessage:revokeMessage]]]; // 如果设置了不撤回不提醒则直接删除消息
+-       }else{
+-           [[WKSDK shared].chatManager syncMessageExtra:revokeMessage.channel complete:nil];
+        }
+    }
+     
+ }
+ 
++// MILO_READ_CMD(20261218)：已读回执（服务端下发 messageRead，param.message_ids）
++-(void) handleMessageReadCMD:(NSDictionary*)param {
++    if(![param isKindOfClass:[NSDictionary class]]) {
++        return;
++    }
++    NSArray *ids = param[@"message_ids"];
++    if(![ids isKindOfClass:[NSArray class]] || ids.count==0) {
++        return;
++    }
++    NSMutableArray<NSNumber*> *messageIDs = [NSMutableArray array];
++    for(id v in ids) {
++        unsigned long long mid = 0;
++        if([v respondsToSelector:@selector(unsignedLongLongValue)]) {
++            mid = [v unsignedLongLongValue];
++        }else if([v isKindOfClass:[NSString class]]) {
++            mid = strtoull([(NSString*)v UTF8String], NULL, 0);
++        }
++        if(mid>0) {
++            [messageIDs addObject:@(mid)];
++        }
++    }
++    if(messageIDs.count==0) {
++        return;
++    }
++    NSArray<WKMessage*> *messages = [[WKMessageDB shared] getMessagesWithMessageIDs:messageIDs];
++    for(WKMessage *message in messages) {
++        if(message.remoteExtra.readedCount <= 0) {
++            message.remoteExtra.readedCount = 1;
++        }
++        [[WKSDK shared].chatManager callMessageUpdateDelegate:message];
++    }
++}
++
+ // 处理群更新事件
+ -(void) handleCMD:(WKMessage*)message {
+     
+@@ -355,6 +398,8 @@ bool needRemind = false; // 是否需要提醒
+         
+     }else if([cmd isEqualToString:WKCMDMessageRevoke]) { // 消息撤回
+         [self handleMessageRevokeCMD:param];
++    }else if([cmd isEqualToString:@"messageRead"]) { // 已读回执（Milo 自建，param.message_ids）
++        [self handleMessageReadCMD:param];
+     }else if([cmd isEqualToString:WKCMDSyncMessageExtra]) { // 同步消息扩展数据
+         
+         WKChannel *channel = [[WKChannel alloc] initWith:param[@"channel_id"] channelType:[param[@"channel_type"] intValue]];
