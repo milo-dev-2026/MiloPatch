@@ -1,0 +1,211 @@
+diff --git a/MiloShare/PrivacyInfo.xcprivacy b/MiloShare/PrivacyInfo.xcprivacy
+new file mode 100644
+index 0000000..04b44fb
+--- /dev/null
++++ b/MiloShare/PrivacyInfo.xcprivacy
+@@ -0,0 +1,47 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>NSPrivacyTracking</key>
++	<false/>
++	<key>NSPrivacyTrackingDomains</key>
++	<array/>
++	<key>NSPrivacyCollectedDataTypes</key>
++	<array/>
++	<key>NSPrivacyAccessedAPITypes</key>
++	<array>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>CA92.1</string>
++			</array>
++		</dict>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>C617.1</string>
++			</array>
++		</dict>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>35F9.1</string>
++			</array>
++		</dict>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>E174.1</string>
++			</array>
++		</dict>
++	</array>
++</dict>
++</plist>
+diff --git a/TangSengDaoDao/Info.plist b/TangSengDaoDao/Info.plist
+index 7e35dab..d9a5744 100644
+--- a/TangSengDaoDao/Info.plist
++++ b/TangSengDaoDao/Info.plist
+@@ -3,7 +3,7 @@
+ <plist version="1.0">
+ <dict>
+ 	<key>CFBundleDevelopmentRegion</key>
+-	<string>china</string>
++	<string>zh_CN</string>
+ 	<key>CFBundleDisplayName</key>
+ 	<string>Milo</string>
+ 	<key>CFBundleExecutable</key>
+@@ -73,13 +73,6 @@
+ 	<key>NSPhotoLibraryAddUsageDescription</key>
+ 	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
+ 	<key>NSPhotoLibraryUsageDescription</key>
+-	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
+-	<key>Privacy - Photo Library Additions Usage Description
+-        
+-        
+-        Privacy - Photo Library Additions Usage Description
+-        
+-    </key>
+ 	<string>“Milo”需要您的同意,才能访问相册﻿﻿，用于聊天图片的发送</string>
+ 	<key>UIBackgroundModes</key>
+ 	<array>
+@@ -94,7 +87,7 @@
+ 	<string>Main</string>
+ 	<key>UIRequiredDeviceCapabilities</key>
+ 	<array>
+-		<string>armv7</string>
++		<string>arm64</string>
+ 	</array>
+ 	<key>UIStatusBarStyle</key>
+ 	<string>UIStatusBarStyleDefault</string>
+diff --git a/TangSengDaoDao/PrivacyInfo.xcprivacy b/TangSengDaoDao/PrivacyInfo.xcprivacy
+new file mode 100644
+index 0000000..04b44fb
+--- /dev/null
++++ b/TangSengDaoDao/PrivacyInfo.xcprivacy
+@@ -0,0 +1,47 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>NSPrivacyTracking</key>
++	<false/>
++	<key>NSPrivacyTrackingDomains</key>
++	<array/>
++	<key>NSPrivacyCollectedDataTypes</key>
++	<array/>
++	<key>NSPrivacyAccessedAPITypes</key>
++	<array>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>CA92.1</string>
++			</array>
++		</dict>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>C617.1</string>
++			</array>
++		</dict>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>35F9.1</string>
++			</array>
++		</dict>
++		<dict>
++			<key>NSPrivacyAccessedAPIType</key>
++			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
++			<key>NSPrivacyAccessedAPITypeReasons</key>
++			<array>
++				<string>E174.1</string>
++			</array>
++		</dict>
++	</array>
++</dict>
++</plist>
+diff --git a/TangSengDaoDaoiOS.xcodeproj/project.pbxproj b/TangSengDaoDaoiOS.xcodeproj/project.pbxproj
+index 359804d..48f195e 100644
+--- a/TangSengDaoDaoiOS.xcodeproj/project.pbxproj
++++ b/TangSengDaoDaoiOS.xcodeproj/project.pbxproj
+@@ -16,7 +16,6 @@
+ 		7130BFE124C6832F00B9E04B /* NotificationContent.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 7130BFD224C6832F00B9E04B /* NotificationContent.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+ 		7132A15C240AB4B8007F9BE2 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 7132A15B240AB4B8007F9BE2 /* libc++.tbd */; };
+ 		7132A163240ABB92007F9BE2 /* libc.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 7132A162240ABB92007F9BE2 /* libc.tbd */; };
+-		7191FCB323A6139A00FFFDC1 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 7191FCB223A6139A00FFFDC1 /* README.md */; };
+ 		719FDA5D2595FBFC000C25D6 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 719FDA5F2595FBFC000C25D6 /* Localizable.strings */; };
+ 		71C88A0726CA06E4000A42EE /* SELUpdateAlert.m in Sources */ = {isa = PBXBuildFile; fileRef = 71C88A0426CA06E4000A42EE /* SELUpdateAlert.m */; };
+ 		71C88A0826CA06E4000A42EE /* SELUpdateAlertConst.m in Sources */ = {isa = PBXBuildFile; fileRef = 71C88A0526CA06E4000A42EE /* SELUpdateAlertConst.m */; };
+@@ -39,8 +38,8 @@
+ 		71D6961323926E3700D092BA /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 71D6961123926E3700D092BA /* LaunchScreen.storyboard */; };
+ 		71D6961623926E3700D092BA /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 71D6961523926E3700D092BA /* main.m */; };
+ 		71DB3FA6239B5DE700181E94 /* WKMainTabController.m in Sources */ = {isa = PBXBuildFile; fileRef = 71DB3FA5239B5DE700181E94 /* WKMainTabController.m */; };
+-		71F7E3DC2A47F66900E8D20D /* QUESTION.md in Resources */ = {isa = PBXBuildFile; fileRef = 71F7E3DB2A47F66900E8D20D /* QUESTION.md */; };
+ 		EE1BF60007AE888BBCD21EE8 /* Pods_TangSengDaoDaoiOSBase_TangSengDaoDaoiOS.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5CA0841FAD4ACC73F9DC603F /* Pods_TangSengDaoDaoiOSBase_TangSengDaoDaoiOS.framework */; };
++		A1B2C3D4E5F60718293A4B5D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXContainerItemProxy section */
+@@ -94,6 +93,7 @@
+ 		7130BFDE24C6832F00B9E04B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+ 		7132A15B240AB4B8007F9BE2 /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
+ 		7132A162240ABB92007F9BE2 /* libc.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libc.tbd; path = usr/lib/libc.tbd; sourceTree = SDKROOT; };
++		A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+ 		7191FCB223A6139A00FFFDC1 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+ 		719FDA5E2595FBFC000C25D6 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+ 		719FDA602595FC2C000C25D6 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+@@ -278,6 +278,7 @@
+ 				71D6960F23926E3700D092BA /* Assets.xcassets */,
+ 				71D6961123926E3700D092BA /* LaunchScreen.storyboard */,
+ 				71D6961423926E3700D092BA /* Info.plist */,
++				A1B2C3D4E5F60718293A4B5C /* PrivacyInfo.xcprivacy */,
+ 				71D6961523926E3700D092BA /* main.m */,
+ 				71DB3FA4239B5DE700181E94 /* WKMainTabController.h */,
+ 				71DB3FA5239B5DE700181E94 /* WKMainTabController.m */,
+@@ -420,9 +421,8 @@
+ 			files = (
+ 				71D6961323926E3700D092BA /* LaunchScreen.storyboard in Resources */,
+ 				719FDA5D2595FBFC000C25D6 /* Localizable.strings in Resources */,
+-				71F7E3DC2A47F66900E8D20D /* QUESTION.md in Resources */,
+ 				71D6961023926E3700D092BA /* Assets.xcassets in Resources */,
+-				7191FCB323A6139A00FFFDC1 /* README.md in Resources */,
++				A1B2C3D4E5F60718293A4B5D /* PrivacyInfo.xcprivacy in Resources */,
+ 				71D6960E23926E3600D092BA /* Main.storyboard in Resources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+diff --git a/milo_share_target.rb b/milo_share_target.rb
+index b8f229f..7d069be 100644
+--- a/milo_share_target.rb
++++ b/milo_share_target.rb
+@@ -29,12 +29,14 @@ share = project.new_target(:app_extension, 'MiloShare', :ios, '13.0')
+ group = project.main_group.new_group('MiloShare', 'MiloShare')
+ source = group.new_file('MiloShareViewController.m')
+ group.new_file('Info.plist')
++privacy = group.new_file('PrivacyInfo.xcprivacy')
++share.resources_build_phase.add_file_reference(privacy)
+ share.source_build_phase.add_file_reference(source)
+ share.build_configurations.each do |config|
+   config.build_settings['INFOPLIST_FILE'] = 'MiloShare/Info.plist'
+   config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.milo.im.MiloShare'
+   config.build_settings['PRODUCT_NAME'] = 'MiloShare'
+-  config.build_settings['TARGETED_DEVICE_FAMILY'] = '1,2'
++  config.build_settings['TARGETED_DEVICE_FAMILY'] = '1'
+   config.build_settings['SKIP_INSTALL'] = 'YES'
+   config.build_settings['CLANG_ENABLE_MODULES'] = 'YES'
+ end
