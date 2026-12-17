@@ -47,6 +47,11 @@ jobs:
           cd tsdd
           python3 "$GITHUB_WORKSPACE/milo_patch_revoke_read.py"
 
+      - name: Patch conversation full sync
+        run: |
+          cd tsdd
+          python3 "$GITHUB_WORKSPACE/milo_patch_conv_fullsync.py"
+
       - name: Fetch AMap iOS SDK
         run: |
           curl -fSL http://101.35.120.27:8090/sdk/amap.zip -o /tmp/amap.zip
