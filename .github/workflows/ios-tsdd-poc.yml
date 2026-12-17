@@ -42,6 +42,11 @@ jobs:
           cd tsdd
           python3 "$GITHUB_WORKSPACE/milo_patch_unread.py"
 
+      - name: Patch revoke & read receipt
+        run: |
+          cd tsdd
+          python3 "$GITHUB_WORKSPACE/milo_patch_revoke_read.py"
+
       - name: Fetch AMap iOS SDK
         run: |
           curl -fSL http://101.35.120.27:8090/sdk/amap.zip -o /tmp/amap.zip
@@ -89,8 +94,8 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$PWD/dd" \
-            MARKETING_VERSION=2.4.23 \
-            CURRENT_PROJECT_VERSION=202612170001 \
+            MARKETING_VERSION=2.4.24 \
+            CURRENT_PROJECT_VERSION=202612180001 \
             IPHONEOS_DEPLOYMENT_TARGET=13.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
