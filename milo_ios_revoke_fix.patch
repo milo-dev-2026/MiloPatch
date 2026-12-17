@@ -1,8 +1,8 @@
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
-index 5cea127..a8646d9 100644
+index 5cea127..04813ce 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
-@@ -262,16 +262,59 @@ bool needRemind = false; // 是否需要提醒
+@@ -262,16 +262,69 @@ bool needRemind = false; // 是否需要提醒
          messageId =  [formatter unsignedLongLongValue];
          revokeMessage = [[WKMessageDB shared] getMessageWithMessageId:messageId];
      }
@@ -53,18 +53,28 @@ index 5cea127..a8646d9 100644
 +        return;
 +    }
 +    NSArray<WKMessage*> *messages = [[WKMessageDB shared] getMessagesWithMessageIDs:messageIDs];
++    NSMutableArray<WKMessageExtra*> *extras = [NSMutableArray array];
 +    for(WKMessage *message in messages) {
 +        if(message.remoteExtra.readedCount <= 0) {
 +            message.remoteExtra.readedCount = 1;
 +        }
++        message.remoteExtra.messageID = message.messageId;
++        message.remoteExtra.messageSeq = message.messageSeq;
++        message.remoteExtra.channelID = message.channel.channelId;
++        message.remoteExtra.channelType = message.channel.channelType;
++        [extras addObject:message.remoteExtra];
 +        [[WKSDK shared].chatManager callMessageUpdateDelegate:message];
++    }
++    // 落库，避免退出重进后回退成单钩
++    if(extras.count>0) {
++        [[WKMessageExtraDB shared] addOrUpdateMessageExtras:extras];
 +    }
 +}
 +
  // 处理群更新事件
  -(void) handleCMD:(WKMessage*)message {
      
-@@ -355,6 +398,8 @@ bool needRemind = false; // 是否需要提醒
+@@ -355,6 +408,8 @@ bool needRemind = false; // 是否需要提醒
          
      }else if([cmd isEqualToString:WKCMDMessageRevoke]) { // 消息撤回
          [self handleMessageRevokeCMD:param];
