@@ -33,6 +33,7 @@ jobs:
           git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
           git apply --binary "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
           git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_compliance.patch"
+          git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_revoke_fix.patch"
           git apply --binary "$GITHUB_WORKSPACE/milo_ios_compliance.patch"
           cp "$GITHUB_WORKSPACE/milo_ios_assets/AppIcon.png" TangSengDaoDao/Assets.xcassets/AppIcon.appiconset/logox1024.png
           cp "$GITHUB_WORKSPACE/milo_ios_assets/LaunchScreen.png" TangSengDaoDao/Assets.xcassets/launch.imageset/launch@3x.png
