@@ -32,6 +32,8 @@ jobs:
           cd tsdd
           git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
           git apply --binary "$GITHUB_WORKSPACE/milo_ios_stage1.patch"
+          git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_compliance.patch"
+          git apply --binary "$GITHUB_WORKSPACE/milo_ios_compliance.patch"
           cp "$GITHUB_WORKSPACE/milo_ios_assets/AppIcon.png" TangSengDaoDao/Assets.xcassets/AppIcon.appiconset/logox1024.png
           cp "$GITHUB_WORKSPACE/milo_ios_assets/LaunchScreen.png" TangSengDaoDao/Assets.xcassets/launch.imageset/launch@3x.png
 
@@ -82,8 +84,8 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$PWD/dd" \
-            MARKETING_VERSION=2.4.22 \
-            CURRENT_PROJECT_VERSION=$(date +%Y%m%d%H%M) \
+            MARKETING_VERSION=2.4.23 \
+            CURRENT_PROJECT_VERSION=202612170001 \
             IPHONEOS_DEPLOYMENT_TARGET=13.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
