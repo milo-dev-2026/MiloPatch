@@ -9,8 +9,8 @@ jobs:
     timeout-minutes: 120
     env:
       # 版本号唯一来源：产物文件名、Info.plist、扩展 Info.plist 全部取自这里
-      MILO_MARKETING_VERSION: '2.4.27'
-      MILO_BUILD_NUMBER: '202612190001'
+      MILO_MARKETING_VERSION: '2.4.28'
+      MILO_BUILD_NUMBER: '202612190002'
       MILO_OFFICIAL_URL: 'http://101.35.120.27:8080/'
       # 服务端切到 HTTPS 域名后改为 '1'，即启用严格 ATS
       MILO_ATS_STRICT: '0'
