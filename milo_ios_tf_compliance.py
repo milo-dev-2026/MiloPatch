@@ -28,7 +28,7 @@ ENTITLEMENTS = os.path.join(ROOT, 'TangSengDaoDao', 'TangSengDaoDao.entitlements
 APP_DELEGATE = os.path.join(ROOT, 'TangSengDaoDao', 'AppDelegate.m')
 ABOUT_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m')
 
-MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.27').strip()
+MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.28').strip()
 BUILD_NUMBER = os.environ.get('MILO_BUILD_NUMBER', '').strip() or datetime.datetime.utcnow().strftime('%Y%m%d%H%M')
 ATS_STRICT = os.environ.get('MILO_ATS_STRICT', '0').strip() == '1'
 
@@ -150,6 +150,69 @@ if os.path.exists(ENTITLEMENTS):
     print('剩余: %s' % (list(ent.keys()) or '空'))
 else:
     errors.append('缺少 entitlements 文件')
+
+# ---------------------------------------------------------------- 7. 登录错误提示友好化
+step('登录错误提示友好化（原始 JSON → 中文提示）')
+HUD_SRC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Services/Category/UIView+WKCommon.m')
+MILO_FRIENDLY = '''static NSString *MiloFriendlyError(NSString *text) {
+    if (![text isKindOfClass:[NSString class]] || text.length == 0) {
+        return @"操作失败，请稍后重试";
+    }
+    NSString *t = text;
+    // 服务端错误体为原始 JSON 时，取出 msg 字段并还原 \\uXXXX 转义
+    if ([t hasPrefix:@"{"]) {
+        NSData *d = [t dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *j = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+        if ([j isKindOfClass:[NSDictionary class]]) {
+            id m = j[@"msg"] ?: j[@"message"];
+            if ([m isKindOfClass:[NSString class]] && [m length] > 0) {
+                t = m;
+            }
+        }
+    }
+    if ([t containsString:@"临时锁定"] || [t containsString:@"频繁"] || [t containsString:@"请求过于"]) {
+        return @"操作过于频繁，请稍后再试";
+    }
+    return t;
+}
+
+'''
+src = read(HUD_SRC)
+if src is not None:
+    if 'MiloFriendlyError' in src:
+        print('错误文案转换已存在（跳过）')
+    else:
+        anchor = '-(void) switchHUDError:(NSString*)text {'
+        if anchor in src:
+            src = src.replace(anchor, MILO_FRIENDLY + anchor +
+                              '\n    text = MiloFriendlyError(text);', 1)
+            write(HUD_SRC, src)
+            print('已在 switchHUDError: 注入中文错误文案转换')
+        else:
+            errors.append('UIView+WKCommon.m 未找到 switchHUDError:')
+
+# ---------------------------------------------------------------- 8. 登录防连击
+step('登录按钮防连击（3 秒节流，避免瞬间打满失败次数被锁）')
+LOGIN_VC = os.path.join(ROOT, 'Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginVC.m')
+src = read(LOGIN_VC)
+if src is not None:
+    if 'miloLoginThrottle' in src:
+        print('登录节流已存在（跳过）')
+    else:
+        anchor = 'self.loginView.onLogin = ^(NSString * _Nonnull mobile, NSString * _Nonnull password,NSString *country) {'
+        if anchor in src:
+            src = src.replace(
+                anchor,
+                anchor + '\n'
+                '        static NSTimeInterval miloLoginThrottle = 0;\n'
+                '        NSTimeInterval miloLoginNow = [[NSDate date] timeIntervalSince1970];\n'
+                '        if (miloLoginNow - miloLoginThrottle < 3.0) { return; }\n'
+                '        miloLoginThrottle = miloLoginNow;',
+                1)
+            write(LOGIN_VC, src)
+            print('已注入 3 秒登录节流')
+        else:
+            errors.append('WKLoginVC.m 未找到 onLogin 代码块')
 
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
