@@ -7,6 +7,13 @@ jobs:
   build:
     runs-on: macos-26-intel
     timeout-minutes: 120
+    env:
+      # 版本号唯一来源：产物文件名、Info.plist、扩展 Info.plist 全部取自这里
+      MILO_MARKETING_VERSION: '2.4.27'
+      MILO_BUILD_NUMBER: '202612190001'
+      MILO_OFFICIAL_URL: 'http://101.35.120.27:8080/'
+      # 服务端切到 HTTPS 域名后改为 '1'，即启用严格 ATS
+      MILO_ATS_STRICT: '0'
     steps:
       - name: Checkout Milo build files
         uses: actions/checkout@v4
@@ -53,6 +60,11 @@ jobs:
         run: |
           cd tsdd
           python3 "$GITHUB_WORKSPACE/milo_patch_conv_fullsync.py"
+
+      - name: Apply TestFlight compliance patch
+        run: |
+          cd tsdd
+          python3 "$GITHUB_WORKSPACE/milo_ios_tf_compliance.py"
 
       - name: Fetch AMap iOS SDK
         run: |
@@ -104,8 +116,8 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$PWD/dd" \
-            MARKETING_VERSION=2.4.27 \
-            CURRENT_PROJECT_VERSION=202612180002 \
+            MARKETING_VERSION="$MILO_MARKETING_VERSION" \
+            CURRENT_PROJECT_VERSION="$MILO_BUILD_NUMBER" \
             IPHONEOS_DEPLOYMENT_TARGET=13.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -127,21 +139,33 @@ jobs:
           ls -la "$APP" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" "$APP/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" "$APP/Info.plist" || true
+          # 版本号与构建号强制对齐（Info.plist 里有静态值，必须覆盖才能与文件名一致）
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MILO_MARKETING_VERSION" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $MILO_BUILD_NUMBER" "$APP/Info.plist"
+          for P in "$APP"/PlugIns/*.appex/Info.plist; do
+            [ -f "$P" ] || continue
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MILO_MARKETING_VERSION" "$P" || true
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $MILO_BUILD_NUMBER" "$P" || true
+          done
           # MILO_LIGHT_MODE_APP force light appearance again
           /usr/libexec/PlistBuddy -c "Delete :UIUserInterfaceStyle" "$APP/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Add :UIUserInterfaceStyle string Light" "$APP/Info.plist" || true
+          IPA="Milo-${MILO_MARKETING_VERSION}-b${MILO_BUILD_NUMBER}-unsigned.ipa"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
-          zip -qry MiloTsdd-unsigned.ipa Payload
-          ls -lh MiloTsdd-unsigned.ipa
+          zip -qry "$IPA" Payload
+          ls -lh "$IPA"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "Payload/$(basename "$APP")/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "Payload/$(basename "$APP")/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :ITSAppUsesNonExemptEncryption" "Payload/$(basename "$APP")/Info.plist"
 
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MiloTsdd-unsigned
+          name: Milo-unsigned-${{ env.MILO_MARKETING_VERSION }}-${{ env.MILO_BUILD_NUMBER }}
           path: |
-            tsdd/out/MiloTsdd-unsigned.ipa
+            tsdd/out/*.ipa
             tsdd/build.log
           if-no-files-found: warn
