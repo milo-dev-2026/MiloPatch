@@ -193,26 +193,25 @@ if src is not None:
 
 # ---------------------------------------------------------------- 8. 登录防连击
 step('登录按钮防连击（3 秒节流，避免瞬间打满失败次数被锁）')
-LOGIN_VC = os.path.join(ROOT, 'Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginVC.m')
-src = read(LOGIN_VC)
+# 注意：本项目已用自定义登录视图重写登录流程（onContinue/onLogin 已不存在），
+# 节流点取实际发请求的 -[WKLoginView loginBtnPressed]
+LOGIN_VIEW = os.path.join(ROOT, 'Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginView.m')
+src = read(LOGIN_VIEW)
 if src is not None:
     if 'miloLoginThrottle' in src:
         print('登录节流已存在（跳过）')
     else:
-        anchor = 'self.loginView.onLogin = ^(NSString * _Nonnull mobile, NSString * _Nonnull password,NSString *country) {'
-        if anchor in src:
-            src = src.replace(
-                anchor,
-                anchor + '\n'
-                '        static NSTimeInterval miloLoginThrottle = 0;\n'
-                '        NSTimeInterval miloLoginNow = [[NSDate date] timeIntervalSince1970];\n'
-                '        if (miloLoginNow - miloLoginThrottle < 3.0) { return; }\n'
-                '        miloLoginThrottle = miloLoginNow;',
-                1)
-            write(LOGIN_VC, src)
-            print('已注入 3 秒登录节流')
+        m = re.search(r'-\s*\(void\)\s*loginBtnPressed\s*\{', src)
+        if m:
+            src = src[:m.end()] + (
+                '\n    static NSTimeInterval miloLoginThrottle = 0;'
+                '\n    NSTimeInterval miloLoginNow = [[NSDate date] timeIntervalSince1970];'
+                '\n    if (miloLoginNow - miloLoginThrottle < 3.0) { return; }'
+                '\n    miloLoginThrottle = miloLoginNow;') + src[m.end():]
+            write(LOGIN_VIEW, src)
+            print('已注入 3 秒登录节流（WKLoginView.loginBtnPressed）')
         else:
-            errors.append('WKLoginVC.m 未找到 onLogin 代码块')
+            errors.append('WKLoginView.m 未找到 loginBtnPressed 方法')
 
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
