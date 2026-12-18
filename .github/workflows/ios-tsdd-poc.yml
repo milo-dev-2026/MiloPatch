@@ -75,6 +75,9 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" TangSengDaoDao/Info.plist || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" TangSengDaoDao/Info.plist || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleName Milo" TangSengDaoDao/Info.plist || true
+          # MILO_LIGHT_MODE_SRC force light appearance
+          /usr/libexec/PlistBuddy -c "Delete :UIUserInterfaceStyle" TangSengDaoDao/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :UIUserInterfaceStyle string Light" TangSengDaoDao/Info.plist || true
 
       - name: Add Milo share extension target
         run: |
@@ -101,8 +104,8 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$PWD/dd" \
-            MARKETING_VERSION=2.4.24 \
-            CURRENT_PROJECT_VERSION=202612180001 \
+            MARKETING_VERSION=2.4.27 \
+            CURRENT_PROJECT_VERSION=202612180002 \
             IPHONEOS_DEPLOYMENT_TARGET=13.0 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -124,6 +127,9 @@ jobs:
           ls -la "$APP" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Milo" "$APP/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.milo.im" "$APP/Info.plist" || true
+          # MILO_LIGHT_MODE_APP force light appearance again
+          /usr/libexec/PlistBuddy -c "Delete :UIUserInterfaceStyle" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Add :UIUserInterfaceStyle string Light" "$APP/Info.plist" || true
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
