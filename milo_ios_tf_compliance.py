@@ -28,7 +28,7 @@ ENTITLEMENTS = os.path.join(ROOT, 'TangSengDaoDao', 'TangSengDaoDao.entitlements
 APP_DELEGATE = os.path.join(ROOT, 'TangSengDaoDao', 'AppDelegate.m')
 ABOUT_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m')
 
-MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.30').strip()
+MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.31').strip()
 BUILD_NUMBER = os.environ.get('MILO_BUILD_NUMBER', '').strip() or datetime.datetime.utcnow().strftime('%Y%m%d%H%M')
 ATS_STRICT = os.environ.get('MILO_ATS_STRICT', '0').strip() == '1'
 
@@ -234,6 +234,25 @@ else:
             print('已是 %s（跳过）' % API_HOST)
         else:
             errors.append('AppDelegate.m 未找到 SERVER_IP 定义')
+
+# ---------------------------------------------------------------- 10. 上传与媒体走直连
+MEDIA_BASE = os.environ.get('MILO_MEDIA_BASE', '').strip()
+step('上传/媒体走直连（绕开 Cloudflare 隧道的高延迟）')
+if not MEDIA_BASE:
+    print('MILO_MEDIA_BASE 未设置，跳过')
+else:
+    API_CLIENT = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAPIClient.m')
+    src = read(API_CLIENT)
+    if src is not None:
+        old = 'NSString *base = [WKApp shared].config.fileBaseUrl;'
+        n = src.count(old)
+        if n:
+            src = src.replace(old,
+                              'NSString *base = @"%s"; // 媒体/上传走直连，避免隧道高延迟' % MEDIA_BASE)
+            write(API_CLIENT, src)
+            print('已替换 %d 处 fileBaseUrl -> %s' % (n, MEDIA_BASE))
+        else:
+            print('未找到 fileBaseUrl 用法（可能已替换）')
 
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
