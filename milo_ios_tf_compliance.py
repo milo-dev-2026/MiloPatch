@@ -28,7 +28,7 @@ ENTITLEMENTS = os.path.join(ROOT, 'TangSengDaoDao', 'TangSengDaoDao.entitlements
 APP_DELEGATE = os.path.join(ROOT, 'TangSengDaoDao', 'AppDelegate.m')
 ABOUT_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m')
 
-MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.28').strip()
+MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.29').strip()
 BUILD_NUMBER = os.environ.get('MILO_BUILD_NUMBER', '').strip() or datetime.datetime.utcnow().strftime('%Y%m%d%H%M')
 ATS_STRICT = os.environ.get('MILO_ATS_STRICT', '0').strip() == '1'
 
@@ -212,6 +212,28 @@ if src is not None:
             print('已注入 3 秒登录节流（WKLoginView.loginBtnPressed）')
         else:
             errors.append('WKLoginView.m 未找到 loginBtnPressed 方法')
+
+# ---------------------------------------------------------------- 9. 切 HTTPS 域名
+API_HOST = os.environ.get('MILO_API_HOST', '').strip()
+step('服务端地址切换为 HTTPS 域名')
+if not API_HOST:
+    print('MILO_API_HOST 未设置，跳过（保持 http://IP:8090）')
+else:
+    src = read(APP_DELEGATE)
+    if src is not None:
+        if 'MILO_API_HOST' not in src and ('#define SERVER_IP @"101.35.120.27:8090"' in src
+                                          or '#define SERVER_IP @"%s"' % API_HOST in src):
+            src = src.replace('#define SERVER_IP @"101.35.120.27:8090"',
+                              '#define SERVER_IP @"%s"' % API_HOST)
+            if '#define HTTPS_ON false' in src:
+                src = src.replace('#define HTTPS_ON false',
+                                  '#define HTTPS_ON true // 合规：全程 HTTPS，API 走 Cloudflare')
+            write(APP_DELEGATE, src)
+            print('SERVER_IP -> %s，HTTPS_ON -> true' % API_HOST)
+        elif '#define SERVER_IP @"%s"' % API_HOST in src:
+            print('已是 %s（跳过）' % API_HOST)
+        else:
+            errors.append('AppDelegate.m 未找到 SERVER_IP 定义')
 
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
