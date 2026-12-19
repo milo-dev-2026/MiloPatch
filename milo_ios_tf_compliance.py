@@ -28,7 +28,7 @@ ENTITLEMENTS = os.path.join(ROOT, 'TangSengDaoDao', 'TangSengDaoDao.entitlements
 APP_DELEGATE = os.path.join(ROOT, 'TangSengDaoDao', 'AppDelegate.m')
 ABOUT_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m')
 
-MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.29').strip()
+MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.30').strip()
 BUILD_NUMBER = os.environ.get('MILO_BUILD_NUMBER', '').strip() or datetime.datetime.utcnow().strftime('%Y%m%d%H%M')
 ATS_STRICT = os.environ.get('MILO_ATS_STRICT', '0').strip() == '1'
 
