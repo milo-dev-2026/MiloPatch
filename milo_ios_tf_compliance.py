@@ -270,6 +270,227 @@ if src is not None:
     else:
         errors.append('WKLoginView.m 未找到密码读取语句')
 
+# ---------------------------------------------------------------- 12. 直连固定 IP
+step('固定直连地址（API http://101.35.120.27:8090/v1/，IM ws://101.35.120.27:5200）')
+DIRECT_HOST = os.environ.get('MILO_DIRECT_HOST', '101.35.120.27:8090').strip()
+if API_HOST:
+    print('MILO_API_HOST=%s，跳过直连强制' % API_HOST)
+else:
+    src = read(APP_DELEGATE)
+    if src is not None:
+        m = re.search(r'#define\s+SERVER_IP\s+@"([^"]*)"', src)
+        if not m:
+            errors.append('AppDelegate.m 未找到 SERVER_IP 定义')
+        else:
+            if m.group(1) != DIRECT_HOST:
+                src = src[:m.start()] + '#define SERVER_IP @"%s"' % DIRECT_HOST + src[m.end():]
+                print('SERVER_IP %s -> %s' % (m.group(1), DIRECT_HOST))
+            if re.search(r'#define\s+HTTPS_ON\s+false', src):
+                print('HTTPS_ON 已是 false')
+            elif re.search(r'#define\s+HTTPS_ON\s+true', src):
+                src = re.sub(r'#define\s+HTTPS_ON\s+true[^\n]*',
+                             '#define HTTPS_ON false // Milo 直连（HTTP）', src, count=1)
+                print('HTTPS_ON true -> false')
+            else:
+                errors.append('AppDelegate.m 未找到 HTTPS_ON 定义')
+            write(APP_DELEGATE, src)
+            print('直连地址确认：%s / HTTPS_ON=false' % DIRECT_HOST)
+
+# ---------------------------------------------------------------- 13. 固定浅色模式
+step('固定浅色外观（不跟随系统深色模式）')
+src = read(APP_DELEGATE)
+if src is not None:
+    LIGHT_OLD = """    if (@available(iOS 13.0, *)) {
+        if([WKApp shared].config.style == WKSystemStyleDark) {
+            self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        }else{
+            self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+        }
+    }"""
+    LIGHT_NEW = """    // MILO_FORCE_LIGHT: 固定浅色外观，不跟随系统深色模式（深色观感差）
+    if (@available(iOS 13.0, *)) {
+        [WKApp shared].config.style = WKSystemStyleLight;
+        self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    }"""
+    if 'MILO_FORCE_LIGHT' in src:
+        print('已修补（跳过）')
+    elif LIGHT_OLD in src:
+        src = src.replace(LIGHT_OLD, LIGHT_NEW, 1)
+        write(APP_DELEGATE, src)
+        print('已强制浅色：window.overrideUserInterfaceStyle = UIUserInterfaceStyleLight')
+    else:
+        errors.append('AppDelegate.m 未找到外观样式设置块（overrideUserInterfaceStyle）')
+
+# ---------------------------------------------------------------- 14. 会话内消息实时刷新
+step('会话窗口内收到消息实时显示')
+MSGLIST_VIEW = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m')
+src = read(MSGLIST_VIEW)
+if src is not None:
+    if 'MILO_RECV_APPEND' in src:
+        print('已修补（跳过）')
+    else:
+        anchor = ('    WKMessageModel *messageModel = [[WKMessageModel alloc] initWithMessage:message];\n'
+                  '    if([self pullupHasMore]) { // 消息没有完全加载完成')
+        inject = ('    WKMessageModel *messageModel = [[WKMessageModel alloc] initWithMessage:message];\n'
+                  '    // MILO_RECV_APPEND: 收到的消息比已加载的最后一条还新时直接追加。\n'
+                  '    // 否则 pullupHasMore 会一直为真（新消息只更新 lastMessage 不进列表），表现为「退出重进才看到消息」。\n'
+                  '    if(![message isSend] && [self pullupHasMore]) {\n'
+                  '        WKMessageModel *miloLastLoaded = [self.dataProvider lastMessage];\n'
+                  '        if(miloLastLoaded && miloLastLoaded.contentType != WK_TYPING && message.orderSeq > miloLastLoaded.orderSeq) {\n'
+                  '            [self updateLastMsgIfNeed:messageModel];\n'
+                  '            [self.dataProvider addMessage:messageModel];\n'
+                  '            [self.tableView reloadData];\n'
+                  '            if(self.positionAtBottom) {\n'
+                  '                [self scrollToBottom:YES];\n'
+                  '            }\n'
+                  '            return;\n'
+                  '        }\n'
+                  '    }\n'
+                  '    if([self pullupHasMore]) { // 消息没有完全加载完成')
+        if anchor in src:
+            src = src.replace(anchor, inject, 1)
+            write(MSGLIST_VIEW, src)
+            print('已在 WKMessageListView.handleRecvMessage: 追加实时消息')
+        else:
+            errors.append('WKMessageListView.m 未找到 handleRecvMessage: 锚点')
+
+CONV_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKConversationVC.m')
+src = read(CONV_VC)
+if src is not None:
+    if 'MILO_CONV_RECV_REFRESH' in src:
+        print('会话页监听已存在（跳过）')
+    else:
+        proto_old = '@interface WKConversationVC ()<WKChannelManagerDelegate>'
+        proto_new = '@interface WKConversationVC ()<WKChannelManagerDelegate,WKChatManagerDelegate>'
+        if proto_old in src:
+            src = src.replace(proto_old, proto_new, 1)
+        else:
+            errors.append('WKConversationVC.m 未找到 @interface 声明')
+        add_old = ('-(void) addDelegates {\n'
+                   '    [[WKSDK shared].channelManager addDelegate:self]; // 频道数据监听')
+        add_new = ('-(void) addDelegates {\n'
+                   '    [[WKSDK shared].channelManager addDelegate:self]; // 频道数据监听\n'
+                   '    [[WKSDK shared].chatManager addDelegate:self]; // MILO_CONV_RECV_REFRESH: 会话内消息监听')
+        if add_old in src:
+            src = src.replace(add_old, add_new, 1)
+        else:
+            errors.append('WKConversationVC.m 未找到 addDelegates 锚点')
+        rm_old = '    [[WKSDK shared].channelManager removeDelegate:self];'
+        rm_new = ('    [[WKSDK shared].channelManager removeDelegate:self];\n'
+                  '    [[WKSDK shared].chatManager removeDelegate:self];')
+        if rm_old in src:
+            src = src.replace(rm_old, rm_new, 1)
+        handler = ('\n#pragma mark - WKChatManagerDelegate\n\n'
+                   '// MILO_CONV_RECV_REFRESH: 停在本会话页面时收到当前频道消息，主动刷新列表\n'
+                   '- (void)onRecvMessages:(WKMessage*)message left:(NSInteger)left {\n'
+                   '    if(![message.channel isEqual:self.channel]) {\n'
+                   '        return;\n'
+                   '    }\n'
+                   '    dispatch_async(dispatch_get_main_queue(), ^{\n'
+                   '        [self.conversationView.messageListView reloadData];\n'
+                   '    });\n'
+                   '}\n')
+        idx = src.rfind('@end')
+        if idx < 0:
+            errors.append('WKConversationVC.m 未找到 @end')
+        else:
+            src = src[:idx] + handler + '\n' + src[idx:]
+        write(CONV_VC, src)
+        print('已在 WKConversationVC 注册消息监听并刷新列表')
+
+# ---------------------------------------------------------------- 15. 添加好友验证码误校验
+step('添加好友：验证码可选，去掉“验证码不能为空”误报')
+USER_INFO_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserInfoVC.m')
+src = read(USER_INFO_VC)
+if src is not None:
+    if 'MILO_FRIEND_APPLY' in src:
+        print('已修补（跳过）')
+    else:
+        anchor = '[weakSelf.viewModel applyFriend:weakSelf.uid remark:remarkFD.text vercode:self.vercode].then(^{'
+        i = src.find(anchor)
+        if i < 0:
+            errors.append('WKUserInfoVC.m 未找到 applyFriend 调用')
+        else:
+            j = src.find('});', i)
+            if j < 0:
+                errors.append('WKUserInfoVC.m applyFriend 调用结尾未找到')
+            else:
+                NEW_CALL = (
+                    '// MILO_FRIEND_APPLY: 验证码为可选参数，首次进入资料页时资料可能还没拉回来（vercode 为空），\n'
+                    '        // 服务端会回“验证码不能为空”。这里先补拉一次频道资料再用新验证码重试，避免误报。\n'
+                    '        __block BOOL miloVercodeRetried = NO;\n'
+                    '        [weakSelf.viewModel applyFriend:weakSelf.uid remark:remarkFD.text vercode:(weakSelf.vercode ?: @"")].then(^{\n'
+                    '            [weakSelf.view showHUDWithHide:LLang(@"发送成功！")];\n'
+                    '        }).catch(^(NSError *err){\n'
+                    '            NSString *miloErrMsg = err.domain ?: @"";\n'
+                    '            if(!miloVercodeRetried && [miloErrMsg containsString:@"验证码"]) {\n'
+                    '                miloVercodeRetried = YES;\n'
+                    '                [[WKChannelManager shared] fetchChannelInfo:[WKChannel channelID:weakSelf.uid channelType:WK_PERSON]];\n'
+                    '                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{\n'
+                    '                    [weakSelf.viewModel applyFriend:weakSelf.uid remark:remarkFD.text vercode:(weakSelf.vercode ?: @"")].then(^{\n'
+                    '                        [weakSelf.view showHUDWithHide:LLang(@"发送成功！")];\n'
+                    '                    }).catch(^(NSError *err2){\n'
+                    '                        [weakSelf.view showHUDWithHide:err2.domain];\n'
+                    '                    });\n'
+                    '                });\n'
+                    '                return;\n'
+                    '            }\n'
+                    '            [weakSelf.view showHUDWithHide:miloErrMsg];\n'
+                    '        });')
+                src = src[:i] + NEW_CALL + src[j + 3:]
+                write(USER_INFO_VC, src)
+                print('已在 WKUserInfoVC 加入验证码空值重试（不再误报验证码不能为空）')
+
+# ---------------------------------------------------------------- 16. 换头像后刷新
+step('换头像后本地缓存失效并刷新列表')
+AVATAR_UTIL = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Services/Base/WKAvatarUtil.m')
+src = read(AVATAR_UTIL)
+if src is not None:
+    if 'MILO_AVATAR_STAMP' in src:
+        print('头像版本号已存在（跳过）')
+    else:
+        old = ('+(NSString*) getAvatar:(NSString*)uid {\n'
+               '    return [[NSURL URLWithString:[NSString stringWithFormat:@"users/%@/avatar",uid] relativeToURL:[NSURL URLWithString:[WKApp shared].config.apiBaseUrl]] absoluteString];\n'
+               '}')
+        new = ('+(NSString*) getAvatar:(NSString*)uid {\n'
+               '    NSString *miloBase = [[NSURL URLWithString:[NSString stringWithFormat:@"users/%@/avatar",uid] relativeToURL:[NSURL URLWithString:[WKApp shared].config.apiBaseUrl]] absoluteString];\n'
+               '    // MILO_AVATAR_STAMP: 本人头像上传后追加版本号，强制绕过 SDWebImage / NSURLCache 的旧图缓存\n'
+               '    NSString *miloMe = [WKApp shared].loginInfo.uid;\n'
+               '    if(miloMe && uid && [miloMe isEqualToString:uid]) {\n'
+               '        NSString *miloStamp = [[NSUserDefaults standardUserDefaults] objectForKey:@"miloMyAvatarStamp"];\n'
+               '        if(miloStamp.length > 0) {\n'
+               '            return [NSString stringWithFormat:@"%@?v=%@", miloBase, miloStamp];\n'
+               '        }\n'
+               '    }\n'
+               '    return miloBase;\n'
+               '}')
+        if old in src:
+            src = src.replace(old, new, 1)
+            write(AVATAR_UTIL, src)
+            print('已在 WKAvatarUtil 加入头像版本号')
+        else:
+            errors.append('WKAvatarUtil.m 未找到 getAvatar: 方法')
+
+AVATAR_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKMeAvatarVC.m')
+src = read(AVATAR_VC)
+if src is not None:
+    if 'miloMyAvatarStamp' in src:
+        print('头像上传刷新已存在（跳过）')
+    else:
+        anchor = '            [[SDImageCache sharedImageCache] removeImageForKey:[WKAvatarUtil getAvatar:[WKApp shared].loginInfo.uid] withCompletion:nil];'
+        inject = (anchor + '\n'
+                  '            // MILO_AVATAR_STAMP: 记录新版本号 + 清理 URL 缓存，让「我的」等页面立即拉新头像\n'
+                  '            [[NSUserDefaults standardUserDefaults] setObject:[NSString stringWithFormat:@"%.0f", [[NSDate date] timeIntervalSince1970]] forKey:@"miloMyAvatarStamp"];\n'
+                  '            [[NSUserDefaults standardUserDefaults] synchronize];\n'
+                  '            [[SDImageCache sharedImageCache] removeImageForKey:[WKAvatarUtil getAvatar:[WKApp shared].loginInfo.uid] withCompletion:nil];\n'
+                  '            [[NSURLCache sharedURLCache] removeAllCachedResponses];')
+        if anchor in src:
+            src = src.replace(anchor, inject, 1)
+            write(AVATAR_VC, src)
+            print('已在 WKMeAvatarVC 上传成功后升级头像版本号并清缓存')
+        else:
+            errors.append('WKMeAvatarVC.m 未找到头像缓存清理语句')
+
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
 if errors:
