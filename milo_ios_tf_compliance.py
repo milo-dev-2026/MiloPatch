@@ -701,6 +701,41 @@ if src is not None and 'MILO_AVATAR_TICK_SET' not in src:
     else:
         errors.append('AppDelegate.m 未找到 handlePendingShare 锚点（头像版本号）')
 
+# ---------------------------------------------------------------- 20. 通话记录改文本
+step('通话记录改用文本消息（9989 在会话中渲染为空白色块）')
+src = read(VOICE_MGR)
+if src is not None:
+    if 'MILO_CALL_TEXT' in src:
+        print('已修补（跳过）')
+    else:
+        rec_old = ('    WKMiloCallRecordContent *record = [WKMiloCallRecordContent new];\n'
+                   '    record.content = @{@"call_type": @(0), @"result_type": @(resultType), @"second": @(second)};\n'
+                   '    [[WKSDK shared].chatManager sendMessage:record channel:[WKChannel personWithChannelID:peer]];')
+        rec_new = ('    // MILO_CALL_TEXT: 9989 通话记录消息在会话里只渲染出空白色块，\n'
+                   '    // 改用文本消息落记录，覆盖 未接听 / 忙线 / 已取消 / 已拒绝 / 通话时长 多种状态。\n'
+                   '    NSString *miloTip = status;\n'
+                   '    if ([status hasPrefix:@"已结束"]) {\n'
+                   '        NSString *miloDur = [status stringByReplacingOccurrencesOfString:@"已结束" withString:@""];\n'
+                   '        miloDur = [miloDur stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];\n'
+                   '        miloTip = [NSString stringWithFormat:@"通话时长 %@", miloDur.length > 0 ? miloDur : @"00:00"];\n'
+                   '    } else if ([status containsString:@"未接听"]) {\n'
+                   '        miloTip = @"未接听";\n'
+                   '    } else if ([status containsString:@"忙线"]) {\n'
+                   '        miloTip = @"对方忙线";\n'
+                   '    } else if ([status containsString:@"已取消"]) {\n'
+                   '        miloTip = @"已取消";\n'
+                   '    } else if ([status containsString:@"已拒绝"]) {\n'
+                   '        miloTip = @"对方已拒绝";\n'
+                   '    }\n'
+                   '    WKTextContent *miloRecord = [[WKTextContent alloc] initWithContent:[NSString stringWithFormat:@"[语音通话] %@", miloTip]];\n'
+                   '    [[WKSDK shared].chatManager sendMessage:miloRecord channel:[WKChannel personWithChannelID:peer]];')
+        if rec_old in src:
+            src = src.replace(rec_old, rec_new, 1)
+            write(VOICE_MGR, src)
+            print('已把通话记录改为文本消息')
+        else:
+            errors.append('WKMiloVoiceManager.m 未找到 sendStatus 记录发送段')
+
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
 if errors:
