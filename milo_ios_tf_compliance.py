@@ -28,7 +28,7 @@ ENTITLEMENTS = os.path.join(ROOT, 'TangSengDaoDao', 'TangSengDaoDao.entitlements
 APP_DELEGATE = os.path.join(ROOT, 'TangSengDaoDao', 'AppDelegate.m')
 ABOUT_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Me/WKAboutVC.m')
 
-MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.31').strip()
+MARKETING_VERSION = os.environ.get('MILO_MARKETING_VERSION', '2.4.32').strip()
 BUILD_NUMBER = os.environ.get('MILO_BUILD_NUMBER', '').strip() or datetime.datetime.utcnow().strftime('%Y%m%d%H%M')
 ATS_STRICT = os.environ.get('MILO_ATS_STRICT', '0').strip() == '1'
 
@@ -253,6 +253,22 @@ else:
             print('已替换 %d 处 fileBaseUrl -> %s' % (n, MEDIA_BASE))
         else:
             print('未找到 fileBaseUrl 用法（可能已替换）')
+
+# ---------------------------------------------------------------- 11. 登录首点无效
+step('修复登录需点两次（先提交输入法文本再读取密码）')
+LOGIN_VIEW_M = os.path.join(ROOT, 'Modules/WuKongLogin/WuKongLogin/Classes/Login/Src/WKLoginView.m')
+src = read(LOGIN_VIEW_M)
+if src is not None:
+    anchor = 'NSString *password = self.passwordTextField.text;'
+    if '[self endEditing:YES];' in src:
+        print('已修补（跳过）')
+    elif anchor in src:
+        src = src.replace(anchor,
+                          '[self endEditing:YES]; // 提交输入法未落定文本，避免首点读到空密码\n    ' + anchor, 1)
+        write(LOGIN_VIEW_M, src)
+        print('已在读取密码前提交编辑状态')
+    else:
+        errors.append('WKLoginView.m 未找到密码读取语句')
 
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
