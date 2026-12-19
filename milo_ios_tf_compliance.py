@@ -389,6 +389,12 @@ if src is not None:
                    '    dispatch_async(dispatch_get_main_queue(), ^{\n'
                    '        [self.conversationView.messageListView reloadData];\n'
                    '    });\n'
+                   '}\n'
+                   '\n'
+                   '// MILO_CONV_SEND_REFRESH: 自己发出的消息（如通话记录）走 onMessageUpdate，\n'
+                   '// 原先只监听 onRecvMessages，导致必须退出重进才能看到\n'
+                   '- (void)onMessageUpdate:(WKMessage*)message left:(NSInteger)left {\n'
+                   '    [self onRecvMessages:message left:left];\n'
                    '}\n')
         idx = src.rfind('@end')
         if idx < 0:
