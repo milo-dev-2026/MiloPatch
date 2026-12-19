@@ -491,6 +491,157 @@ if src is not None:
         else:
             errors.append('WKMeAvatarVC.m 未找到头像缓存清理语句')
 
+# ---------------------------------------------------------------- 17. 彻底固定浅色
+step('彻底固定浅色（配置层强制，忽略本地存档与系统深色）')
+APP_CONFIG = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/WKAppConfig.m')
+src = read(APP_CONFIG)
+if src is not None:
+    if 'MILO_FORCE_LIGHT_CFG' in src:
+        print('已修补（跳过）')
+    else:
+        ok_set = False
+        m = re.search(r'- \(void\)setStyle:\(WKSystemStyle\)style \{\n    _innerStyle = style;', src)
+        if m:
+            src = src[:m.start()] + (
+                '- (void)setStyle:(WKSystemStyle)style {\n'
+                '    // MILO_FORCE_LIGHT_CFG: 固定浅色，任何来源的深色设置都降级为浅色\n'
+                '    style = WKSystemStyleLight;\n'
+                '    _innerStyle = style;') + src[m.end():]
+            ok_set = True
+        ok_get = False
+        gi = src.find('- (WKSystemStyle)style {')
+        if gi >= 0:
+            gj = src.find('\n}', gi)
+            if gj > gi:
+                src = src[:gi] + (
+                    '- (WKSystemStyle)style {\n'
+                    '    // MILO_FORCE_LIGHT_CFG: 不读本地存档的 systemStyle，也不跟随系统深色\n'
+                    '    _innerStyle = WKSystemStyleLight;\n'
+                    '    return _innerStyle;') + src[gj:]
+                ok_get = True
+        if ok_set and ok_get:
+            write(APP_CONFIG, src)
+            print('已在 WKAppConfig 强制浅色（setStyle: / style）')
+        else:
+            errors.append('WKAppConfig.m 未找到 setStyle:/style 实现（set=%s get=%s）' % (ok_set, ok_get))
+
+# ---------------------------------------------------------------- 17.1 启动期/回前台强制浅色
+step('启动期与回前台同步强制浅色窗口')
+src = read(APP_DELEGATE)
+if src is not None:
+    if 'MILO_FORCE_LIGHT_EARLY' not in src:
+        early_anchor = '    self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];'
+        early_new = (early_anchor + '\n'
+                     '    // MILO_FORCE_LIGHT_EARLY: 窗口创建即固定浅色，避免读取本地深色存档\n'
+                     '    if (@available(iOS 13.0, *)) {\n'
+                     '        self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;\n'
+                     '    }')
+        if early_anchor in src:
+            src = src.replace(early_anchor, early_new, 1)
+        else:
+            errors.append('AppDelegate.m 未找到 window 创建语句')
+    active_anchor = '    [WKMiloShareManager handlePendingShare];'
+    active_new = ('    // MILO_FORCE_LIGHT_ACTIVE: 回前台/系统切换深色后重新压回浅色\n'
+                  '    if (@available(iOS 13.0, *)) {\n'
+                  '        [WKApp shared].config.style = WKSystemStyleLight;\n'
+                  '        for (UIWindow *miloWin in [UIApplication sharedApplication].windows) {\n'
+                  '            miloWin.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;\n'
+                  '        }\n'
+                  '    }\n'
+                  '    [WKMiloShareManager handlePendingShare];')
+    if 'MILO_FORCE_LIGHT_ACTIVE' not in src:
+        if active_anchor in src:
+            src = src.replace(active_anchor, active_new, 1)
+        else:
+            errors.append('AppDelegate.m 未找到 applicationDidBecomeActive 锚点')
+    write(APP_DELEGATE, src)
+    print('已在 AppDelegate 启动/回前台强制浅色')
+
+# ---------------------------------------------------------------- 18. 通话记录（时长/已拒绝）
+step('通话结束写入通话记录（通话时长 / 已拒绝 / 未接听）')
+VOICE_MGR = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m')
+src = read(VOICE_MGR)
+if src is not None:
+    if 'MILO_CALL_RECORD' in src:
+        print('已修补（跳过）')
+    else:
+        cmd_old = ('            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.refuse"]) {\n'
+                   '                [weakSelf cleanupWithMessage:@"对方已拒绝"];\n'
+                   '            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.cancel"]) {\n'
+                   '                [weakSelf cleanupWithMessage:@"对方已取消"];\n'
+                   '            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.hangup"]) {\n'
+                   '                [weakSelf cleanupWithMessage:@"通话已结束"];\n'
+                   '            }')
+        cmd_new = ('            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.refuse"]) {\n'
+                   '                // MILO_CALL_RECORD: 被叫拒接，主叫侧补一条「已拒绝」通话记录\n'
+                   '                if (weakSelf.caller) {\n'
+                   '                    [weakSelf sendStatus:@"已拒绝" peer:weakSelf.peerUID];\n'
+                   '                }\n'
+                   '                [weakSelf cleanupWithMessage:@"对方已拒绝"];\n'
+                   '            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.cancel"]) {\n'
+                   '                [weakSelf cleanupWithMessage:@"对方已取消"];\n'
+                   '            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.hangup"]) {\n'
+                   '                // MILO_CALL_RECORD: 对方挂断，主叫侧按对端上报的秒数补通话记录\n'
+                   '                if (weakSelf.caller) {\n'
+                   '                    NSInteger miloCallSecond = [[weakSelf rtcString:param[@"second"]] integerValue];\n'
+                   '                    NSString *miloCallStatus = nil;\n'
+                   '                    if (!weakSelf.accepted) {\n'
+                   '                        miloCallStatus = @"未接听";\n'
+                   '                    } else if (miloCallSecond > 0) {\n'
+                   '                        miloCallStatus = [NSString stringWithFormat:@"已结束 %02ld:%02ld", (long)(miloCallSecond / 60), (long)(miloCallSecond % 60)];\n'
+                   '                    } else {\n'
+                   '                        miloCallStatus = @"已结束 00:00";\n'
+                   '                    }\n'
+                   '                    [weakSelf sendStatus:miloCallStatus peer:weakSelf.peerUID];\n'
+                   '                }\n'
+                   '                [weakSelf cleanupWithMessage:@"通话已结束"];\n'
+                   '            }')
+        if cmd_old in src:
+            src = src.replace(cmd_old, cmd_new, 1)
+            print('已在 CMD 拒接/挂断分支补通话记录')
+        else:
+            errors.append('WKMiloVoiceManager.m 未找到 livekit.rtc.p2p 拒接/挂断分支')
+
+        # 通话记录统一由主叫侧写一次，避免双方各写一条造成重复气泡
+        hang_old = ('    NSString *status = self.accepted ? [NSString stringWithFormat:@"已结束 %02ld:%02ld", (long)seconds / 60, (long)seconds % 60] : (wasCaller ? @"已取消" : @"已结束");\n'
+                    '    [self sendStatus:status peer:peer];')
+        hang_new = ('    NSString *status = self.accepted ? [NSString stringWithFormat:@"已结束 %02ld:%02ld", (long)seconds / 60, (long)seconds % 60] : (wasCaller ? @"已取消" : @"已结束");\n'
+                    '    // MILO_CALL_RECORD: 只由主叫侧落一条记录，被叫侧等主叫的记录消息即可，避免重复\n'
+                    '    if (wasCaller) {\n'
+                    '        [self sendStatus:status peer:peer];\n'
+                    '    }')
+        if hang_old in src:
+            src = src.replace(hang_old, hang_new, 1)
+            print('已在 hangup 收敛为单侧写记录')
+        else:
+            errors.append('WKMiloVoiceManager.m 未找到 hangup 状态写入锚点')
+
+        refuse_old = ('    [self sendRTCCommand:@"livekit.rtc.p2p.refuse" peer:peer extra:@{@"room_id": roomID}];\n'
+                      '    [[WKAPIClient sharedClient] POST:@"livekit/p2p/refuse" parameters:@{@"room_id": roomID, @"call_type": @(0)}].catch(^(NSError *error) {});\n'
+                      '    [self sendStatus:@"已拒绝" peer:peer];\n'
+                      '    [self cleanupWithMessage:nil];')
+        refuse_new = ('    [self sendRTCCommand:@"livekit.rtc.p2p.refuse" peer:peer extra:@{@"room_id": roomID}];\n'
+                      '    [[WKAPIClient sharedClient] POST:@"livekit/p2p/refuse" parameters:@{@"room_id": roomID, @"call_type": @(0)}].catch(^(NSError *error) {});\n'
+                      '    // MILO_CALL_RECORD: 「已拒绝」记录由主叫侧在收到信令后写入，这里不再重复写\n'
+                      '    [self cleanupWithMessage:nil];')
+        if refuse_old in src:
+            src = src.replace(refuse_old, refuse_new, 1)
+            print('已在 refuseIncoming 去掉重复记录')
+        else:
+            errors.append('WKMiloVoiceManager.m 未找到 refuseIncoming 记录锚点')
+
+        mic_old = ('                [weakSelf sendRTCCommand:@"livekit.rtc.p2p.refuse" peer:weakSelf.peerUID extra:@{@"room_id": callID}];\n'
+                   '                [weakSelf sendStatus:@"已拒绝" peer:weakSelf.peerUID];')
+        mic_new = ('                [weakSelf sendRTCCommand:@"livekit.rtc.p2p.refuse" peer:weakSelf.peerUID extra:@{@"room_id": callID}];\n'
+                   '                // MILO_CALL_RECORD: 记录由主叫侧写，这里不重复')
+        if mic_old in src:
+            src = src.replace(mic_old, mic_new, 1)
+            print('已在麦克风拒绝分支去掉重复记录')
+        else:
+            errors.append('WKMiloVoiceManager.m 未找到麦克风拒绝分支')
+
+        write(VOICE_MGR, src)
+
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
 if errors:
