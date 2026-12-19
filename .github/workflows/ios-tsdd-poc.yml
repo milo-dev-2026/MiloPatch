@@ -9,10 +9,12 @@ jobs:
     timeout-minutes: 120
     env:
       # 版本号唯一来源：产物文件名、Info.plist、扩展 Info.plist 全部取自这里
-      MILO_MARKETING_VERSION: '2.4.28'
-      MILO_BUILD_NUMBER: '202612190002'
+      MILO_MARKETING_VERSION: '2.4.29'
+      MILO_BUILD_NUMBER: '202612190003'
       MILO_OFFICIAL_URL: 'http://101.35.120.27:8080/'
-      # 服务端切到 HTTPS 域名后改为 '1'，即启用严格 ATS
+      # API 走 Cloudflare HTTPS 域名（留空则保持 http://IP:8090）
+      MILO_API_HOST: 'api.hz03.cc'
+      # 严格 ATS：待语音通话信令与历史媒体地址迁移完成后再置 1
       MILO_ATS_STRICT: '0'
     steps:
       - name: Checkout Milo build files
