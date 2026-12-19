@@ -9,8 +9,8 @@ jobs:
     timeout-minutes: 120
     env:
       # 版本号唯一来源：产物文件名、Info.plist、扩展 Info.plist 全部取自这里
-      MILO_MARKETING_VERSION: '2.4.36'
-      MILO_BUILD_NUMBER: '202612190010'
+      MILO_MARKETING_VERSION: '2.4.37'
+      MILO_BUILD_NUMBER: '202612190011'
       MILO_OFFICIAL_URL: 'http://101.35.120.27:8080/'
       # API 直连（留空则保持 http://101.35.120.27:8090/v1/，不走 Cloudflare 域名）
       MILO_API_HOST: ''
