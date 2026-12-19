@@ -742,6 +742,80 @@ if src is not None:
         else:
             errors.append('WKMiloVoiceManager.m 未找到 sendStatus 记录发送段')
 
+# ---------------------------------------------------------------- 21. 群昵称实时生效
+step('修改群昵称/群成员后立即刷新（不用退出重进）')
+GROUP_SETTING_VC = os.path.join(ROOT, 'Modules/WuKongBase/WuKongBase/Classes/Sections/ConversationSetting/WKConversationGroupSettingVC.m')
+src = read(GROUP_SETTING_VC)
+if src is not None:
+    if 'MILO_GROUP_NICK_NOW' in src:
+        print('已修补（跳过）')
+    else:
+        nick_old = ('        [[WKGroupManager shared] didMemberUpdateAtGroup:self.channel.channelId forMemberUID:self.viewModel.memberOfMe.memberUid withAtrr:@{@"remark":value?:@""} complete:^(NSError * _Nonnull error) {\n'
+                    '            if(error) {\n'
+                    '                [[WKNavigationManager shared].topViewController.view showMsg:error.domain];\n'
+                    '                return;\n'
+                    '            }\n'
+                    '             [[WKNavigationManager shared] popViewControllerAnimated:YES];\n'
+                    '        }];')
+        nick_new = ('        [[WKGroupManager shared] didMemberUpdateAtGroup:self.channel.channelId forMemberUID:self.viewModel.memberOfMe.memberUid withAtrr:@{@"remark":value?:@""} complete:^(NSError * _Nonnull error) {\n'
+                    '            if(error) {\n'
+                    '                [[WKNavigationManager shared].topViewController.view showMsg:error.domain];\n'
+                    '                return;\n'
+                    '            }\n'
+                    '            // MILO_GROUP_NICK_NOW: 保存群昵称后立即本地生效并通知页面刷新\n'
+                    '            @try {\n'
+                    '                [self.viewModel.memberOfMe setValue:(value ?: @"") forKey:@"memberRemark"];\n'
+                    '            } @catch (NSException *miloE) {\n'
+                    '                NSLog(@"[milo] 本地群昵称更新失败: %@", miloE);\n'
+                    '            }\n'
+                    '            [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_GROUP_MEMBERUPDATE object:nil];\n'
+                    '            [[NSNotificationCenter defaultCenter] postNotificationName:@"MILO_GROUP_MEMBER_CHANGED" object:nil];\n'
+                    '             [[WKNavigationManager shared] popViewControllerAnimated:YES];\n'
+                    '        }];')
+        if nick_old in src:
+            src = src.replace(nick_old, nick_new, 1)
+            write(GROUP_SETTING_VC, src)
+            print('已在群设置页保存群昵称后立即刷新')
+        else:
+            errors.append('WKConversationGroupSettingVC.m 未找到群昵称保存回调')
+
+src = read(CONV_VC)
+if src is not None and 'MILO_GROUP_CMD_REFRESH' not in src:
+    proto_old = '@interface WKConversationVC ()<WKChannelManagerDelegate,WKChatManagerDelegate>'
+    proto_new = '@interface WKConversationVC ()<WKChannelManagerDelegate,WKChatManagerDelegate,WKCMDManagerDelegate>'
+    if proto_old in src:
+        src = src.replace(proto_old, proto_new, 1)
+    add_old = '    [[WKSDK shared].chatManager addDelegate:self]; // MILO_CONV_RECV_REFRESH: 会话内消息监听'
+    add_new = (add_old + '\n'
+               '    [[WKSDK shared].cmdManager addDelegate:self]; // MILO_GROUP_CMD_REFRESH: 群成员变更刷新')
+    if add_old in src:
+        src = src.replace(add_old, add_new, 1)
+    rm_old = '    [[WKSDK shared].chatManager removeDelegate:self];'
+    rm_new = (rm_old + '\n'
+              '    [[WKSDK shared].cmdManager removeDelegate:self];')
+    if rm_old in src:
+        src = src.replace(rm_old, rm_new, 1)
+    cmd_hook = ('\n#pragma mark - WKCMDManagerDelegate\n\n'
+                '// MILO_GROUP_CMD_REFRESH: 群成员信息变更（改群昵称等）后立刻刷新当前会话\n'
+                '- (void)cmdManager:(WKCMDManager *)manager onCMD:(WKCMDModel *)model {\n'
+                '    NSDictionary *param = model.param;\n'
+                '    if(![param isKindOfClass:NSDictionary.class]) { return; }\n'
+                '    if(![model.cmd isEqualToString:@"groupMemberUpdate"]) { return; }\n'
+                '    NSString *miloGroupNo = [param objectForKey:@"group_no"];\n'
+                '    if(![miloGroupNo isKindOfClass:NSString.class]) { return; }\n'
+                '    if(![miloGroupNo isEqualToString:self.channel.channelId]) { return; }\n'
+                '    dispatch_async(dispatch_get_main_queue(), ^{\n'
+                '        [self.conversationView.messageListView reloadData];\n'
+                '    });\n'
+                '}\n')
+    idx = src.rfind('@end')
+    if idx > 0:
+        src = src[:idx] + cmd_hook + '\n' + src[idx:]
+        write(CONV_VC, src)
+        print('已在会话页监听 groupMemberUpdate 并即时刷新')
+    else:
+        errors.append('WKConversationVC.m 未找到 @end（群成员 CMD 刷新）')
+
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
 if errors:
