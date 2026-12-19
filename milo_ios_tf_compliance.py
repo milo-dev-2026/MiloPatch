@@ -858,6 +858,8 @@ if src is not None and 'MILO_GROUP_CMD_REFRESH' not in src:
                 '                NSLog(@"[milo] 成员退群本地更新失败: %@", miloEx2);\n'
                 '            }\n'
                 '            [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_GROUP_MEMBERUPDATE object:nil];\n'
+                '        } else if([miloUid2 isKindOfClass:NSString.class] && [miloAct isEqualToString:@"add"]) {\n'
+                '            [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_GROUP_MEMBERUPDATE object:nil];\n'
                 '        }\n'
                 '    }\n'
                 '    if(![model.cmd isEqualToString:@"groupMemberUpdate"] && ![model.cmd isEqualToString:@"miloMemberRemark"] && ![model.cmd isEqualToString:@"miloGroupMemberChanged"]) { return; }\n'
