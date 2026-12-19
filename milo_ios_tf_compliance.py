@@ -748,7 +748,11 @@ if src is not None:
                    '        miloTip = @"对方已拒绝";\n'
                    '    }\n'
                    '    WKTextContent *miloRecord = [[WKTextContent alloc] initWithContent:[NSString stringWithFormat:@"[语音通话] %@", miloTip]];\n'
-                   '    [[WKSDK shared].chatManager sendMessage:miloRecord channel:[WKChannel personWithChannelID:peer]];')
+                   '    [[WKSDK shared].chatManager sendMessage:miloRecord channel:[WKChannel personWithChannelID:peer]];\n'
+                   '    // MILO_CALL_REFRESH: 自己发出的记录消息不会触发 onRecvMessages，主动通知会话页刷新\n'
+                   '    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{\n'
+                   '        [[NSNotificationCenter defaultCenter] postNotificationName:@"MILO_CALL_RECORD_SENT" object:nil];\n'
+                   '    });')
         if rec_old in src:
             src = src.replace(rec_old, rec_new, 1)
             write(VOICE_MGR, src)
@@ -806,12 +810,14 @@ if src is not None and 'MILO_GROUP_CMD_REFRESH' not in src:
         src = src.replace(proto_old, proto_new, 1)
     add_old = '    [[WKSDK shared].chatManager addDelegate:self]; // MILO_CONV_RECV_REFRESH: 会话内消息监听'
     add_new = (add_old + '\n'
-               '    [[WKSDK shared].cmdManager addDelegate:self]; // MILO_GROUP_CMD_REFRESH: 群成员变更刷新')
+               '    [[WKSDK shared].cmdManager addDelegate:self]; // MILO_GROUP_CMD_REFRESH: 群成员变更刷新\n'
+               '    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(miloCallRecordSent) name:@"MILO_CALL_RECORD_SENT" object:nil]; // MILO_CALL_REFRESH')
     if add_old in src:
         src = src.replace(add_old, add_new, 1)
     rm_old = '    [[WKSDK shared].chatManager removeDelegate:self];'
     rm_new = (rm_old + '\n'
-              '    [[WKSDK shared].cmdManager removeDelegate:self];')
+              '    [[WKSDK shared].cmdManager removeDelegate:self];\n'
+              '    [[NSNotificationCenter defaultCenter] removeObserver:self name:@"MILO_CALL_RECORD_SENT" object:nil];')
     if rm_old in src:
         src = src.replace(rm_old, rm_new, 1)
     cmd_hook = ('\n#pragma mark - WKCMDManagerDelegate\n\n'
@@ -864,6 +870,14 @@ if src is not None and 'MILO_GROUP_CMD_REFRESH' not in src:
                 '    }\n'
                 '    if(![model.cmd isEqualToString:@"groupMemberUpdate"] && ![model.cmd isEqualToString:@"miloMemberRemark"] && ![model.cmd isEqualToString:@"miloGroupMemberChanged"]) { return; }\n'
                 '    dispatch_async(dispatch_get_main_queue(), ^{\n'
+                '        [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_GROUP_MEMBERUPDATE object:nil];\n'
+                '        [self.conversationView.messageListView reloadData];\n'
+                '    });\n'
+                '}\n'
+                '\n'
+                '// MILO_CALL_REFRESH: 通话记录消息发出后刷新会话页（自己发的消息不触发 onRecvMessages）\n'
+                '- (void)miloCallRecordSent {\n'
+                '    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{\n'
                 '        [self.conversationView.messageListView reloadData];\n'
                 '    });\n'
                 '}\n')
