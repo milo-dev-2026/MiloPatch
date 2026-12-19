@@ -577,9 +577,10 @@ if src is not None:
                    '                if (weakSelf.caller) {\n'
                    '                    [weakSelf sendStatus:@"已拒绝" peer:weakSelf.peerUID];\n'
                    '                }\n'
-                   '                [weakSelf cleanupWithMessage:@"对方已拒绝"];\n'
+                   '                // MILO_CALL_SILENT: 微信式收尾，只留会话记录，不弹提示\n'
+                   '                [weakSelf cleanupWithMessage:nil];\n'
                    '            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.cancel"]) {\n'
-                   '                [weakSelf cleanupWithMessage:@"对方已取消"];\n'
+                   '                [weakSelf cleanupWithMessage:nil];\n'
                    '            } else if ([cmd isEqualToString:@"livekit.rtc.p2p.hangup"]) {\n'
                    '                // MILO_CALL_RECORD: 对方挂断，主叫侧按对端上报的秒数补通话记录\n'
                    '                if (weakSelf.caller) {\n'
@@ -594,7 +595,7 @@ if src is not None:
                    '                    }\n'
                    '                    [weakSelf sendStatus:miloCallStatus peer:weakSelf.peerUID];\n'
                    '                }\n'
-                   '                [weakSelf cleanupWithMessage:@"通话已结束"];\n'
+                   '                [weakSelf cleanupWithMessage:nil];\n'
                    '            }')
         if cmd_old in src:
             src = src.replace(cmd_old, cmd_new, 1)
@@ -640,7 +641,65 @@ if src is not None:
         else:
             errors.append('WKMiloVoiceManager.m 未找到麦克风拒绝分支')
 
+        # 取消等待（无人接听）也走微信式静默，只留会话记录
+        cancel_old = '    [self cleanupWithMessage:@"对方未接听"];'
+        cancel_new = ('    // MILO_CALL_SILENT: 取消等待不弹提示，只留会话里的「未接听」记录\n'
+                      '    [self cleanupWithMessage:nil];')
+        if cancel_old in src:
+            src = src.replace(cancel_old, cancel_new, 1)
+            print('已取消等待提示改为静默')
+        else:
+            errors.append('WKMiloVoiceManager.m 未找到取消等待提示')
+
         write(VOICE_MGR, src)
+
+# ---------------------------------------------------------------- 19. 他人头像刷新
+step('他人头像跟随服务端版本刷新（回前台/重启即更新）')
+src = read(AVATAR_UTIL)
+if src is not None:
+    if 'MILO_AVATAR_TICK' in src:
+        print('已修补（跳过）')
+    else:
+        tick_old = ('    NSString *miloMe = [WKApp shared].loginInfo.uid;\n'
+                    '    if(miloMe && uid && [miloMe isEqualToString:uid]) {\n'
+                    '        NSString *miloStamp = [[NSUserDefaults standardUserDefaults] objectForKey:@"miloMyAvatarStamp"];\n'
+                    '        if(miloStamp.length > 0) {\n'
+                    '            return [NSString stringWithFormat:@"%@?v=%@", miloBase, miloStamp];\n'
+                    '        }\n'
+                    '    }\n'
+                    '    return miloBase;')
+        tick_new = ('    NSString *miloMe = [WKApp shared].loginInfo.uid;\n'
+                    '    if(miloMe && uid && [miloMe isEqualToString:uid]) {\n'
+                    '        NSString *miloStamp = [[NSUserDefaults standardUserDefaults] objectForKey:@"miloMyAvatarStamp"];\n'
+                    '        if(miloStamp.length > 0) {\n'
+                    '            return [NSString stringWithFormat:@"%@?v=%@", miloBase, miloStamp];\n'
+                    '        }\n'
+                    '    }\n'
+                    '    // MILO_AVATAR_TICK: 他人头像也带版本号，避免一直用旧图缓存\n'
+                    '    NSString *miloTick = [[NSUserDefaults standardUserDefaults] objectForKey:@"miloAvatarTick"];\n'
+                    '    if(miloTick.length > 0) {\n'
+                    '        return [NSString stringWithFormat:@"%@?v=%@", miloBase, miloTick];\n'
+                    '    }\n'
+                    '    return miloBase;')
+        if tick_old in src:
+            src = src.replace(tick_old, tick_new, 1)
+            write(AVATAR_UTIL, src)
+            print('已在 WKAvatarUtil 为他人头像追加版本号')
+        else:
+            errors.append('WKAvatarUtil.m 未找到已注入的头像版本号段')
+
+src = read(APP_DELEGATE)
+if src is not None and 'MILO_AVATAR_TICK_SET' not in src:
+    share_anchor = '    [WKMiloShareManager handlePendingShare];'
+    share_new = ('    // MILO_AVATAR_TICK_SET: 回前台刷新头像版本号，让服务端新头像立即覆盖旧缓存\n'
+                 '    [[NSUserDefaults standardUserDefaults] setObject:[NSString stringWithFormat:@"%.0f", [[NSDate date] timeIntervalSince1970]] forKey:@"miloAvatarTick"];\n'
+                 '    [WKMiloShareManager handlePendingShare];')
+    if share_anchor in src:
+        src = src.replace(share_anchor, share_new, 1)
+        write(APP_DELEGATE, src)
+        print('已在 AppDelegate 回前台刷新头像版本号')
+    else:
+        errors.append('AppDelegate.m 未找到 handlePendingShare 锚点（头像版本号）')
 
 # ---------------------------------------------------------------- 收尾
 print('\n=== 结果 ===')
