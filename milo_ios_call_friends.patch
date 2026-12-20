@@ -1,0 +1,537 @@
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
+index 80d323d..d688ecc 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
+@@ -325,6 +325,82 @@ bool needRemind = false; // 是否需要提醒
+     }
+ }
+ 
++// MILO_PROFILE_CMD(20261220)：好友资料（头像/VIP）变更广播，param: uid / avatar / v
++// 与安卓 2.5.18 对齐：刷新头像版本号 → 清图片缓存 → 重拉频道资料 → 通知界面刷新
++-(void) handleMiloUserProfileChanged:(NSDictionary*)param {
++    if(![param isKindOfClass:[NSDictionary class]]) {
++        return;
++    }
++    NSString *uid = param[@"uid"];
++    if(![uid isKindOfClass:[NSString class]] || uid.length == 0) {
++        return;
++    }
++    id versionValue = param[@"v"];
++    NSString *versionStr = nil;
++    if([versionValue isKindOfClass:[NSNumber class]]) {
++        versionStr = [NSString stringWithFormat:@"%lld", [(NSNumber*)versionValue longLongValue]];
++    }else if([versionValue isKindOfClass:[NSString class]] && [(NSString*)versionValue length] > 0) {
++        versionStr = (NSString*)versionValue;
++    }
++    if(versionStr.length > 0) {
++        [[NSUserDefaults standardUserDefaults] setObject:versionStr forKey:@"miloAvatarTick"];
++        [[NSUserDefaults standardUserDefaults] synchronize];
++    }
++    WKChannel *channel = [WKChannel personWithChannelID:uid];
++    [[SDImageCache sharedImageCache] removeImageForKey:[WKAvatarUtil getAvatar:uid] withCompletion:nil];
++    [[WKSDK shared].channelManager fetchChannelInfo:channel];
++    dispatch_async(dispatch_get_main_queue(), ^{
++        [WKApp.shared notifyChannelAvatarUpdate:channel];
++        [[NSNotificationCenter defaultCenter] postNotificationName:WK_NOTIFY_CONTACTS_HEADER_UPDATE object:nil];
++    });
++}
++
++// MILO_GROUP_CMD_GLOBAL(20261220)：群昵称(miloMemberRemark) / 群成员变更(miloGroupMemberChanged)
++// 无论当前是否停留在该群会话，都先把本地群成员库更新掉，再广播刷新
++-(void) handleMiloGroupMemberCMD:(NSString*)cmd param:(NSDictionary*)param {
++    if(![param isKindOfClass:[NSDictionary class]]) {
++        return;
++    }
++    NSString *groupNo = param[@"group_no"];
++    NSString *uid = param[@"uid"];
++    if(![groupNo isKindOfClass:[NSString class]] || groupNo.length == 0) {
++        return;
++    }
++    if(![uid isKindOfClass:[NSString class]] || uid.length == 0) {
++        return;
++    }
++    WKChannel *channel = [WKChannel channelID:groupNo channelType:WK_GROUP];
++    @try {
++        Class memberDBCls = NSClassFromString(@"WKChannelMemberDB");
++        id memberDB = [memberDBCls performSelector:@selector(shared)];
++        if([cmd isEqualToString:@"miloMemberRemark"]) {
++            NSString *remark = param[@"remark"];
++            id member = [memberDB performSelector:@selector(get:memberUID:) withObject:channel withObject:uid];
++            if(member) {
++                [member setValue:([remark isKindOfClass:[NSString class]] ? remark : @"") forKey:@"memberRemark"];
++                [memberDB performSelector:@selector(addOrUpdateMembers:) withObject:@[member]];
++            }
++        }else if([[param objectForKey:@"action"] isEqualToString:@"remove"]) {
++            NSArray *members = [memberDB performSelector:@selector(getMembersWithChannel:) withObject:channel];
++            NSMutableArray *keep = [NSMutableArray array];
++            for(id member in members) {
++                if(![[member valueForKey:@"memberUid"] isEqualToString:uid]) {
++                    [keep addObject:member];
++                }
++            }
++            [memberDB performSelector:@selector(deleteMembers:) withObject:channel];
++            if(keep.count > 0) {
++                [memberDB performSelector:@selector(addOrUpdateMembers:) withObject:keep];
++            }
++        }
++    } @catch (NSException *exception) {
++        WKLogError(@"群成员变更CMD处理失败:%@", exception);
++    }
++    dispatch_async(dispatch_get_main_queue(), ^{
++        [[NSNotificationCenter defaultCenter] postNotificationName:WKNOTIFY_GROUP_MEMBERUPDATE object:@{@"group_no":groupNo}];
++    });
++}
++
+ // 处理群更新事件
+ -(void) handleCMD:(WKMessage*)message {
+     
+@@ -369,6 +445,11 @@ bool needRemind = false; // 是否需要提醒
+             return;
+         }
+         [[WKSDK shared].channelManager fetchChannelInfo:[[WKChannel alloc] initWith:channelID channelType:channelType.intValue]];
++    } else if([cmd isEqualToString:@"miloUserProfileChanged"]) { // MILO_PROFILE_CMD(20261220)：好友头像/VIP 资料变更广播
++        [self handleMiloUserProfileChanged:param];
++    } else if([cmd isEqualToString:@"miloMemberRemark"] || [cmd isEqualToString:@"miloGroupMemberChanged"]) {
++        // MILO_GROUP_CMD_GLOBAL(20261220)：群成员/群昵称变更，全局落库（不依赖会话是否打开）
++        [self handleMiloGroupMemberCMD:cmd param:param];
+     }else if([cmd isEqualToString:WKCMDVoiceReaded]) { // 语音已读
+         NSString *messageIDStr = param[@"message_id"];
+         unsigned long long messageID = strtoull([messageIDStr UTF8String], NULL, 0);
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m
+index 41a5dba..71a928f 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKSystemMessageCell.m
+@@ -14,6 +14,8 @@
+ #import "WKWebViewVC.h"
+ #import "WuKongBase.h"
+ #import "WKTipLabel.h"
++#import "WKMiloCallRecordContent.h"
++#import "WKMiloVoiceManager.h"
+ 
+ static NSString *WKSystemMessageString(id value) {
+     if([value isKindOfClass:[NSString class]]) {
+@@ -32,12 +34,16 @@ static NSString *WKSystemMessageString(id value) {
+ 
+ @property(nonatomic,strong) UIImageView *inviteIconImgView; // 进群邀请的icon
+ @property(nonatomic,strong) UIButton *inviteWaitSureBtn; // 邀请待确认
++@property(nonatomic,strong) UIImageView *miloCallIconImgView; // 通话记录（9989）的电话icon
+ @end
+ 
+ @implementation WKSystemMessageCell
+ 
+ #define WK_SYSTEM_TEXT_SPACE 60.0f
+ #define WK_SYSTEM_TIP_FONT_SIZE 12.0f // 系统提示文字大小
++// MILO_CALL_9989_CELL: 通话记录条目（icon + 文案）的额外宽度/间距
++#define MILO_CALL_ICON_SIZE 14.0f
++#define MILO_CALL_ICON_SPACE 5.0f
+ 
+ #define WK_INVITE_LEFT_SPACE 15.0f // 群聊邀请确认左边距离
+ #define WK_INVITE_RIGHT_SPACE 20.0f // 群聊邀请确认右边距离
+@@ -51,6 +57,8 @@ static NSString *WKSystemMessageString(id value) {
+    
+     if(model.contentType == WK_GROUP_MEMBERINVITE) { // 群聊邀请确认
+         return CGSizeMake(contentSize.width+20.0f + (WK_INVITE_LEFT_SPACE + WK_INVITE_RIGHT_SPACE), contentSize.height+20.0f);
++    }else if(model.contentType == 9989) { // 通话记录：icon + 文案
++        return CGSizeMake(contentSize.width+20.0f + MILO_CALL_ICON_SIZE + MILO_CALL_ICON_SPACE, contentSize.height+20.0f);
+     }else {
+         return CGSizeMake(contentSize.width+20.0f, contentSize.height+20.0f);
+     }
+@@ -66,6 +74,11 @@ static NSString *WKSystemMessageString(id value) {
+     [self.contentView addSubview:self.inviteIconImgView];
+     // 进群确认
+     [self.contentView addSubview:self.inviteWaitSureBtn];
++    // 通话记录条目的icon
++    [self.contentView addSubview:self.miloCallIconImgView];
++    // MILO_CALL_9989_TAP: 通话记录可点击回拨
++    UITapGestureRecognizer *miloCallTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onMiloCallRecordTap)];
++    [self.tipTextBoxView addGestureRecognizer:miloCallTap];
+     
+ //    [self.contentView setBackgroundColor:[UIColor redColor]];
+ }
+@@ -74,7 +87,27 @@ static NSString *WKSystemMessageString(id value) {
+     [super refresh:model];
+     self.messageModel = model;
+     WKSystemContent *content = (WKSystemContent*)model.content;
+-    self.tipTextLbl.text = [self getDisplayContent:content.content];
++    BOOL miloIsCallRecord = model.contentType == 9989;
++    self.miloCallIconImgView.hidden = !miloIsCallRecord;
++    if(miloIsCallRecord) {
++        // 通话记录正文在 displayContent 上（raw content 里没有 content 字段）
++        self.tipTextLbl.text = [content.displayContent isKindOfClass:[NSString class]] ? content.displayContent : @"";
++        BOOL isVideo = NO;
++        if([content isKindOfClass:[WKMiloCallRecordContent class]]) {
++            isVideo = ((WKMiloCallRecordContent *)content).callType == 1;
++        }
++        UIImage *icon = nil;
++        if(@available(iOS 13.0, *)) {
++            icon = [UIImage systemImageNamed:(isVideo ? @"video.fill" : @"phone.fill")];
++        }
++        if(!icon) {
++            icon = [self imageName:(isVideo ? @"Conversation/Messages/IconVideoCall" : @"Conversation/Messages/IconVoiceCall")];
++        }
++        self.miloCallIconImgView.image = [icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
++        self.miloCallIconImgView.tintColor = [UIColor colorWithRed:138.0f/255.0f green:138.0f/255.0f blue:142.0f/255.0f alpha:1.0f];
++    }else{
++        self.tipTextLbl.text = [self getDisplayContent:content.content];
++    }
+     if(model.contentType == WK_GROUP_MEMBERINVITE) {
+         self.inviteIconImgView.hidden = NO;
+         self.inviteWaitSureBtn.hidden = NO;
+@@ -130,6 +163,14 @@ static NSString *WKSystemMessageString(id value) {
+     
+     self.tipTextLbl.lim_size = self.tipTextBoxView.lim_size;
+     
++    // MILO_CALL_9989_LAYOUT: icon 在胶囊左侧，整体仍居中
++    if(self.messageModel.contentType == 9989 && !self.miloCallIconImgView.hidden) {
++        self.tipTextBoxView.lim_left = self.tipTextBoxView.lim_left + (MILO_CALL_ICON_SIZE + MILO_CALL_ICON_SPACE)/2.0f;
++        self.miloCallIconImgView.lim_size = CGSizeMake(MILO_CALL_ICON_SIZE, MILO_CALL_ICON_SIZE);
++        self.miloCallIconImgView.lim_left = self.tipTextBoxView.lim_left - MILO_CALL_ICON_SPACE - MILO_CALL_ICON_SIZE;
++        self.miloCallIconImgView.lim_top = self.tipTextBoxView.lim_top + self.tipTextBoxView.lim_height/2.0f - MILO_CALL_ICON_SIZE/2.0f;
++    }
++    
+     if(self.messageModel.contentType == WK_GROUP_MEMBERINVITE) {
+         self.inviteIconImgView.lim_top = self.tipTextBoxView.lim_height/2.0f - self.inviteIconImgView.lim_height/2.0f;
+         self.inviteIconImgView.lim_left = self.tipTextBoxView.lim_left - self.inviteIconImgView.lim_width - 5.0f;
+@@ -162,6 +203,27 @@ static NSString *WKSystemMessageString(id value) {
+     return _tipTextBoxView;
+ }
+ 
++- (UIImageView *)miloCallIconImgView {
++    if(!_miloCallIconImgView) {
++        _miloCallIconImgView = [[UIImageView alloc] init];
++        _miloCallIconImgView.contentMode = UIViewContentModeScaleAspectFit;
++        _miloCallIconImgView.hidden = YES;
++    }
++    return _miloCallIconImgView;
++}
++
++// MILO_CALL_9989_TAP: 点击通话记录回拨（语音）
++- (void)onMiloCallRecordTap {
++    if(!self.messageModel || self.messageModel.contentType != 9989) {
++        return;
++    }
++    WKChannel *miloCallChannel = self.messageModel.channel;
++    if(!miloCallChannel) {
++        return;
++    }
++    [[WKMiloVoiceManager shared] startCallWithChannel:miloCallChannel];
++}
++
+ - (UIImageView *)inviteIconImgView {
+     if(!_inviteIconImgView) {
+         _inviteIconImgView = [[UIImageView alloc] initWithImage:[self imageName:@"Conversation/Messages/IconInvite"]];
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.h
+index f3c5c1a..629a908 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.h
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.h
+@@ -2,9 +2,20 @@
+ 
+ NS_ASSUME_NONNULL_BEGIN
+ 
+-/// 安卓客户端发来的通话记录消息（contentType 9989），以系统提示样式展示
++/// 通话记录消息（contentType 9989），与安卓 RTCMsgContent 完全一致：
++/// call_type 0 语音 / 1 视频
++/// result_type 0 已取消 / 1 接通（second 为通话秒数）/ 2 未接听 / 3 已拒绝
+ @interface WKMiloCallRecordContent : WKSystemContent
+ 
++@property(nonatomic,assign) NSInteger callType;
++@property(nonatomic,assign) NSInteger resultType;
++@property(nonatomic,assign) NSInteger second;
++
++- (instancetype)initWithCallType:(NSInteger)callType resultType:(NSInteger)resultType second:(NSInteger)second;
++
++/// 会话里展示的文案（语音通话 通话时长 00:08 / 未接听 …）
+++ (NSString *)textOfCallType:(NSInteger)callType resultType:(NSInteger)resultType second:(NSInteger)second;
++
+ @end
+ 
+ NS_ASSUME_NONNULL_END
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.m
+index 57787a6..98fd423 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloCallRecordContent.m
+@@ -6,32 +6,81 @@
+     return @(9989);
+ }
+ 
+-- (void)decodeWithJSON:(NSDictionary *)contentDic {
+-    [super decodeWithJSON:contentDic];
+-    NSInteger callType = [contentDic[@"call_type"] integerValue];
+-    NSInteger resultType = [contentDic[@"result_type"] integerValue];
+-    NSInteger second = [contentDic[@"second"] integerValue];
++static NSInteger WKMiloCallInt(id value) {
++    if([value isKindOfClass:[NSNumber class]]) {
++        return [value integerValue];
++    }
++    if([value isKindOfClass:[NSString class]]) {
++        return [(NSString *)value integerValue];
++    }
++    return 0;
++}
++
+++ (NSString *)textOfCallType:(NSInteger)callType resultType:(NSInteger)resultType second:(NSInteger)second {
+     NSString *title = callType == 1 ? @"视频通话" : @"语音通话";
+-    NSString *status = @"";
++    NSInteger safeSecond = MAX(0, second);
++    NSString *status = nil;
+     switch (resultType) {
+         case 0:
+-            status = @"未接听";
++            status = @"已取消";
+             break;
+         case 1:
+-            status = @"已取消";
++            status = [NSString stringWithFormat:@"通话时长 %02ld:%02ld",
++                      (long)(safeSecond / 60), (long)(safeSecond % 60)];
+             break;
+         case 2:
++            status = @"未接听";
++            break;
++        case 3:
+             status = @"已拒绝";
+             break;
+         default:
+-            status = second > 0 ? [NSString stringWithFormat:@"通话时长 %02ld:%02ld", (long)(second / 60), (long)(second % 60)] : @"已结束";
++            status = safeSecond > 0
++                ? [NSString stringWithFormat:@"通话时长 %02ld:%02ld", (long)(safeSecond / 60), (long)(safeSecond % 60)]
++                : @"已结束";
+             break;
+     }
+-    self.displayContent = [NSString stringWithFormat:@"[%@] %@", title, status];
++    return [NSString stringWithFormat:@"%@ %@", title, status];
++}
++
++- (instancetype)initWithCallType:(NSInteger)callType resultType:(NSInteger)resultType second:(NSInteger)second {
++    self = [super init];
++    if(self) {
++        _callType = callType;
++        _resultType = resultType;
++        _second = second;
++        self.content = @{
++            @"call_type": @(callType),
++            @"result_type": @(resultType),
++            @"second": @(second),
++        };
++        self.displayContent = [[self class] textOfCallType:callType resultType:resultType second:second];
++    }
++    return self;
++}
++
++- (void)decodeWithJSON:(NSDictionary *)contentDic {
++    [super decodeWithJSON:contentDic];
++    // 安卓发的是 snake_case（call_type/result_type/second），这里同时兼容 camelCase
++    id callTypeValue = contentDic[@"call_type"] ?: contentDic[@"callType"];
++    id resultTypeValue = contentDic[@"result_type"] ?: contentDic[@"resultType"];
++    id secondValue = contentDic[@"second"];
++    self.callType = WKMiloCallInt(callTypeValue);
++    self.resultType = WKMiloCallInt(resultTypeValue);
++    self.second = WKMiloCallInt(secondValue);
++    self.displayContent = [[self class] textOfCallType:self.callType resultType:self.resultType second:self.second];
+ }
+ 
+ - (NSDictionary *)encodeWithJSON {
+     return self.content ?: @{};
+ }
+ 
++- (NSString *)conversationDigest {
++    return self.displayContent ?: @"";
++}
++
++- (NSString *)searchableWord {
++    return self.displayContent ?: @"";
++}
++
+ @end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
+index 6fbcef8..528a726 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
+@@ -463,17 +463,17 @@
+ - (void)sendStatus:(NSString *)status peer:(NSString *)peer {
+     if (peer.length == 0 || status.length == 0) return;
+     // 与安卓 v21 保持一致：通话记录统一用 9989，call_type=0 语音；
+-    // result_type 0未接听 1已取消 2已拒绝 3已结束，second 为通话秒数。
+-    NSInteger resultType = 3;
++    // result_type 0已取消 1接通(second 秒数) 2未接听 3已拒绝。
++    NSInteger resultType = 1;
+     NSInteger second = 0;
+     if ([status containsString:@"未接听"] || [status containsString:@"忙线"]) {
+-        resultType = 0;
++        resultType = 2;
+     } else if ([status containsString:@"已取消"]) {
+-        resultType = 1;
++        resultType = 0;
+     } else if ([status containsString:@"已拒绝"]) {
+-        resultType = 2;
+-    } else if ([status hasPrefix:@"已结束"]) {
+         resultType = 3;
++    } else if ([status hasPrefix:@"已结束"]) {
++        resultType = 1;
+         NSString *duration = [status stringByReplacingOccurrencesOfString:@"已结束" withString:@""];
+         duration = [duration stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+         NSArray<NSString *> *parts = [duration componentsSeparatedByString:@":"];
+@@ -481,15 +481,13 @@
+             second = parts[0].integerValue * 60 + parts[1].integerValue;
+         }
+     }
+-    // MILO_CALL_TEXT: 9989 通话记录消息在会话里只渲染出空白色块，
+-    // 改用文本消息落记录，覆盖 未接听 / 忙线 / 已取消 / 已拒绝 / 通话时长 多种状态。
+-    // MILO_CALL_DEDUP: 同一次通话的多个信令（取消/拒接/忙线）只落一条记录
++    // MILO_CALL_DEDUP: 同一次通话的多个信令（取消/拒接/忙线）只落一条记录（30 秒内）
+     static NSString *miloLastPeer = nil;
+     static NSTimeInterval miloLastAt = 0;
+     NSTimeInterval miloNow = [[NSDate date] timeIntervalSince1970];
+-    BOOL miloIsDuration = [status hasPrefix:@"已结束"];
++    BOOL miloIsDuration = resultType == 1 && second > 0;
+     if (!miloIsDuration && miloLastPeer && [miloLastPeer isEqualToString:(peer ?: @"")]
+-        && miloNow - miloLastAt < 20) {
++        && miloNow - miloLastAt < 30) {
+         NSLog(@"[milo] 通话记录去重跳过: %@", status);
+         return;
+     }
+@@ -497,21 +495,10 @@
+         miloLastPeer = [(peer ?: @"") copy];
+         miloLastAt = miloNow;
+     }
+-    NSString *miloTip = status;
+-    if ([status hasPrefix:@"已结束"]) {
+-        NSString *miloDur = [status stringByReplacingOccurrencesOfString:@"已结束" withString:@""];
+-        miloDur = [miloDur stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+-        miloTip = [NSString stringWithFormat:@"通话时长 %@", miloDur.length > 0 ? miloDur : @"00:00"];
+-    } else if ([status containsString:@"未接听"]) {
+-        miloTip = @"未接听";
+-    } else if ([status containsString:@"忙线"]) {
+-        miloTip = @"对方忙线";
+-    } else if ([status containsString:@"已取消"]) {
+-        miloTip = @"已取消";
+-    } else if ([status containsString:@"已拒绝"]) {
+-        miloTip = @"对方已拒绝";
+-    }
+-    WKTextContent *miloRecord = [[WKTextContent alloc] initWithContent:[NSString stringWithFormat:@"[语音通话] %@", miloTip]];
++    // MILO_CALL_9989_SEND: 与安卓一致发 9989（不再发文本），字段 call_type/result_type/second
++    WKMiloCallRecordContent *miloRecord = [[WKMiloCallRecordContent alloc] initWithCallType:0
++                                                                                 resultType:resultType
++                                                                                     second:second];
+     [[WKSDK shared].chatManager sendMessage:miloRecord channel:[WKChannel personWithChannelID:peer]];
+     // MILO_CALL_REFRESH: 自己发出的记录消息不会触发 onRecvMessages，主动通知会话页刷新
+     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+diff --git a/Modules/WuKongContacts/WuKongContacts/Classes/Service/WKContactsSync.m b/Modules/WuKongContacts/WuKongContacts/Classes/Service/WKContactsSync.m
+index a364b07..f6b02a5 100644
+--- a/Modules/WuKongContacts/WuKongContacts/Classes/Service/WKContactsSync.m
++++ b/Modules/WuKongContacts/WuKongContacts/Classes/Service/WKContactsSync.m
+@@ -8,17 +8,43 @@
+ #import "WKContactsSync.h"
+ @implementation WKContactsSync
+ 
++#define MILO_FRIEND_SYNC_LIMIT 200
++#define MILO_FRIEND_SYNC_RETRY 2
++
+ - (BOOL)needSync {
+     return true;
+ }
+ 
++// 本地已有的好友数量（频道表 follow=friend 且 status=normal）
++- (NSInteger)miloLocalFriendCount {
++    NSArray<WKChannelInfo*> *channelInfos = [[WKChannelInfoDB shared] queryChannelInfosWithStatusAndFollow:WKChannelStatusNormal follow:WKChannelInfoFollowFriend];
++    return channelInfos ? (NSInteger)channelInfos.count : 0;
++}
++
+ - (void)sync:(void (^)(NSError *))callback {
+-    NSString *cacheKey = [NSString stringWithFormat:@"%@_%@",[WKApp shared].loginInfo.uid,@"friend_version"];
++    NSString *cacheKey = [self miloVersionCacheKey];
+     NSString *friendMaxVersion = [[NSUserDefaults standardUserDefaults] stringForKey:cacheKey];
+-    NSInteger limit = 200;
++    // MILO_FRIEND_SELFFULL(20261220)：本地好友为空但缓存了增量版本号（重装/换签名/401 清库后很常见），
++    // 服务端只会返回增量甚至空数组，好友列表就永久空白。这里直接降级为全量同步。
++    if (friendMaxVersion.length > 0 && [self miloLocalFriendCount] <= 0) {
++        WKLogDebug(@"[milo] 本地无好友但存在增量版本号(%@)，改为全量同步好友", friendMaxVersion);
++        friendMaxVersion = @"";
++        [[NSUserDefaults standardUserDefaults] removeObjectForKey:cacheKey];
++        [[NSUserDefaults standardUserDefaults] synchronize];
++    }
++    [self syncWithVersion:friendMaxVersion callback:callback retry:0];
++}
++
++- (NSString *)miloVersionCacheKey {
++    return [NSString stringWithFormat:@"%@_%@",[WKApp shared].loginInfo.uid,@"friend_version"];
++}
++
++- (void)syncWithVersion:(NSString *)version callback:(void (^)(NSError *))callback retry:(NSInteger)retry {
++    NSString *cacheKey = [self miloVersionCacheKey];
+     __weak typeof(self) weakSelf = self;
+     __strong typeof(weakSelf) strongSelf = weakSelf;
+-    [[WKAPIClient sharedClient] GET:[NSString stringWithFormat:@"friend/sync"] parameters:@{@"version":friendMaxVersion?:@"",@"api_version":@"1",@"limit":@(limit)}].then(^(NSArray<NSDictionary*>* contacts){
++    [[WKAPIClient sharedClient] GET:[NSString stringWithFormat:@"friend/sync"] parameters:@{@"version":version?:@"",@"api_version":@"1",@"limit":@(MILO_FRIEND_SYNC_LIMIT)}].then(^(NSArray<NSDictionary*>* contacts){
++        WKLogDebug(@"[milo] friend/sync 返回 %ld 条 (version=%@ retry=%ld)", (long)(contacts?contacts.count:0), version?:@"", (long)retry);
+         if(contacts && contacts.count>0) {
+             NSMutableArray *channelInfos = [NSMutableArray array];
+             for (NSDictionary *dict in contacts) {
+@@ -30,37 +56,54 @@
+                     WKChannel *channel = [[WKChannel alloc] initWith:dict[@"uid"] channelType:WK_PERSON];
+                     [[WKSDK shared].channelManager deleteChannelInfo:channel];
+                 }else{
+-                    [channelInfos addObject:[WKChannelUtil toChannelInfo:dict]];
++                    WKChannelInfo *channelInfo = [WKChannelUtil toChannelInfo:dict];
++                    // MILO_FRIEND_FORCE_FOLLOW：friend/sync 返回的都是好友，
++                    // 服务端字段缺失/异常时强制按好友落库，避免通讯录因为 follow!=1 整个列表空白
++                    if(channelInfo && channelInfo.channel.channelId.length > 0) {
++                        channelInfo.follow = WKChannelInfoFollowFriend;
++                        if(channelInfo.status == WKChannelStatusUnkown) {
++                            channelInfo.status = WKChannelStatusNormal;
++                        }
++                        [channelInfos addObject:channelInfo];
++                    }
+                 }
+-                // 下面代码还不能注释 需要修改完联系人选择等功能后才能注释掉
+-//                NSInteger count = [[WKDBContacts shared] queryCountWithUID:cont.uid];
+-//                if(count>0) {
+-//                    [[WKDBContacts shared] updateWithModel:cont];
+-//                }else {
+-//                    [[WKDBContacts shared] insert:cont];
+-//                }
+             }
+-            long long version = [contacts.lastObject[@"version"] longLongValue];
+-            [[NSUserDefaults standardUserDefaults] setObject:[NSString stringWithFormat:@"%lld",version] forKey:cacheKey];
++            long long version2 = [contacts.lastObject[@"version"] longLongValue];
++            [[NSUserDefaults standardUserDefaults] setObject:[NSString stringWithFormat:@"%lld",version2] forKey:cacheKey];
+             [[NSUserDefaults standardUserDefaults] synchronize];
+              [[WKSDK shared].channelManager addOrUpdateChannelInfos:channelInfos];
+             
+-            if(contacts.count>=limit) {
+-                [strongSelf sync:callback];
++            if(contacts.count>=MILO_FRIEND_SYNC_LIMIT) {
++                [strongSelf syncWithVersion:[NSString stringWithFormat:@"%lld",version2] callback:callback retry:retry];
+                 return;
+             }
++        } else if (retry < MILO_FRIEND_SYNC_RETRY && [strongSelf miloLocalFriendCount] <= 0 && (version?:@"").length > 0) {
++            // MILO_FRIEND_EMPTY_DELTA：服务端返回空增量但本地一条好友都没有，强制全量再拉一次
++            WKLogWarn(@"[milo] friend/sync 空增量且本地无好友，重新全量同步");
++            [[NSUserDefaults standardUserDefaults] removeObjectForKey:cacheKey];
++            [strongSelf syncWithVersion:@"" callback:callback retry:retry+1];
++            return;
+         }
+         // 通知联系人更新
+-        [[NSNotificationCenter defaultCenter] postNotificationName:WK_NOTIFY_CONTACTS_UPDATE object:nil];
++        dispatch_async(dispatch_get_main_queue(), ^{
++            [[NSNotificationCenter defaultCenter] postNotificationName:WK_NOTIFY_CONTACTS_UPDATE object:nil];
++        });
+         if(callback) {
+             callback(nil);
+         }
+        
+     }).catch(^(NSError *error){
++        WKLogError(@"同步联系人数据出错:%@",error);
++        // MILO_FRIEND_RETRY：网络/网关抖动(含 502/504)时自动重试，避免一次失败就长期没有好友
++        if(retry < MILO_FRIEND_SYNC_RETRY) {
++            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((retry + 1) * 2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++                [strongSelf syncWithVersion:version callback:callback retry:retry+1];
++            });
++            return;
++        }
+         if(callback) {
+             callback(error);
+         }
+-        WKLogError(@"同步联系人数据出错:%@",error);
+     });
+ }
+ 
