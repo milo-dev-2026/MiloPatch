@@ -1,5 +1,5 @@
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
-index 80d323d..d688ecc 100644
+index ff0bd36..2049818 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 @@ -325,6 +325,82 @@ bool needRemind = false; // 是否需要提醒
@@ -343,7 +343,7 @@ index 57787a6..98fd423 100644
 +
  @end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
-index 6fbcef8..528a726 100644
+index 7ef6434..c6b1314 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
 @@ -463,17 +463,17 @@
