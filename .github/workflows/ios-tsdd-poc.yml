@@ -1,4 +1,4 @@
-name: ios-tsdd-poc
+﻿name: ios-tsdd-poc
 
 on:
   workflow_dispatch:
@@ -9,8 +9,8 @@ jobs:
     timeout-minutes: 120
     env:
       # 版本号唯一来源：产物文件名、Info.plist、扩展 Info.plist 全部取自这里
-      MILO_MARKETING_VERSION: '2.4.43'
-      MILO_BUILD_NUMBER: '202612190017'
+      MILO_MARKETING_VERSION: '2.4.44'
+      MILO_BUILD_NUMBER: '202612201900'
       MILO_OFFICIAL_URL: 'http://101.35.120.27:8080/'
       # API 直连（留空则保持 http://101.35.120.27:8090/v1/，不走 Cloudflare 域名）
       MILO_API_HOST: ''
@@ -69,6 +69,15 @@ jobs:
         run: |
           cd tsdd
           python3 "$GITHUB_WORKSPACE/milo_ios_tf_compliance.py"
+
+      - name: Apply Milo call record (9989) and friend sync patch
+        run: |
+          cd tsdd
+          git apply --binary --check "$GITHUB_WORKSPACE/milo_ios_call_friends.patch"
+          git apply --binary "$GITHUB_WORKSPACE/milo_ios_call_friends.patch"
+          grep -c "MILO_CALL_9989_SEND" Modules/WuKongBase/WuKongBase/Classes/Sections/Voice/WKMiloVoiceManager.m
+          grep -c "MILO_FRIEND_SELFFULL" Modules/WuKongContacts/WuKongContacts/Classes/Service/WKContactsSync.m
+          grep -c "miloUserProfileChanged" Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 
       - name: Fetch AMap iOS SDK
         run: |
