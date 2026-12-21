@@ -1,5 +1,563 @@
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/ActionSheet/WKActionSheetItem2.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/ActionSheet/WKActionSheetItem2.m
+index ed72625..b015c3e 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/ActionSheet/WKActionSheetItem2.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/ActionSheet/WKActionSheetItem2.m
+@@ -1,272 +1,281 @@
+-//
+-//  WKActionSheetItem2.m
+-//  WuKongBase
+-//
+-//  Created by tt on 2020/6/21.
+-//
+-
+-#import "WKActionSheetItem2.h"
+-#import "WKConstant.h"
+-#import "WKApp.h"
+-
+-
+-
+-#define ItemHeight 50.0f
+-@interface WKActionSheetItem2 ()
+-
+-@property(nonatomic,strong) UIView *bottomLineView;
+-
+-@end
+-
+-@implementation WKActionSheetItem2
+-
+-
+-- (void)setShowBottomLine:(BOOL)showBottomLine {
+-    [self.bottomLineView removeFromSuperview];
+-    if(showBottomLine) {
+-        [self addSubview:self.bottomLineView];
+-        [self bringSubviewToFront:self.bottomLineView];
+-    }
+-}
+-
+-- (UIView *)bottomLineView {
+-    if(!_bottomLineView) {
+-        _bottomLineView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, self.lim_height-0.5f, WKScreenWidth, 0.5f)];
+-        [_bottomLineView setBackgroundColor:[WKApp shared].config.backgroundColor];
+-    }
+-    return _bottomLineView;
+-}
+-@end
+-
+-@interface WKActionSheetTipItem2 ()
+-@property(nonatomic,copy) NSString *tip;
+-
+-@end
+-
+-@implementation WKActionSheetTipItem2
+-
+-+ (WKActionSheetTipItem2 *)initWithTip:(NSString *)tip {
+-    WKActionSheetTipItem2 *item = [WKActionSheetTipItem2 new];
+-    item.tip = tip;
+-    return item;
+-}
+-
+-- (UILabel *)tipLbl {
+-    if(!_tipLbl) {
+-        _tipLbl = [[UILabel alloc] initWithFrame:CGRectMake(30.0f, 20.0f, WKScreenWidth-40.0f, 0.0f)];
+-        [_tipLbl setFont:[[WKApp shared].config appFontOfSize:13.0f]];
+-        [_tipLbl setTextColor:[UIColor grayColor]];
+-        [_tipLbl setTextAlignment:NSTextAlignmentCenter];
+-        _tipLbl.numberOfLines = 0.0f;
+-        [self addSubview:_tipLbl];
+-    }
+-    return _tipLbl;
+-}
+-
+-- (void)setTip:(NSString *)tip {
+-    _tip = tip;
+-    self.tipLbl.text = tip;
+-    [self.tipLbl sizeToFit];
+-    
+-    self.tipLbl.lim_left = WKScreenWidth/2.0f - self.tipLbl.lim_width/2.0f;
+-    self.lim_height = self.tipLbl.lim_height + 40.0f;
+-}
+-
+-
+-@end
+-
+-@interface WKActionSheetButtonItem2 ()
+-@property(nonatomic,copy) NSString *title;
+-@property(nonatomic,strong) UIButton *btn;
+-
+-@end
+-@implementation WKActionSheetButtonItem2
+-
+-+ (WKActionSheetButtonItem2 *)initWithTitle:(NSString *)title onClick:(onItemClick)onItemClick{
+-    WKActionSheetButtonItem2 *item = [[WKActionSheetButtonItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight)];
+-    item.onItemClick = onItemClick;
+-    item.title = title;
+-    return item;
+-}
+-
+-+ (WKActionSheetButtonItem2 *)initWithAlertTitle:(NSString *)alertTitle onClick:(onItemClick)onItemClick{
+-    WKActionSheetButtonItem2 *item = [[WKActionSheetButtonItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight)];
+-    item.onItemClick = onItemClick;
+-    item.title = alertTitle;
+-    [item.btn setTitleColor:[UIColor redColor] forState:UIControlStateNormal];
+-    return item;
+-}
+-
+-- (UIButton *)btn {
+-    if(!_btn) {
+-        _btn = [[UIButton alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, self.lim_height)];
+-        [_btn setTitleColor:[WKApp shared].config.defaultTextColor forState:UIControlStateNormal];
+-        [[_btn titleLabel] setFont:[[WKApp shared].config appFontOfSize:16.0f]];
+-         [_btn addTarget:self action:@selector(btnPresssed) forControlEvents:UIControlEventTouchUpInside];
+-        [self addSubview:_btn];
+-    }
+-    return _btn;
+-}
+-
+-- (void)setTitle:(NSString *)title {
+-    _title = title;
+-    
+-    [self.btn setTitle:title forState:UIControlStateNormal];
+-}
+--(void) btnPresssed {
+-    if(self.onItemClick) {
+-        self.onItemClick();
+-    }
+-}
+-
+-@end
+-
+-
+-@interface WKActionSheetButtonSubtitleItem2 ()
+-@property(nonatomic,copy) NSString *title;
+-@property(nonatomic,copy) NSString *subtitle;
+-@property(nonatomic,strong) UIView *box;
+-@property(nonatomic,strong) UILabel *titleLbl;
+-@property(nonatomic,strong) UILabel *subtitleLbl;
+-
+-@end
+-@implementation WKActionSheetButtonSubtitleItem2
+-
+-- (instancetype)initWithFrame:(CGRect)frame
+-{
+-    self = [super initWithFrame:frame];
+-    if (self) {
+-        [self addSubview:self.box];
+-    }
+-    return self;
+-}
+-
+-
+-+ (WKActionSheetButtonSubtitleItem2 *)initWithTitle:(NSString *)title subtitle:(NSString*)subtitle onClick:(onItemClick)onItemClick{
+-    WKActionSheetButtonSubtitleItem2 *item = [[WKActionSheetButtonSubtitleItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight)];
+-    item.onItemClick = onItemClick;
+-    item.title = title;
+-    item.subtitle = subtitle;
+-    return item;
+-}
+-
+-- (UILabel *)titleLbl {
+-    if(!_titleLbl) {
+-        _titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.lim_width, 16.0f)];
+-        _titleLbl.font = [[WKApp shared].config appFontOfSize:16.0f];
+-        _titleLbl.textAlignment = NSTextAlignmentCenter;
+-    }
+-    return _titleLbl;
+-}
+-
+--(UILabel*) subtitleLbl {
+-    if(!_subtitleLbl) {
+-        _subtitleLbl = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 16.0f, self.lim_width, 14.0f)];
+-        _subtitleLbl.textColor = [WKApp shared].config.tipColor;
+-        _subtitleLbl.font = [[WKApp shared].config appFontOfSize:13.0f];
+-        _subtitleLbl.textAlignment = NSTextAlignmentCenter;
+-    }
+-    return _subtitleLbl;
+-}
+-
+-- (UIView *)box {
+-    if(!_box) {
+-        _box = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.lim_width, self.lim_height)];
+-        [_box addSubview:self.titleLbl];
+-        _box.userInteractionEnabled = YES;
+-        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pressed)];
+-        [_box addGestureRecognizer:tap];
+-        [_box addSubview:self.subtitleLbl];
+-    }
+-    return _box;
+-}
+-
+--(void) pressed {
+-    if(self.onItemClick) {
+-        self.onItemClick();
+-    }
+-}
+-
+-- (void)layoutSubviews {
+-    [super layoutSubviews];
+-    self.titleLbl.lim_width = self.lim_width;
+-    self.subtitleLbl.hidden = YES;
+-    if(!self.subtitle || [self.subtitle isEqualToString:@""]) {
+-        self.titleLbl.lim_top = 0.0f;
+-        self.titleLbl.lim_height = self.lim_height;
+-    }else{
+-        self.subtitleLbl.hidden = NO;
+-        self.titleLbl.lim_height = 20.0f;
+-        self.subtitleLbl.lim_top = self.titleLbl.lim_bottom+2.0f;
+-        
+-        self.titleLbl.lim_top = self.lim_height/2.0f - (self.titleLbl.lim_height + self.subtitleLbl.lim_height + 2.0f)/2.0f;
+-        
+-    }
+-}
+-
+-- (void)setTitle:(NSString *)title {
+-    _title = title;
+-    self.titleLbl.text = title;
+-}
+-
+--(void) setSubtitle:(NSString *)subtitle {
+-    _subtitle = subtitle;
+-    self.subtitleLbl.text = subtitle;
+-}
+--(void) btnPresssed {
+-    if(self.onItemClick) {
+-        self.onItemClick();
+-    }
+-}
+-
+-@end
+-
+-#define LineWidth  10.0f
+-@interface WKActionSheetCancelItem2 ()
+-@property(nonatomic,copy) NSString *title;
+-@property(nonatomic,strong) UIButton *btn;
+-@property(nonatomic,strong) UIView *bigLineView;
+-@property(nonatomic,strong) onItemClick onItemClick;
+-@end
+-@implementation WKActionSheetCancelItem2
+-
+-+ (WKActionSheetCancelItem2 *)initWithTitle:(NSString *)title onClick:(onItemClick)onItemClick {
+-    WKActionSheetCancelItem2 *item = [[WKActionSheetCancelItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight+LineWidth)];
+-    item.onItemClick = onItemClick;
+-    [item addSubview:item.bigLineView];
+-    item.title = title;
+-    return item;
+-}
+-
+-- (UIView *)bigLineView {
+-    if(!_bigLineView) {
+-        _bigLineView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth,LineWidth)];
+-        [_bigLineView setBackgroundColor:[WKApp shared].config.backgroundColor];
+-    }
+-    return _bigLineView;
+-}
+-
+-- (void)setTitle:(NSString *)title {
+-    _title = title;
+-    
+-    [self.btn setTitle:title forState:UIControlStateNormal];
+-}
+-
+-- (UIButton *)btn {
+-    if(!_btn) {
+-        _btn = [[UIButton alloc] initWithFrame:CGRectMake(0.0f, self.bigLineView.lim_bottom, WKScreenWidth, ItemHeight)];
+-        [_btn setTitleColor:[WKApp shared].config.defaultTextColor forState:UIControlStateNormal];
+-        [[_btn titleLabel] setFont:[[WKApp shared].config appFontOfSize:16.0f]];
+-        [_btn addTarget:self action:@selector(btnPresssed) forControlEvents:UIControlEventTouchUpInside];
+-        [self addSubview:_btn];
+-    }
+-    return _btn;
+-}
+-
+--(void) btnPresssed {
+-    if(self.onItemClick) {
+-        self.onItemClick();
+-    }
+-}
+-
+-@end
++//
++//  WKActionSheetItem2.m
++//  WuKongBase
++//
++//  Created by tt on 2020/6/21.
++//
++
++#import "WKActionSheetItem2.h"
++#import "WKConstant.h"
++#import "WKApp.h"
++
++
++
++#define ItemHeight 50.0f
++@interface WKActionSheetItem2 ()
++
++@property(nonatomic,strong) UIView *bottomLineView;
++
++@end
++
++@implementation WKActionSheetItem2
++
++
++- (void)setShowBottomLine:(BOOL)showBottomLine {
++    [self.bottomLineView removeFromSuperview];
++    if(showBottomLine) {
++        [self addSubview:self.bottomLineView];
++        [self bringSubviewToFront:self.bottomLineView];
++    }
++}
++
++- (UIView *)bottomLineView {
++    if(!_bottomLineView) {
++        _bottomLineView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, self.lim_height-0.5f, WKScreenWidth, 0.5f)];
++        [_bottomLineView setBackgroundColor:[WKApp shared].config.backgroundColor];
++    }
++    return _bottomLineView;
++}
++@end
++
++@interface WKActionSheetTipItem2 ()
++@property(nonatomic,copy) NSString *tip;
++
++@end
++
++@implementation WKActionSheetTipItem2
++
+++ (WKActionSheetTipItem2 *)initWithTip:(NSString *)tip {
++    WKActionSheetTipItem2 *item = [WKActionSheetTipItem2 new];
++    item.tip = tip;
++    return item;
++}
++
++- (UILabel *)tipLbl {
++    if(!_tipLbl) {
++        _tipLbl = [[UILabel alloc] initWithFrame:CGRectMake(30.0f, 20.0f, WKScreenWidth-40.0f, 0.0f)];
++        [_tipLbl setFont:[[WKApp shared].config appFontOfSize:13.0f]];
++        [_tipLbl setTextColor:[UIColor grayColor]];
++        [_tipLbl setTextAlignment:NSTextAlignmentCenter];
++        _tipLbl.numberOfLines = 0.0f;
++        [self addSubview:_tipLbl];
++    }
++    return _tipLbl;
++}
++
++- (void)setTip:(NSString *)tip {
++    _tip = tip;
++    self.tipLbl.text = tip;
++    [self.tipLbl sizeToFit];
++    
++    self.tipLbl.lim_left = WKScreenWidth/2.0f - self.tipLbl.lim_width/2.0f;
++    self.lim_height = self.tipLbl.lim_height + 40.0f;
++}
++
++
++@end
++
++@interface WKActionSheetButtonItem2 ()
++@property(nonatomic,copy) NSString *title;
++@property(nonatomic,strong) UIButton *btn;
++
++@end
++@implementation WKActionSheetButtonItem2
++
+++ (WKActionSheetButtonItem2 *)initWithTitle:(NSString *)title onClick:(onItemClick)onItemClick{
++    WKActionSheetButtonItem2 *item = [[WKActionSheetButtonItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight)];
++    item.onItemClick = onItemClick;
++    item.title = title;
++    return item;
++}
++
+++ (WKActionSheetButtonItem2 *)initWithAlertTitle:(NSString *)alertTitle onClick:(onItemClick)onItemClick{
++    WKActionSheetButtonItem2 *item = [[WKActionSheetButtonItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight)];
++    item.onItemClick = onItemClick;
++    item.title = alertTitle;
++    [item.btn setTitleColor:[UIColor redColor] forState:UIControlStateNormal];
++    return item;
++}
++
++- (UIButton *)btn {
++    if(!_btn) {
++        _btn = [[UIButton alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, self.lim_height)];
++        [_btn setTitleColor:[WKApp shared].config.defaultTextColor forState:UIControlStateNormal];
++        [[_btn titleLabel] setFont:[[WKApp shared].config appFontOfSize:16.0f]];
++         [_btn addTarget:self action:@selector(btnPresssed) forControlEvents:UIControlEventTouchUpInside];
++        [self addSubview:_btn];
++    }
++    return _btn;
++}
++
++- (void)setTitle:(NSString *)title {
++    _title = title;
++    
++    [self.btn setTitle:title forState:UIControlStateNormal];
++}
++-(void) btnPresssed {
++    if(self.onItemClick) {
++        self.onItemClick();
++    }
++}
++
++@end
++
++
++@interface WKActionSheetButtonSubtitleItem2 ()
++@property(nonatomic,copy) NSString *title;
++@property(nonatomic,copy) NSString *subtitle;
++@property(nonatomic,strong) UIView *box;
++@property(nonatomic,strong) UILabel *titleLbl;
++@property(nonatomic,strong) UILabel *subtitleLbl;
++
++@end
++@implementation WKActionSheetButtonSubtitleItem2
++
++- (instancetype)initWithFrame:(CGRect)frame
++{
++    self = [super initWithFrame:frame];
++    if (self) {
++        [self addSubview:self.box];
++    }
++    return self;
++}
++
++
+++ (WKActionSheetButtonSubtitleItem2 *)initWithTitle:(NSString *)title subtitle:(NSString*)subtitle onClick:(onItemClick)onItemClick{
++    WKActionSheetButtonSubtitleItem2 *item = [[WKActionSheetButtonSubtitleItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight)];
++    item.onItemClick = onItemClick;
++    item.title = title;
++    item.subtitle = subtitle;
++    return item;
++}
++
++- (UILabel *)titleLbl {
++    if(!_titleLbl) {
++        _titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.lim_width, 16.0f)];
++        _titleLbl.font = [[WKApp shared].config appFontOfSize:16.0f];
++        _titleLbl.textAlignment = NSTextAlignmentCenter;
++    }
++    return _titleLbl;
++}
++
++-(UILabel*) subtitleLbl {
++    if(!_subtitleLbl) {
++        _subtitleLbl = [[UILabel alloc] initWithFrame:CGRectMake(0.0f, 16.0f, self.lim_width, 16.0f)];
++        _subtitleLbl.textColor = [WKApp shared].config.tipColor;
++        _subtitleLbl.font = [[WKApp shared].config appFontOfSize:12.0f];
++        _subtitleLbl.textAlignment = NSTextAlignmentCenter;
++        // MILO_ADMIN_MSG(20261222)：二维码原始内容通常是很长的链接，中间截断保证头尾都可见
++        _subtitleLbl.numberOfLines = 1;
++        _subtitleLbl.lineBreakMode = NSLineBreakByTruncatingMiddle;
++    }
++    return _subtitleLbl;
++}
++
++- (UIView *)box {
++    if(!_box) {
++        _box = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, self.lim_width, self.lim_height)];
++        [_box addSubview:self.titleLbl];
++        _box.userInteractionEnabled = YES;
++        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(pressed)];
++        [_box addGestureRecognizer:tap];
++        [_box addSubview:self.subtitleLbl];
++    }
++    return _box;
++}
++
++-(void) pressed {
++    if(self.onItemClick) {
++        self.onItemClick();
++    }
++}
++
++- (void)layoutSubviews {
++    [super layoutSubviews];
++    // MILO_ADMIN_MSG(20261222)：box 铺满整个 item，左右留 12pt，保证整行可点且长链接完整显示
++    self.box.frame = self.bounds;
++    CGFloat side = 12.0f;
++    CGFloat contentWidth = MAX(0.0f, self.box.lim_width - side * 2.0f);
++    self.titleLbl.lim_left = side;
++    self.titleLbl.lim_width = contentWidth;
++    self.subtitleLbl.lim_left = side;
++    self.subtitleLbl.lim_width = contentWidth;
++    self.subtitleLbl.hidden = YES;
++    if(!self.subtitle || [self.subtitle isEqualToString:@""]) {
++        self.titleLbl.lim_top = 0.0f;
++        self.titleLbl.lim_height = self.box.lim_height;
++    }else{
++        self.subtitleLbl.hidden = NO;
++        self.titleLbl.lim_height = 20.0f;
++        self.subtitleLbl.lim_height = 16.0f;
++        self.titleLbl.lim_top = self.box.lim_height/2.0f - (self.titleLbl.lim_height + self.subtitleLbl.lim_height + 2.0f)/2.0f;
++        self.subtitleLbl.lim_top = self.titleLbl.lim_bottom + 2.0f;
++    }
++}
++
++- (void)setTitle:(NSString *)title {
++    _title = title;
++    self.titleLbl.text = title;
++}
++
++-(void) setSubtitle:(NSString *)subtitle {
++    _subtitle = subtitle;
++    self.subtitleLbl.text = subtitle;
++}
++-(void) btnPresssed {
++    if(self.onItemClick) {
++        self.onItemClick();
++    }
++}
++
++@end
++
++#define LineWidth  10.0f
++@interface WKActionSheetCancelItem2 ()
++@property(nonatomic,copy) NSString *title;
++@property(nonatomic,strong) UIButton *btn;
++@property(nonatomic,strong) UIView *bigLineView;
++@property(nonatomic,strong) onItemClick onItemClick;
++@end
++@implementation WKActionSheetCancelItem2
++
+++ (WKActionSheetCancelItem2 *)initWithTitle:(NSString *)title onClick:(onItemClick)onItemClick {
++    WKActionSheetCancelItem2 *item = [[WKActionSheetCancelItem2 alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth, ItemHeight+LineWidth)];
++    item.onItemClick = onItemClick;
++    [item addSubview:item.bigLineView];
++    item.title = title;
++    return item;
++}
++
++- (UIView *)bigLineView {
++    if(!_bigLineView) {
++        _bigLineView = [[UIView alloc] initWithFrame:CGRectMake(0.0f, 0.0f, WKScreenWidth,LineWidth)];
++        [_bigLineView setBackgroundColor:[WKApp shared].config.backgroundColor];
++    }
++    return _bigLineView;
++}
++
++- (void)setTitle:(NSString *)title {
++    _title = title;
++    
++    [self.btn setTitle:title forState:UIControlStateNormal];
++}
++
++- (UIButton *)btn {
++    if(!_btn) {
++        _btn = [[UIButton alloc] initWithFrame:CGRectMake(0.0f, self.bigLineView.lim_bottom, WKScreenWidth, ItemHeight)];
++        [_btn setTitleColor:[WKApp shared].config.defaultTextColor forState:UIControlStateNormal];
++        [[_btn titleLabel] setFont:[[WKApp shared].config appFontOfSize:16.0f]];
++        [_btn addTarget:self action:@selector(btnPresssed) forControlEvents:UIControlEventTouchUpInside];
++        [self addSubview:_btn];
++    }
++    return _btn;
++}
++
++-(void) btnPresssed {
++    if(self.onItemClick) {
++        self.onItemClick();
++    }
++}
++
++@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
-index c47f558..455fa5f 100644
+index c47f558..5cbf9af 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
 @@ -154,7 +154,7 @@
@@ -30,7 +588,7 @@ index c47f558..455fa5f 100644
                  }]];
              }
              [sheetView show];
-@@ -208,6 +214,142 @@
+@@ -208,6 +214,176 @@
      [WKScanVC handleScanResult:scanResult handlers:self.handlers];
  }
  
@@ -41,23 +599,29 @@ index c47f558..455fa5f 100644
 +    }
 +    NSLog(@"MILO_ADMIN_MSG qrcode list -> %@", results);
 +    __weak typeof(self) weakSelf = self;
-+    // tip 里把每个码的原始内容整行列出，长链接也不会被截断
-+    NSMutableArray<NSString *> *tipLines = [NSMutableArray arrayWithObject:LLangW(@"选择要识别的二维码",weakSelf)];
-+    for (NSUInteger i = 0; i < results.count; i++) {
-+        NSString *raw = [results[i] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
-+        [tipLines addObject:[NSString stringWithFormat:@"%lu. %@",(unsigned long)(i+1),raw]];
-+    }
-+    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:[tipLines componentsJoinedByString:@"\n"] cancel:LLangW(@"取消",weakSelf)];
++    // 单行 tip（与普通操作面板一致）+ 每行「序号 + 群名（解析到才有）+ 二维码原始内容/链接」
++    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:LLangW(@"选择要打开的二维码",weakSelf) cancel:LLangW(@"取消",weakSelf)];
 +    NSInteger index = 0;
 +    for(NSString *content in results) {
 +        index++;
 +        NSString *groupName = [weakSelf qrcodeGroupName:content];
-+        NSString *title = groupName.length > 0
-+            ? [NSString stringWithFormat:@"%ld. %@",(long)index,groupName]
-+            : [NSString stringWithFormat:@"%ld. %@",(long)index,LLangW(@"打开该二维码",weakSelf)];
-+        NSString *subtitle = [content stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
++        NSString *groupNo = [weakSelf qrcodeGroupNo:content];
++        NSString *title = nil;
++        if(groupName.length > 0) {
++            title = [NSString stringWithFormat:@"%ld. %@",(long)index,groupName];
++        }else if(groupNo.length > 0) {
++            NSString *shortNo = groupNo.length > 8 ? [groupNo substringToIndex:8] : groupNo;
++            title = [NSString stringWithFormat:@"%ld. 群二维码 %@",(long)index,shortNo];
++        }else{
++            title = [NSString stringWithFormat:@"%ld. %@",(long)index,LLangW(@"打开该二维码",weakSelf)];
++        }
++        NSString *subtitle = [[content stringByReplacingOccurrencesOfString:@"\n" withString:@" "] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++        if(subtitle.length == 0) {
++            subtitle = content;
++        }
 +        NSString *contentCopy = [content copy];
 +        WKActionSheetItem2 *item = (WKActionSheetItem2 *)[WKActionSheetButtonSubtitleItem2 initWithTitle:title subtitle:subtitle onClick:^{
++            NSLog(@"MILO_ADMIN_MSG qrcode row tapped -> index=%ld content=%@",(long)index,contentCopy);
 +            [weakSelf openQRCodeContent:contentCopy image:image];
 +        }];
 +        [sheetView addItem:item];
@@ -68,7 +632,27 @@ index c47f558..455fa5f 100644
 +    });
 +}
 +
-+// 二维码内容里能解析到群名就显示：JSON 里的 name/group_name，或 URL query 里的 name/group_name
++// 从群二维码链接里解析群号：http://host/v1/qrcode/g<32位hex>
++-(NSString*) qrcodeGroupNo:(NSString*)content {
++    if(content.length == 0) {
++        return nil;
++    }
++    NSRange range = [content rangeOfString:@"/qrcode/"];
++    if(range.location == NSNotFound) {
++        return nil;
++    }
++    NSString *suffix = [content substringFromIndex:range.location + range.length];
++    NSRange cut = [suffix rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"?&#/ \n"]];
++    if(cut.location != NSNotFound) {
++        suffix = [suffix substringToIndex:cut.location];
++    }
++    if(suffix.length >= 33 && [[suffix substringToIndex:1].lowercaseString isEqualToString:@"g"]) {
++        return [suffix substringWithRange:NSMakeRange(1, 32)];
++    }
++    return nil;
++}
++
++// 二维码内容里能解析到群名就显示：JSON/query 里的 name，或群二维码链接解析群号后取本地群资料名称
 +-(NSString*) qrcodeGroupName:(NSString*)content {
 +    if(content.length == 0) {
 +        return nil;
@@ -98,6 +682,14 @@ index c47f558..455fa5f 100644
 +                    return value;
 +                }
 +            }
++        }
++    }
++    NSString *groupNo = [self qrcodeGroupNo:content];
++    if(groupNo.length > 0) {
++        WKChannel *channel = [WKChannel channelID:groupNo channelType:WK_GROUP];
++        WKChannelInfo *channelInfo = [[WKChannelManager shared] getChannelInfo:channel];
++        if(channelInfo.name.length > 0) {
++            return channelInfo.displayName.length > 0 ? channelInfo.displayName : channelInfo.name;
 +        }
 +    }
 +    return nil;
@@ -240,10 +832,10 @@ index 0000000..46bb2fa
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
 new file mode 100644
-index 0000000..f0cb42e
+index 0000000..1d12d5f
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
-@@ -0,0 +1,591 @@
+@@ -0,0 +1,623 @@
 +#import "WKMiloAdminMsg.h"
 +#import <WuKongBase/WuKongBase.h>
 +#import "WKAPIClient.h"
@@ -285,38 +877,35 @@ index 0000000..f0cb42e
 +
 +#pragma mark - 系统提示判定
 +
-+// 服务端灰色提示文案特征（type 落在 1000..1023 之外的兜底判定）
-+static NSArray<NSString *> *WKMiloSystemTipKeywords(void) {
-+    static NSArray<NSString *> *keywords;
-+    static dispatch_once_t onceToken;
-+    dispatch_once(&onceToken, ^{
-+        keywords = @[
-+            @"加入群聊", @"加入了群聊", @"二维码加入", @"退出群聊", @"退出了群聊",
-+            @"移出群聊", @"移除了", @"邀请", @"禁言", @"群聊邀请确认",
-+            @"撤回了一条消息", @"修改群名", @"群公告", @"转让群主", @"成为新群主",
-+            @"群成员", @"已开启", @"已关闭", @"开启了", @"关闭了",
-+        ];
-+    });
-+    return keywords;
-+}
-+
 ++ (NSString *)displayTextOfMessage:(WKMessageModel *)messageModel {
 +    WKMessageContent *content = messageModel.content;
 +    if(!content) {
 +        return @"";
 +    }
-+    // 系统提示正文：优先 displayContent，其次 content 字符串/字典
++    // 系统提示正文：优先 displayContent，其次 content 字典里的 content/text
 +    if([content isKindOfClass:WKSystemContent.class]) {
 +        WKSystemContent *systemContent = (WKSystemContent *)content;
 +        if([systemContent.displayContent isKindOfClass:NSString.class] && systemContent.displayContent.length > 0) {
 +            return systemContent.displayContent;
 +        }
++        NSDictionary *dict = [systemContent.content isKindOfClass:NSDictionary.class] ? systemContent.content : nil;
++        for(NSString *key in @[@"content", @"text", @"display_content", @"desc", @"title"]) {
++            id sub = dict[key];
++            if([sub isKindOfClass:NSString.class] && [(NSString *)sub length] > 0) {
++                return sub;
++            }
++        }
++        return @"";
 +    }
-+    id value = content.content;
-+    if([value isKindOfClass:NSString.class]) {
-+        return (NSString *)value;
++    // MILO_ADMIN_MSG(20261222)：WKMessageContent 基类没有 content 属性（编译期会报错），
++    // 文本类正文只在 WKTextContent 上有 NSString *content
++    if([content isKindOfClass:WKTextContent.class]) {
++        NSString *text = ((WKTextContent *)content).content;
++        if([text isKindOfClass:NSString.class] && text.length > 0) {
++            return text;
++        }
 +    }
-+    for(NSString *key in @[@"content", @"text", @"display_content", @"desc", @"title"]) {
++    for(NSString *key in @[@"displayContent", @"text", @"desc", @"title"]) {
 +        if([content respondsToSelector:NSSelectorFromString(key)]) {
 +            id sub = [content valueForKey:key];
 +            if([sub isKindOfClass:NSString.class] && [(NSString *)sub length] > 0) {
@@ -339,33 +928,32 @@ index 0000000..f0cb42e
 +    if(contentType == 1006) { // WK_MESSAGE_REVOKE
 +        return YES;
 +    }
-+    if(contentType >= 1000 && contentType <= 1023) {
-+        return YES;
-+    }
-+    if(contentType == 2000 || contentType == 2001) { // WK_TIP 及相邻灰色 tip 号段
-+        return YES;
-+    }
 +    if([messageModel.content isKindOfClass:WKSystemContent.class]) {
 +        return YES;
 +    }
-+    // 用户内容（文本/图片/语音…）不参与关键字判定，避免误伤正常消息
-+    BOOL userContent = contentType == 1 || contentType == 2 || contentType == 3 || contentType == 4
-+        || contentType == 14 || contentType == 101 || contentType == 19 || contentType == 2002
-+        || contentType == 9989 || contentType == 20000 || contentType >= 20000;
++    // MILO_ADMIN_MSG(20261222)：目标群只保留「用户内容」白名单，其余一律按灰色系统提示隐藏。
++    // 业务消息 1..999（文字/图片/语音/视频/位置/名片/富文本…）、安卓笔记 2002、通话记录 9989、本地 20000+ 均保留。
++    BOOL userContent = contentType >= 0 && contentType < 1000;
++    if(contentType == 2002 || contentType == 9989 || contentType >= 20000) {
++        userContent = YES;
++    }
 +    if(userContent) {
 +        return NO;
 +    }
++    // 1000..1999 系统提示、2000/2001 tip，以及号段外的未知服务端类型：打印真实 type 后隐藏
++    static NSMutableSet<NSString *> *loggedKeys = nil;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        loggedKeys = [NSMutableSet set];
++    });
 +    NSString *text = [self displayTextOfMessage:messageModel];
-+    if(text.length == 0) {
-+        return NO;
++    NSString *logKey = [NSString stringWithFormat:@"%ld|%@", (long)contentType, text ?: @""];
++    if(![loggedKeys containsObject:logKey]) {
++        [loggedKeys addObject:logKey];
++        NSLog(@"MILO_ADMIN_MSG hide system tip -> type=%ld revoke=%d class=%@ text=%@",
++              (long)contentType, messageModel.revoke ? 1 : 0, NSStringFromClass(messageModel.content.class), text ?: @"");
 +    }
-+    for(NSString *keyword in WKMiloSystemTipKeywords()) {
-+        if([text containsString:keyword]) {
-+            NSLog(@"MILO_ADMIN_MSG system tip by keyword -> type=%ld text=%@", (long)contentType, text);
-+            return YES;
-+        }
-+    }
-+    return NO;
++    return YES;
 +}
 +
 +#pragma mark - 服务端地址
@@ -408,21 +996,32 @@ index 0000000..f0cb42e
 +        [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
 +        request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
 +    }
++    // MILO_ADMIN_MSG(20261222)：打日志便于确认 message_id / token / HTTP 状态码 / 返回体
++    NSLog(@"MILO_ADMIN_MSG request -> %@ %@ body=%@", method, url.absoluteString,
++          body ? [[NSString alloc] initWithData:request.HTTPBody encoding:NSUTF8StringEncoding] : @"");
 +    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
++        NSInteger httpCode = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
++        NSString *bodyText = data.length > 0 ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
++        NSLog(@"MILO_ADMIN_MSG response -> %@ %@ http=%ld networkError=%@ body=%@",
++              method, path, (long)httpCode, error ? error.localizedDescription : @"-", bodyText ?: @"");
 +        id json = nil;
 +        if(data.length > 0) {
 +            json = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingAllowFragments error:nil];
 +        }
 +        NSError *resultError = error;
 +        if(!resultError) {
-+            NSInteger status = 0;
++            NSInteger status = httpCode;
 +            if([json isKindOfClass:[NSDictionary class]]) {
-+                status = [((NSDictionary *)json)[@"status"] integerValue];
-+            }else if([response isKindOfClass:[NSHTTPURLResponse class]]) {
-+                status = [(NSHTTPURLResponse *)response statusCode];
++                id statusValue = ((NSDictionary *)json)[@"status"];
++                if([statusValue respondsToSelector:@selector(integerValue)]) {
++                    status = [statusValue integerValue];
++                }
 +            }
 +            if(status != 0 && status != 200) {
 +                NSString *msg = ([json isKindOfClass:[NSDictionary class]] && [((NSDictionary *)json)[@"msg"] isKindOfClass:[NSString class]]) ? ((NSDictionary *)json)[@"msg"] : @"请求失败";
++                if(msg.length == 0) {
++                    msg = @"请求失败";
++                }
 +                resultError = [NSError errorWithDomain:@"WKMiloAdminMsg" code:status userInfo:@{NSLocalizedDescriptionKey:msg}];
 +            }
 +        }
@@ -605,16 +1204,41 @@ index 0000000..f0cb42e
 +}
 +
 ++ (void)deleteMessageForAll:(WKMessageModel *)messageModel {
-+    if(!messageModel || messageModel.messageId == 0) {
++    if(!messageModel) {
 +        return;
 +    }
 +    WKMessage *message = messageModel.message;
 +    NSString *messageId = [NSString stringWithFormat:@"%llu", messageModel.messageId];
++    NSString *channelId = messageModel.channel.channelId ?: @"";
++    if(messageModel.messageId == 0 || messageId.length == 0) {
++        UIView *topView = [WKNavigationManager shared].topViewController.view;
++        [topView showMsg:@"删除失败：消息不存在"];
++        return;
++    }
++    // MILO_ADMIN_MSG(20261222)：目标群的「删除」必须先调服务端 /milo/msg/delete（带登录 token），
++    // 只有服务端返回 status=200 才删除本地；403（非管理员/系统消息）提示失败且不删除本地。
++    NSLog(@"MILO_ADMIN_MSG delete request -> message_id=%@ channel=%@ uid=%@",
++          messageId, channelId, [WKApp shared].loginInfo.uid ?: @"");
 +    [self requestJSONWithPath:@"/milo/msg/delete" method:@"POST" body:@{@"message_id":messageId} completion:^(NSDictionary *json, NSError *error) {
 +        [self notifyOnMain:^{
-+            if(error) {
++            NSInteger status = 0;
++            id statusValue = [json isKindOfClass:NSDictionary.class] ? ((NSDictionary *)json)[@"status"] : nil;
++            if([statusValue respondsToSelector:@selector(integerValue)]) {
++                status = [statusValue integerValue];
++            }
++            NSLog(@"MILO_ADMIN_MSG delete result -> message_id=%@ status=%ld errorCode=%ld msg=%@",
++                  messageId, (long)status, (long)error.code, error.localizedDescription ?: @"-");
++            if(error || status != 200) {
++                NSInteger code = error ? error.code : status;
++                NSString *msg = error.localizedDescription.length > 0 ? error.localizedDescription : @"";
++                if(msg.length == 0) {
++                    msg = (code == 403) ? @"无权限" : @"请求失败";
++                }
 +                UIView *topView = [WKNavigationManager shared].topViewController.view;
-+                [topView showMsg:@"删除失败"];
++                [topView showMsg:[NSString stringWithFormat:@"删除失败：%@", msg]];
++                if(code == 403) {
++                    NSLog(@"MILO_ADMIN_MSG delete forbidden -> message_id=%@ msg=%@", messageId, msg);
++                }
 +                return;
 +            }
 +            [self silentDeleteMessage:message];
@@ -971,7 +1595,7 @@ index eba4aad..4197c23 100644
                  [hudView showMsg:success ? LLang(@"已发送") : LLang(@"发送失败")];
              });
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
-index 893d3fc..bf6a577 100644
+index 893d3fc..b19fa9d 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
 @@ -16,6 +16,7 @@
@@ -1042,7 +1666,16 @@ index 893d3fc..bf6a577 100644
  -(void) removeMessage:(WKMessageModel*)message {
      [self.dataProvider removeMessage:message];
      [self.tableView reloadData];
-@@ -1151,8 +1177,56 @@
+@@ -1148,11 +1174,65 @@
+     if(!cell) {
+         cell = [[messageCellClass alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:identifier];
+     }
++    // MILO_HIDE_SYS_TIP(20261222)：被隐藏的系统提示整行高度为 0，这里再把 cell 本身隐藏（防止复用后溢出绘制），
++    // 仍然返回真实 cell 类型，保证其它按 WKMessageBaseCell/WKMessageCell 下发的调用不会崩
++    BOOL miloHidden = [self miloIsHiddenSystemTipMessage:messageModel];
++    cell.hidden = miloHidden;
++    cell.contentView.hidden = miloHidden;
++    cell.clipsToBounds = YES;
      return cell;
  }
  
@@ -1099,7 +1732,32 @@ index 893d3fc..bf6a577 100644
      Class messageCellClass = [self getMessageCellClass:messageModel];
     
      CGSize cellSize = [messageCellClass sizeForMessage:messageModel];
-@@ -1210,6 +1284,12 @@
+@@ -1160,7 +1240,14 @@
+ }
+ 
+ - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
++    if(![cell isKindOfClass:WKMessageBaseCell.class]) {
++        return;
++    }
+     WKMessageModel *messageModel = [self.dataProvider messageAtIndexPath:indexPath];
++    // MILO_HIDE_SYS_TIP(20261222)：被隐藏的系统提示不刷新内容（cell 已在 cellForRow 中 hidden）
++    if([self miloIsHiddenSystemTipMessage:messageModel]) {
++        return;
++    }
+     WKMessageBaseCell *baseCell = (WKMessageBaseCell*)cell;
+     baseCell.conversationContext = [self.dataProvider conversationContext];
+     messageModel.checkboxOn =self.multipleOn;
+@@ -1180,6 +1267,9 @@
+ }
+ 
+ - (void)tableView:(UITableView *)tableView didEndDisplayingCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
++    if(![cell isKindOfClass:WKMessageBaseCell.class]) {
++        return;
++    }
+     WKMessageBaseCell *baseCell = (WKMessageBaseCell*)cell;
+     [baseCell onEndDisplay];
+ }
+@@ -1210,6 +1300,12 @@
  
  
  - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
@@ -1112,7 +1770,7 @@ index 893d3fc..bf6a577 100644
     WKTimeHeaderView *headerView = [tableView dequeueReusableHeaderFooterViewWithIdentifier:[WKTimeHeaderView reuseId]];
      NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
      [dateFormatter setDateFormat:@"yyyy-MM-dd"];
-@@ -1220,6 +1300,12 @@
+@@ -1220,6 +1316,12 @@
  }
  
  - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
@@ -1186,10 +1844,10 @@ index 0000000..6d6b938
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
 new file mode 100644
-index 0000000..c4894cf
+index 0000000..636f017
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
-@@ -0,0 +1,585 @@
+@@ -0,0 +1,619 @@
 +#import "WKMiloRichItemsContent.h"
 +
 +static NSString *WKMiloRichItemsString(id value) {
@@ -1485,7 +2143,14 @@ index 0000000..c4894cf
 +            blockType = 1;
 +        }
 +        if(blockType == 3) {
-+            NSString *url = WKMiloNoteRichString(block, @[@"url", @"image", @"src", @"resource", @"cover", @"path"]);
++            // 安卓端 note 块字段为 imagePath；老数据/兼容字段为 url/image/src…
++            NSString *url = WKMiloNoteRichString(block, @[@"imagePath", @"image_path", @"url", @"image", @"src", @"resource", @"cover", @"path"]);
++            if(url.length == 0) {
++                url = WKMiloNoteRichString(block, @[@"content"]);
++                if(![url hasPrefix:@"http"]) {
++                    url = @"";
++                }
++            }
 +            if(url.length == 0) {
 +                continue;
 +            }
@@ -1498,8 +2163,9 @@ index 0000000..c4894cf
 +            continue;
 +        }
 +        if(blockType == 4) {
-+            NSString *cover = WKMiloNoteRichString(block, @[@"cover", @"image", @"thumb"]);
-+            NSString *url = WKMiloNoteRichString(block, @[@"url", @"path", @"video"]);
++            // 安卓端 note 块字段为 videoCover / videoPath
++            NSString *cover = WKMiloNoteRichString(block, @[@"videoCover", @"video_cover", @"cover", @"image", @"thumb"]);
++            NSString *url = WKMiloNoteRichString(block, @[@"videoPath", @"video_path", @"url", @"path", @"video"]);
 +            if(cover.length == 0) {
 +                cover = url;
 +            }
@@ -1516,18 +2182,25 @@ index 0000000..c4894cf
 +            continue;
 +        }
 +        if(blockType == 5) {
-+            NSString *name = WKMiloNoteRichString(block, @[@"name", @"title", @"address", @"text"]);
++            // 安卓端 note 块字段为 locationName / locationAddress
++            NSString *name = WKMiloNoteRichString(block, @[@"locationName", @"location_name", @"name", @"title", @"text"]);
++            NSString *address = WKMiloNoteRichString(block, @[@"locationAddress", @"location_address", @"address"]);
++            if(name.length == 0) {
++                name = address;
++            }
 +            if(name.length == 0) {
 +                continue;
 +            }
 +            WKMiloRichItem *item = [WKMiloRichItem new];
 +            item.type = @"text";
-+            item.value = name;
++            item.value = (address.length > 0 && ![address isEqualToString:name])
++                ? [NSString stringWithFormat:@"%@\n%@", name, address]
++                : name;
 +            [items addObject:item];
 +            continue;
 +        }
-+        // 文字块：正文里可能内嵌 http(s) 链接，整块渲染（链接黄色可点）
-+        NSString *text = WKMiloNoteRichString(block, @[@"text", @"content", @"v", @"value", @"desc", @"note"]);
++        // 文字块：正文里可能内嵌 http(s) 链接，整块渲染（链接黄色可点）；安卓端字段为 content
++        NSString *text = WKMiloNoteRichString(block, @[@"content", @"text", @"v", @"value", @"desc", @"note"]);
 +        if(text.length == 0) {
 +            continue;
 +        }
@@ -1575,10 +2248,14 @@ index 0000000..c4894cf
 +            if(item.videoURL.length > 0) {
 +                block[@"type"] = @(4);
 +                block[@"url"] = item.videoURL;
++                block[@"videoPath"] = item.videoURL;
 +                block[@"cover"] = item.url;
++                block[@"videoCover"] = item.url;
 +            }else{
 +                block[@"type"] = @(3);
 +                block[@"url"] = item.url;
++                // MILO_ADMIN_MSG(20261222)：安卓端 note 解析读 imagePath，必须同时写入
++                block[@"imagePath"] = item.url;
 +            }
 +            if(item.width > 0.0f) block[@"width"] = @(item.width);
 +            if(item.height > 0.0f) block[@"height"] = @(item.height);
@@ -1590,6 +2267,8 @@ index 0000000..c4894cf
 +        }
 +        NSMutableDictionary *block = [NSMutableDictionary dictionary];
 +        block[@"type"] = @(1);
++        // MILO_ADMIN_MSG(20261222)：安卓端 note 解析读 content，旧版 iOS 兼容字段 text 同时保留
++        block[@"content"] = item.value;
 +        block[@"text"] = item.value;
 +        if(item.color.length > 0) {
 +            block[@"color"] = item.color;
@@ -1716,32 +2395,43 @@ index 0000000..c4894cf
 +        NSDictionary *block = (NSDictionary *)value;
 +        NSString *type = WKMiloNoteRichString(block, @[@"type"]);
 +        if([type isEqualToString:@"image"]) {
-+            NSString *url = WKMiloNoteRichString(block, @[@"image", @"url"]);
++            NSString *url = WKMiloNoteRichString(block, @[@"image", @"imagePath", @"url"]);
 +            if(url.length > 0) {
-+                [noteBlocks addObject:@{@"type": @(3), @"url": url}];
++                // 安卓端 note 解析读 imagePath，旧字段 url 同时保留
++                [noteBlocks addObject:@{@"type": @(3), @"url": url, @"imagePath": url}];
 +            }
 +            continue;
 +        }
 +        if([type isEqualToString:@"video"]) {
-+            NSString *url = WKMiloNoteRichString(block, @[@"url", @"path"]);
-+            NSString *cover = WKMiloNoteRichString(block, @[@"cover"]);
++            NSString *url = WKMiloNoteRichString(block, @[@"videoPath", @"url", @"path"]);
++            NSString *cover = WKMiloNoteRichString(block, @[@"videoCover", @"cover"]);
 +            if(url.length > 0 || cover.length > 0) {
 +                NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
 +                noteBlock[@"type"] = @(4);
-+                if(url.length > 0) noteBlock[@"url"] = url;
-+                if(cover.length > 0) noteBlock[@"cover"] = cover;
++                if(url.length > 0) {
++                    noteBlock[@"url"] = url;
++                    noteBlock[@"videoPath"] = url;
++                }
++                if(cover.length > 0) {
++                    noteBlock[@"cover"] = cover;
++                    noteBlock[@"videoCover"] = cover;
++                }
 +                [noteBlocks addObject:noteBlock];
 +            }
 +            continue;
 +        }
 +        if([type isEqualToString:@"location"]) {
-+            NSString *name = WKMiloNoteRichString(block, @[@"name", @"address"]);
++            NSString *name = WKMiloNoteRichString(block, @[@"locationName", @"name", @"address"]);
 +            if(name.length > 0) {
 +                NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
 +                noteBlock[@"type"] = @(5);
 +                noteBlock[@"name"] = name;
-+                NSString *address = WKMiloNoteRichString(block, @[@"address"]);
-+                if(address.length > 0) noteBlock[@"address"] = address;
++                noteBlock[@"locationName"] = name;
++                NSString *address = WKMiloNoteRichString(block, @[@"locationAddress", @"address"]);
++                if(address.length > 0) {
++                    noteBlock[@"address"] = address;
++                    noteBlock[@"locationAddress"] = address;
++                }
 +                [noteBlocks addObject:noteBlock];
 +            }
 +            continue;
@@ -1754,6 +2444,7 @@ index 0000000..c4894cf
 +            if(merged.length > 0) {
 +                NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
 +                noteBlock[@"type"] = @(1);
++                noteBlock[@"content"] = merged;
 +                noteBlock[@"text"] = merged;
 +                if(url.length > 0) noteBlock[@"url"] = url;
 +                [noteBlocks addObject:noteBlock];
@@ -1766,6 +2457,7 @@ index 0000000..c4894cf
 +        }
 +        NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
 +        noteBlock[@"type"] = @(1);
++        noteBlock[@"content"] = text;
 +        noteBlock[@"text"] = text;
 +        NSString *color = WKMiloNoteRichString(block, @[@"color"]);
 +        if(color.length > 0) noteBlock[@"color"] = color;
@@ -1792,10 +2484,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..e89ad99
+index 0000000..be20600
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,456 @@
+@@ -0,0 +1,460 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -2118,7 +2810,11 @@ index 0000000..e89ad99
 +    }
 +    self.refreshingItems = YES;
 +    [super refresh:model];
-+    if(![model.content isKindOfClass:WKMiloRichItemsContent.class]) {
++    // MILO_ADMIN_MSG(20261222)：群内富文本实际是 msgType=100 的 WKMiloNoteRichContent（不是 WKMiloRichItemsContent 子类），
++    // 这里必须同时放行两种类型，否则会被清空 itemViews 直接 return（表现为「文字不显示、链接点不动」）
++    BOOL miloRichContent = [model.content isKindOfClass:WKMiloRichItemsContent.class]
++        || [model.content isKindOfClass:WKMiloNoteRichContent.class];
++    if(!miloRichContent) {
 +        [self clearItemViews];
 +        self.refreshingItems = NO;
 +        return;
@@ -2798,7 +3494,7 @@ index b3655a4..d0c36cd 100644
      NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
      for (NSDictionary *item in [UIPasteboard generalPasteboard].items) {
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-index d1efddf..832c9aa 100644
+index d1efddf..300bab9 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 @@ -38,6 +38,9 @@
@@ -2822,7 +3518,7 @@ index d1efddf..832c9aa 100644
      // 历史消息分割线
      [self.messageRegitry registerCellClass:[WKHistorySplitTipCell class] forMessageContentClass:[WKHistorySplitTipContent class]];
      [self.messageRegitry registerCellClass:[WKEndToEndEncryptHitCell class] forMessageContentClass:[WKEndToEndEncryptHitContent class]]; // 端对端加密提示
-@@ -1385,6 +1392,43 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1385,6 +1392,21 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          }];
      } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:5000];
      
@@ -2841,42 +3537,28 @@ index d1efddf..832c9aa 100644
 +        }];
 +    } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:4500];
 +    
-+    // 删除（群主/管理员，删除后所有人无感知，仅目标群）
-+    [self setMethod:WKPOINT_LONGMENUS_ADMINDELETE handler:^id _Nullable(id  _Nonnull param) {
-+        WKMessageModel *message = param[@"message"];
-+        if(message.status != WK_MESSAGE_SUCCESS || message.messageId == 0) {
-+            return nil;
-+        }
-+        // MILO_ADMIN_MSG(20261221)：系统提示消息（1000..1023）不提供删除项
-+        if([WKMiloAdminMsg isSystemTipMessage:message]) {
-+            return nil;
-+        }
-+        if(![WKMiloAdminMsg isTargetChannel:message.channel]) {
-+            return nil;
-+        }
-+        if(![WKMiloAdminMsg isCurrentUserGroupManager:message.channel]) {
-+            return nil;
-+        }
-+        UIImage *icon = [GenerateImageUtils generateTintedImgWithImage:[weakSelf imageName:@"Conversation/ContextMenu/Delete"] color:weakSelf.config.contextMenu.primaryColor backgroundColor:nil];
-+        return [WKMessageLongMenusItem initWithTitle:@"删除（所有人）" icon:icon onTap:^(id<WKConversationContext> context){
-+            [WKMiloAdminMsg deleteMessageForAll:message];
-+        }];
-+    } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:2500];
-+    
      // 转发
      [[WKApp shared] addMessageAllowForward:WK_TEXT];
      [[WKApp shared] addMessageAllowForward:WK_IMAGE];
-@@ -1423,6 +1467,10 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1423,8 +1445,18 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      // 删除
      [self setMethod:WKPOINT_LONGMENUS_DELETE handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
-+        // MILO_ADMIN_MSG(20261221)：系统提示消息（1000..1023）不提供删除项
++        // MILO_ADMIN_MSG(20261221)：系统提示消息不提供删除项
 +        if([WKMiloAdminMsg isSystemTipMessage:message]) {
 +            return nil;
 +        }
          UIImage *icon = [GenerateImageUtils generateTintedImgWithImage:[weakSelf imageName:@"Conversation/ContextMenu/Delete"] color:weakSelf.config.contextMenu.primaryColor backgroundColor:nil];
          return [WKMessageLongMenusItem initWithTitle:LLangW(@"删除",weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
++            // MILO_ADMIN_MSG(20261222)：目标群的「删除」必须走服务端 /milo/msg/delete（带登录 token），
++            // 只有返回 status=200 才删本地；403 提示失败且不删本地；其它群/私聊保持上游本地删除。
++            if([WKMiloAdminMsg isTargetChannel:message.channel] && message.messageId != 0 && message.status == WK_MESSAGE_SUCCESS) {
++                [WKMiloAdminMsg deleteMessageForAll:message];
++                return;
++            }
              [[WKMessageManager shared] deleteMessages:@[message]];
+         }];
+     } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:2000];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKConstant.h b/Modules/WuKongBase/WuKongBase/Classes/WKConstant.h
 index 6a091d0..51f0385 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKConstant.h
