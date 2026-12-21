@@ -2425,10 +2425,10 @@ index 0000000..6d6b938
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
 new file mode 100644
-index 0000000..1de4913
+index 0000000..ab18ad1
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
-@@ -0,0 +1,661 @@
+@@ -0,0 +1,679 @@
 +#import "WKMiloRichItemsContent.h"
 +
 +static NSString *WKMiloRichItemsString(id value) {
@@ -2446,6 +2446,32 @@ index 0000000..1de4913
 +        return [value doubleValue];
 +    }
 +    return 0.0f;
++}
++
++// MILO_ADMIN_MSG(20261222)：链接块只展示名称，去掉正文里混入的 url（含去掉 http(s)://、www. 的写法）
++static NSString *WKMiloNoteStripURL(NSString *text, NSString *url) {
++    NSString *result = text ?: @"";
++    if(url.length == 0 || result.length == 0) {
++        return result;
++    }
++    NSMutableArray<NSString *> *variants = [NSMutableArray arrayWithObject:url];
++    if([url hasPrefix:@"http://"]) {
++        [variants addObject:[url substringFromIndex:7]];
++    }else if([url hasPrefix:@"https://"]) {
++        [variants addObject:[url substringFromIndex:8]];
++    }
++    if([url hasPrefix:@"www."]) {
++        [variants addObject:[url substringFromIndex:4]];
++    }
++    for(NSString *variant in variants) {
++        if(variant.length == 0) {
++            continue;
++        }
++        result = [result stringByReplacingOccurrencesOfString:variant withString:@"" options:NSCaseInsensitiveSearch range:NSMakeRange(0, result.length)];
++    }
++    result = [result stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
++    result = [result stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"：: -—|"]];
++    return result;
 +}
 +
 +@implementation WKMiloRichItem
@@ -2791,28 +2817,20 @@ index 0000000..1de4913
 +        if(color.length > 0) {
 +            item.color = color;
 +        }
-+        NSString *url = WKMiloNoteRichString(block, @[@"url", @"link"]);
-+        if(url.length == 0) {
-+            url = [WKMiloNoteRichContent firstURLInText:text];
-+        }
-+        // MILO_ADMIN_MSG(20261222)：安卓/旧数据里链接块可能只存了名称 + url，正文里没有 url 时把 url 补到文字后面，
-+        // 保证超链接地址可见、可点（iOS 下整段黄色+下划线，安卓端同样能识别）
-+        if(url.length > 0) {
-+            NSString *urlCore = url;
-+            if([urlCore hasPrefix:@"http://"]) {
-+                urlCore = [urlCore substringFromIndex:7];
-+            }else if([urlCore hasPrefix:@"https://"]) {
-+                urlCore = [urlCore substringFromIndex:8];
++        NSString *explicitUrl = WKMiloNoteRichString(block, @[@"url", @"link"]);
++        if(explicitUrl.length > 0) {
++            // MILO_ADMIN_MSG(20261222)：链接块只显示名称（像普通超链接：文字是名称，点击跳转 url）。
++            // 旧消息正文里混入过 url（如 "西安官网 hz03.cc"），展示前把 url 去掉
++            NSString *name = WKMiloNoteStripURL(text, explicitUrl);
++            if(name.length == 0) {
++                name = text.length > 0 ? text : explicitUrl;
 +            }
-+            if(urlCore.length > 0 && [text rangeOfString:urlCore options:NSCaseInsensitiveSearch].location == NSNotFound) {
-+                item.value = [NSString stringWithFormat:@"%@ %@", text, url];
-+            }else{
-+                item.value = text;
-+            }
++            item.value = name;
++            item.url = explicitUrl;
 +        }else{
 +            item.value = text;
++            item.url = [WKMiloNoteRichContent firstURLInText:text];
 +        }
-+        item.url = url;
 +        [items addObject:item];
 +    }
 +    return items;
@@ -3060,15 +3078,15 @@ index 0000000..1de4913
 +            continue;
 +        }
 +        if([type isEqualToString:@"link"]) {
-+            // 链接块：URL 内嵌到文字里，两端都能渲染成可点链接
++            // MILO_ADMIN_MSG(20261222)：链接块只显示名称文字，URL 单独放在 url 字段，点击名称跳转
 +            NSString *text = WKMiloNoteRichString(block, @[@"text"]);
 +            NSString *url = WKMiloNoteRichString(block, @[@"url"]);
-+            NSString *merged = url.length == 0 ? text : (text.length == 0 ? url : [NSString stringWithFormat:@"%@ %@", text, url]);
-+            if(merged.length > 0) {
++            NSString *name = text.length > 0 ? text : url;
++            if(name.length > 0) {
 +                NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
 +                noteBlock[@"type"] = @(1);
-+                noteBlock[@"content"] = merged;
-+                noteBlock[@"text"] = merged;
++                noteBlock[@"content"] = name;
++                noteBlock[@"text"] = name;
 +                if(url.length > 0) noteBlock[@"url"] = url;
 +                [noteBlocks addObject:noteBlock];
 +            }
@@ -3107,10 +3125,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..5a96be9
+index 0000000..4447a11
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,568 @@
+@@ -0,0 +1,579 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -3502,10 +3520,21 @@ index 0000000..5a96be9
 +            }else{
 +                [itemView addSubview:itemView.textLabel];
 +                // 文字块：正文里的 http(s) 链接渲染成黄色 #FFC107 且可点，其余文字按自定义颜色
-+                UIColor *color = WKMiloRichItemsColor(item.color) ?: itemView.textLabel.textColor;
-+                itemView.textLabel.attributedText = [WKMiloRichItemView attributedText:item.value
-+                                                                                 color:color];
-+                itemView.linkURL = item.url.length > 0 ? item.url : [WKMiloRichItemView firstURLInText:item.value];
++                NSString *detectedURL = [WKMiloRichItemView firstURLInText:item.value];
++                NSString *linkURL = item.url.length > 0 ? item.url : detectedURL;
++                if(item.url.length > 0 && detectedURL.length == 0) {
++                    // MILO_ADMIN_MSG(20261222)：链接块只显示名称，整段名称按超链接样式（黄色+下划线），点击名称跳转
++                    itemView.textLabel.attributedText = [[NSAttributedString alloc] initWithString:item.value attributes:@{
++                        NSFontAttributeName: WKMiloRichItemsFont(),
++                        NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
++                        NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle),
++                    }];
++                }else{
++                    UIColor *color = WKMiloRichItemsColor(item.color) ?: itemView.textLabel.textColor;
++                    itemView.textLabel.attributedText = [WKMiloRichItemView attributedText:item.value
++                                                                                     color:color];
++                }
++                itemView.linkURL = linkURL;
 +            }
 +        }
 +        [self.messageContentView addSubview:itemView];
