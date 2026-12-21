@@ -557,7 +557,7 @@ index ed72625..b015c3e 100644
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
-index c47f558..5cbf9af 100644
+index c47f558..907df82 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
 @@ -154,7 +154,7 @@
@@ -588,39 +588,32 @@ index c47f558..5cbf9af 100644
                  }]];
              }
              [sheetView show];
-@@ -208,6 +214,176 @@
+@@ -208,6 +214,237 @@
      [WKScanVC handleScanResult:scanResult handlers:self.handlers];
  }
  
-+// 一张图里有多个二维码：每行「序号 + 群名称（解析到才显示）+ 二维码原始内容」，点任意一行进入
++// 一张图里有多个二维码：每行只显示「序号 + 群名称」（不显示链接），点任意一行直接进群
 +-(void) showQRCodeSelectList:(NSArray<NSString*>*)results image:(UIImage*)image {
 +    if(results.count == 0) {
 +        return;
 +    }
 +    NSLog(@"MILO_ADMIN_MSG qrcode list -> %@", results);
 +    __weak typeof(self) weakSelf = self;
-+    // 单行 tip（与普通操作面板一致）+ 每行「序号 + 群名（解析到才有）+ 二维码原始内容/链接」
-+    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:LLangW(@"选择要打开的二维码",weakSelf) cancel:LLangW(@"取消",weakSelf)];
++    // MILO_ADMIN_MSG(20261222)：改回普通按钮行（WKActionSheetButtonItem2，UIButton 点击最稳），
++    // 副标题行（SubtitleItem）在真机上点不动，弃用；同时按反馈不再在弹窗里展示二维码链接
++    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:LLangW(@"选择要打开的群二维码",weakSelf) cancel:LLangW(@"取消",weakSelf)];
 +    NSInteger index = 0;
 +    for(NSString *content in results) {
 +        index++;
 +        NSString *groupName = [weakSelf qrcodeGroupName:content];
-+        NSString *groupNo = [weakSelf qrcodeGroupNo:content];
 +        NSString *title = nil;
 +        if(groupName.length > 0) {
 +            title = [NSString stringWithFormat:@"%ld. %@",(long)index,groupName];
-+        }else if(groupNo.length > 0) {
-+            NSString *shortNo = groupNo.length > 8 ? [groupNo substringToIndex:8] : groupNo;
-+            title = [NSString stringWithFormat:@"%ld. 群二维码 %@",(long)index,shortNo];
 +        }else{
-+            title = [NSString stringWithFormat:@"%ld. %@",(long)index,LLangW(@"打开该二维码",weakSelf)];
-+        }
-+        NSString *subtitle = [[content stringByReplacingOccurrencesOfString:@"\n" withString:@" "] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-+        if(subtitle.length == 0) {
-+            subtitle = content;
++            title = [NSString stringWithFormat:@"%ld. %@",(long)index,LLangW(@"群二维码",weakSelf)];
 +        }
 +        NSString *contentCopy = [content copy];
-+        WKActionSheetItem2 *item = (WKActionSheetItem2 *)[WKActionSheetButtonSubtitleItem2 initWithTitle:title subtitle:subtitle onClick:^{
++        WKActionSheetItem2 *item = (WKActionSheetItem2 *)[WKActionSheetButtonItem2 initWithTitle:title onClick:^{
 +            NSLog(@"MILO_ADMIN_MSG qrcode row tapped -> index=%ld content=%@",(long)index,contentCopy);
 +            [weakSelf openQRCodeContent:contentCopy image:image];
 +        }];
@@ -684,7 +677,7 @@ index c47f558..5cbf9af 100644
 +            }
 +        }
 +    }
-+    NSString *groupNo = [self qrcodeGroupNo:content];
++    NSString *groupNo = [self groupNoFromQRCodeContent:content];
 +    if(groupNo.length > 0) {
 +        WKChannel *channel = [WKChannel channelID:groupNo channelType:WK_GROUP];
 +        WKChannelInfo *channelInfo = [[WKChannelManager shared] getChannelInfo:channel];
@@ -715,16 +708,84 @@ index c47f558..5cbf9af 100644
 +    return [url.path containsString:prefixURL.path];
 +}
 +
-+// 点击某一行：优先走已有扫码入群逻辑，解析不到（或服务端拒绝）时至少把链接打开
++// 从二维码内容里解析群号：群二维码链接 /qrcode/g<32位hex>、JSON 里的 group_no、query 里的 group_no/g
++-(NSString*) groupNoFromQRCodeContent:(NSString*)content {
++    if(content.length == 0) {
++        return @"";
++    }
++    NSString *groupNo = [self qrcodeGroupNo:content];
++    if(groupNo.length > 0) {
++        return groupNo;
++    }
++    NSData *data = [content dataUsingEncoding:NSUTF8StringEncoding];
++    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
++    NSDictionary *dict = [json isKindOfClass:NSDictionary.class] ? (NSDictionary *)json : nil;
++    if(dict) {
++        NSDictionary *inner = [dict[@"data"] isKindOfClass:NSDictionary.class] ? dict[@"data"] : dict;
++        for(NSString *key in @[@"group_no", @"groupNo", @"groupno", @"g", @"group_id"]) {
++            id value = inner[key];
++            if([value isKindOfClass:NSString.class] && [(NSString *)value length] > 0) {
++                return value;
++            }
++        }
++    }
++    NSRange queryRange = [content rangeOfString:@"?"];
++    if(queryRange.location != NSNotFound) {
++        NSString *query = [content substringFromIndex:queryRange.location+1];
++        for(NSString *pair in [query componentsSeparatedByString:@"&"]) {
++            NSArray<NSString *> *kv = [pair componentsSeparatedByString:@"="];
++            if(kv.count != 2) {
++                continue;
++            }
++            NSString *key = kv[0];
++            if([key isEqualToString:@"group_no"] || [key isEqualToString:@"groupNo"] || [key isEqualToString:@"g"]) {
++                NSString *value = [kv[1] stringByRemovingPercentEncoding] ?: kv[1];
++                if(value.length > 0) {
++                    return value;
++                }
++            }
++        }
++    }
++    return @"";
++}
++
++// 直接打开目标群会话（目标群由群号确定）
++-(void) openGroupConversation:(NSString*)groupNo {
++    if(groupNo.length == 0) {
++        return;
++    }
++    NSLog(@"MILO_ADMIN_MSG qrcode open group -> %@", groupNo);
++    [self hide];
++    WKConversationVC *vc = [WKConversationVC new];
++    vc.channel = [[WKChannel alloc] initWith:groupNo channelType:WK_GROUP];
++    WKNavigationManager *nav = [WKNavigationManager shared];
++    if(nav.topViewController) {
++        [nav pushViewController:vc animated:YES];
++    } else {
++        [nav replacePushViewController:vc animated:YES];
++    }
++}
++
++// 点击某一行：能解析出群号直接进群；否则沿用原有扫码逻辑（服务端解析 / 未识别提示）
 +-(void) openQRCodeContent:(NSString*)content image:(UIImage*)image {
 +    NSString *text = [content stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 +    NSLog(@"MILO_ADMIN_MSG open qrcode -> %@", text);
 +    if(text.length == 0) {
 +        return;
 +    }
++    NSString *groupNo = [self groupNoFromQRCodeContent:text];
++    if(groupNo.length > 0) {
++        [self openGroupConversation:groupNo];
++        return;
++    }
 +    if(WKMiloIsScanURL(text)) {
 +        __weak typeof(self) weakSelf = self;
 +        [[WKAPIClient sharedClient] GET:text parameters:nil model:WKScanResult.class].then(^(WKScanResult *result) {
++            NSString *resolvedGroupNo = [result.data[@"group_no"] isKindOfClass:NSString.class] ? result.data[@"group_no"] : @"";
++            if(resolvedGroupNo.length > 0) {
++                [weakSelf openGroupConversation:resolvedGroupNo];
++                return;
++            }
 +            BOOL handled = NO;
 +            NSArray<WKScanHandler *> *handlers = weakSelf.handlers;
 +            for (WKScanHandler *handler in handlers) {
@@ -2484,10 +2545,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..be20600
+index 0000000..d0a3fd3
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,460 @@
+@@ -0,0 +1,540 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -2638,9 +2699,10 @@ index 0000000..be20600
 +        if(result.range.location == NSNotFound || result.range.length == 0) {
 +            return;
 +        }
++        // MILO_ADMIN_MSG(20261222)：链接按超链接样式展示（黄色 + 下划线），点击由 cell/item 点击分发打开浏览器
 +        [attributed addAttributes:@{
 +            NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
-+            NSUnderlineStyleAttributeName: @(NSUnderlineStyleNone),
++            NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle),
 +        } range:result.range];
 +    }];
 +    return attributed;
@@ -2665,13 +2727,16 @@ index 0000000..be20600
 +
 +@end
 +
-+@interface WKMiloRichItemsMessageCell ()
++@interface WKMiloRichItemsMessageCell () <UIGestureRecognizerDelegate>
 +@property(nonatomic,strong) NSMutableArray<WKMiloRichItemView *> *itemViews;
 +@property(nonatomic,copy) NSArray<WKMiloRichItem *> *items;
 +@property(nonatomic,assign) BOOL refreshingItems;
 +- (void)clearItemViews;
 +- (void)layoutItemViews;
 +@end
++
++// 同一行可能同时收到 cell 级 tap 与 itemView 级 tap，做 0.35s 去重避免重复打开
++static NSTimeInterval sMiloLastItemTapAt = 0;
 +
 +@implementation WKMiloRichItemsMessageCell
 +
@@ -2833,9 +2898,14 @@ index 0000000..be20600
 +            }
 +        }else{
 +            if([item.type isEqualToString:@"link"]) {
-+                // 超链接块：黄色 UILabel，点击由 cell 的 tap 手势分发（见 onTapWithGestureRecognizer:）
++                // 超链接块：黄色 + 下划线 UILabel，点击打开浏览器
 +                UILabel *linkLabel = itemView.linkLabel;
-+                linkLabel.text = item.value.length > 0 ? item.value : item.url;
++                NSString *linkText = item.value.length > 0 ? item.value : item.url;
++                linkLabel.attributedText = [[NSAttributedString alloc] initWithString:linkText ?: @"" attributes:@{
++                    NSFontAttributeName: WKMiloRichItemsFont(),
++                    NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
++                    NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle),
++                }];
 +                [itemView addSubview:linkLabel];
 +                itemView.linkItem = YES;
 +                itemView.linkURL = item.url.length > 0 ? item.url : item.value;
@@ -2850,6 +2920,13 @@ index 0000000..be20600
 +        }
 +        [self.messageContentView addSubview:itemView];
 +        [self.itemViews addObject:itemView];
++        // MILO_ADMIN_MSG(20261222)：图片行点开放大 / 链接文字点开浏览器，itemView 级 tap 兜底（与 cell 级 tap 同时生效，去重）
++        if(itemView.imageItem || itemView.linkURL.length > 0) {
++            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(itemViewTapped:)];
++            tap.delegate = self;
++            tap.cancelsTouchesInView = NO;
++            [itemView addGestureRecognizer:tap];
++        }
 +    }
 +    if(self.trailingView.superview == self.messageContentView) {
 +        [self.messageContentView bringSubviewToFront:self.trailingView];
@@ -2899,7 +2976,8 @@ index 0000000..be20600
 +            itemWidth = imageSize.width;
 +            itemLeft = WKMiloRichItemsPadding;
 +        }else if(itemView.linkItem){
-+            itemHeight = WKMiloRichItemsLinkTextHeight(itemView.linkLabel.text, itemView.linkLabel.font, textWidth);
++            NSString *linkText = itemView.linkLabel.attributedText.length > 0 ? itemView.linkLabel.attributedText.string : itemView.linkLabel.text;
++            itemHeight = WKMiloRichItemsLinkTextHeight(linkText, itemView.linkLabel.font, textWidth);
 +            itemLeft = WKMiloRichItemsTextPadding;
 +            itemWidth = textWidth;
 +        }else{
@@ -2928,23 +3006,86 @@ index 0000000..be20600
 +    }
 +}
 +
-+#pragma mark - 点击分发（链接黄色可点）
++#pragma mark - 点击分发（图片放大 / 链接可点）
 +
-+// 单点命中链接块时打开浏览器；其余情况交回基类（无额外行为）
++// itemView 级 tap（兜底）：图片 → 打开大图预览；链接 → 打开浏览器
++- (void)itemViewTapped:(UITapGestureRecognizer *)gesture {
++    if(![gesture.view isKindOfClass:WKMiloRichItemView.class]) {
++        return;
++    }
++    [self handleItemViewTap:(WKMiloRichItemView *)gesture.view];
++}
++
++// cell 级 tap（原有路径）：按点击坐标命中 itemView 后走同一分发
 +- (void)onTapWithGestureRecognizer:(TapLongTapOrDoubleTapGestureRecognizerWrap *)gesture {
 +    CGPoint point = [self.contentView convertPoint:gesture.tapPoint toView:self.messageContentView];
 +    for(WKMiloRichItemView *itemView in self.itemViews) {
-+        if(itemView.hidden || itemView.linkURL.length == 0) {
++        if(itemView.hidden) {
 +            continue;
 +        }
 +        if(!CGRectContainsPoint(itemView.frame, point)) {
 +            continue;
 +        }
-+        NSLog(@"MILO_ADMIN_MSG rich link tap -> %@", itemView.linkURL);
-+        [itemView openLink];
-+        return;
++        if(itemView.imageItem || itemView.linkURL.length > 0) {
++            [self handleItemViewTap:itemView];
++            return;
++        }
 +    }
 +    [super onTapWithGestureRecognizer:gesture];
++}
++
++- (void)handleItemViewTap:(WKMiloRichItemView *)itemView {
++    if(!itemView || itemView.hidden) {
++        return;
++    }
++    NSTimeInterval now = CFAbsoluteTimeGetCurrent();
++    if(now - sMiloLastItemTapAt < 0.35) {
++        return;
++    }
++    sMiloLastItemTapAt = now;
++    if(itemView.imageItem) {
++        // 富文本图片点击放大：复用聊天图片浏览器，支持缩放、左右切换、单击关闭
++        NSArray<WKMiloRichItem *> *items = self.items;
++        NSInteger index = [self.itemViews indexOfObject:itemView];
++        if(index == NSNotFound) {
++            return;
++        }
++        NSMutableArray<NSString *> *values = [NSMutableArray array];
++        NSInteger currentIndex = 0;
++        for(NSInteger i = 0; i < items.count && i < self.itemViews.count; i++) {
++            WKMiloRichItem *item = items[i];
++            if(![item.type isEqualToString:@"image"]) {
++                continue;
++            }
++            if(i == index) {
++                currentIndex = (NSInteger)values.count;
++            }
++            if(item.url.length > 0) {
++                [values addObject:item.url];
++            }
++        }
++        if(values.count == 0) {
++            return;
++        }
++        if(currentIndex >= (NSInteger)values.count) {
++            currentIndex = (NSInteger)values.count - 1;
++        }
++        NSLog(@"MILO_ADMIN_MSG rich image tap -> index=%ld count=%lu url=%@",
++              (long)currentIndex, (unsigned long)values.count, values[currentIndex]);
++        [WKMiloNoteUtil showImageValues:values currentIndex:currentIndex projectiveView:itemView.imageView];
++        return;
++    }
++    if(itemView.linkURL.length > 0) {
++        NSLog(@"MILO_ADMIN_MSG rich link tap -> %@", itemView.linkURL);
++        [itemView openLink];
++    }
++}
++
++#pragma mark - UIGestureRecognizerDelegate
++
++// 允许 itemView 级 tap 与 cell 级 tap 同时识别（重复触发由 0.35s 去重拦截）
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer {
++    return YES;
 +}
 +
 +@end
