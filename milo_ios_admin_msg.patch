@@ -451,10 +451,10 @@ index 0000000..1c4e6df
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
 new file mode 100644
-index 0000000..07d216e
+index 0000000..5fcdc12
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,179 @@
 +#import "WKMiloRichItemsContent.h"
 +
 +static NSString *WKMiloRichItemsString(id value) {
@@ -534,6 +534,12 @@ index 0000000..07d216e
 +    return dict;
 +}
 +
++@end
++
++@interface WKMiloRichItemsContent ()
++- (NSString *)plainText;
++- (void)updateDisplayContent;
++- (NSArray<WKMiloRichItem *> *)itemsFromJSONArray:(id)value;
 +@end
 +
 +@implementation WKMiloRichItemsContent
@@ -645,10 +651,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..a722668
+index 0000000..77335ca
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,269 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -760,6 +766,8 @@ index 0000000..a722668
 +@property(nonatomic,strong) NSMutableArray<WKMiloRichItemView *> *itemViews;
 +@property(nonatomic,copy) NSArray<WKMiloRichItem *> *items;
 +@property(nonatomic,assign) BOOL refreshingItems;
++- (void)clearItemViews;
++- (void)layoutItemViews;
 +@end
 +
 +@implementation WKMiloRichItemsMessageCell
