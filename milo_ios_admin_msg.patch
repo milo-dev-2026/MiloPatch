@@ -907,10 +907,10 @@ index 04813ce..b85aa56 100644
 +
  @end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
-index eba4aad..32056d6 100644
+index eba4aad..4197c23 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
-@@ -2,10 +2,80 @@
+@@ -2,10 +2,46 @@
  #import "WKMiloNoteEditVC.h"
  #import "WKMiloNoteContent.h"
  #import "WKMiloNoteUtil.h"
@@ -919,56 +919,14 @@ index eba4aad..32056d6 100644
  
  @implementation WKMiloRichTextFuncItem
  
-+// 服务端富文本约定：items 严格按编辑顺序（blocks 顺序）组装
++// 群内富文本实际下发为 msgType=100 的 note 消息：
++// {"noteTitle","noteContent","noteTime","resource","blockListJson"}，
++// blockListJson 里 1=文字 3=图片 4=视频 5=定位，文字块内嵌 http(s) 链接（两端都渲染成可点链接）。
 ++ (WKMessageContent *)contentWithOrderedItems:(NSString *)title source:(WKMiloNoteContent *)source {
 +    NSString *body = source.noteBody ?: @"";
-+    NSArray *blocks = [WKMiloNoteUtil decodeContent:body][@"blocks"];
-+    NSMutableArray<WKMiloRichItem *> *items = [NSMutableArray array];
-+    if ([blocks isKindOfClass:NSArray.class]) {
-+        for (id value in blocks) {
-+            if (![value isKindOfClass:NSDictionary.class]) continue;
-+            NSDictionary *block = (NSDictionary *)value;
-+            NSString *type = [block[@"type"] isKindOfClass:NSString.class] ? block[@"type"] : @"";
-+            if ([type isEqualToString:@"image"]) {
-+                NSString *image = [block[@"image"] isKindOfClass:NSString.class] ? block[@"image"] : @"";
-+                if (image.length == 0) continue;
-+                WKMiloRichItem *item = [WKMiloRichItem new];
-+                item.type = @"image";
-+                item.url = image;
-+                // 附带原图尺寸，接收端按 w/h 等比展示（取不到时接收端用自己解码出的原图尺寸）
-+                UIImage *localImage = [WKMiloNoteUtil imageFromValue:image];
-+                if (localImage.size.width > 0.0f && localImage.size.height > 0.0f) {
-+                    item.width = localImage.size.width;
-+                    item.height = localImage.size.height;
-+                }
-+                [items addObject:item];
-+                continue;
-+            }
-+            if ([type isEqualToString:@"link"]) {
-+                // 超链接块：显示文字 + 地址，按顺序生成 link item
-+                NSString *text = [block[@"text"] isKindOfClass:NSString.class] ? block[@"text"] : @"";
-+                NSString *url = [block[@"url"] isKindOfClass:NSString.class] ? block[@"url"] : @"";
-+                if (url.length == 0) continue;
-+                WKMiloRichItem *item = [WKMiloRichItem new];
-+                item.type = @"link";
-+                item.value = text.length > 0 ? text : url;
-+                item.url = url;
-+                [items addObject:item];
-+                continue;
-+            }
-+            if ([type isEqualToString:@"text"] || [type isEqualToString:@"title"] || [type isEqualToString:@"remark"]) {
-+                NSString *text = [block[@"text"] isKindOfClass:NSString.class] ? block[@"text"] : @"";
-+                if ([text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0) continue;
-+                WKMiloRichItem *item = [WKMiloRichItem new];
-+                item.type = @"text";
-+                item.value = text;
-+                NSString *color = [block[@"color"] isKindOfClass:NSString.class] ? block[@"color"] : @"";
-+                if (color.length > 0) item.color = color;
-+                [items addObject:item];
-+                continue;
-+            }
-+        }
-+    }
++    NSArray *editorBlocks = [WKMiloNoteUtil decodeContent:body][@"blocks"];
++    NSArray<NSDictionary *> *noteBlocks = [WKMiloNoteRichContent noteBlocksFromEditorBlocks:editorBlocks];
++    NSArray<WKMiloRichItem *> *items = [WKMiloNoteRichContent itemsFromBlocks:noteBlocks];
 +    if (items.count == 0) {
 +        // 没有块结构时退化为纯文本，避免发出空消息
 +        NSString *text = [WKMiloNoteUtil plainTextFromContent:body];
@@ -977,13 +935,21 @@ index eba4aad..32056d6 100644
 +            WKMiloRichItem *item = [WKMiloRichItem new];
 +            item.type = @"text";
 +            item.value = text;
-+            [items addObject:item];
++            items = @[item];
 +        }
 +    }
-+    WKMiloRichItemsContent *content = [WKMiloRichItemsContent contentWithItems:items fallbackText:source.noteBody];
-+    content.noteTitle = title.length > 0 ? title : @"富文本";
-+    if (source.cover.length > 0) {
-+        content.cover = source.cover;
++    // 图片项带上本地原图尺寸，接收端按 w/h 等比完整展示（取不到时接收端自己解码）
++    for (WKMiloRichItem *item in items) {
++        if (![item.type isEqualToString:@"image"]) continue;
++        if (item.width > 0.0f && item.height > 0.0f) continue;
++        UIImage *localImage = [WKMiloNoteUtil imageFromValue:item.url];
++        if (localImage.size.width > 0.0f && localImage.size.height > 0.0f) {
++            item.width = localImage.size.width;
++            item.height = localImage.size.height;
++        }
++    }
++    WKMiloNoteRichContent *content = [WKMiloNoteRichContent contentWithItems:items title:title];    if (source.cover.length > 0) {
++        content.resource = source.cover;
 +    }
 +    return content;
 +}
@@ -991,7 +957,7 @@ index eba4aad..32056d6 100644
  - (NSString *)sid {
      return @"apm.wukong.rich";
  }
-@@ -48,8 +118,11 @@
+@@ -48,8 +84,11 @@
                  if ([images isKindOfClass:NSArray.class] && [images.firstObject isKindOfClass:NSString.class]) {
                      content.cover = images.firstObject;
                  }
@@ -1161,10 +1127,10 @@ index 893d3fc..bf6a577 100644
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h
 new file mode 100644
-index 0000000..7584334
+index 0000000..6d6b938
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,53 @@
 +#import "WKMiloNoteContent.h"
 +
 +NS_ASSUME_NONNULL_BEGIN
@@ -1176,6 +1142,7 @@ index 0000000..7584334
 +@property(nonatomic,copy) NSString *type;   // text / image / link
 +@property(nonatomic,copy) NSString *value;  // text: 文字内容；link: 显示文字
 +@property(nonatomic,copy) NSString *url;    // image / link 的目标地址
++@property(nonatomic,copy) NSString *videoURL; // image 项若为视频，记录视频地址
 +@property(nonatomic,copy) NSString *color;  // #RRGGBB，仅 text 使用
 +@property(nonatomic,assign) CGFloat width;   // image: 原图宽（items[].w），0 表示未知
 +@property(nonatomic,assign) CGFloat height;  // image: 原图高（items[].h），0 表示未知
@@ -1195,13 +1162,34 @@ index 0000000..7584334
 +
 +@end
 +
++/// 群内「富文本」实际消息：msgType=100 的 note 消息
++/// {"noteTitle":..,"noteContent":..,"noteTime":..,"resource":..,"blockListJson":"[...]"}
++/// blockListJson 内块类型：1=文字 3=图片 4=视频 5=定位；文字块内的 http(s) 链接需渲染成黄色可点
++@interface WKMiloNoteRichContent : WKMiloNoteContent
++
++@property(nonatomic,copy) NSArray<WKMiloRichItem *> *items;
++@property(nonatomic,copy) NSString *blockListJson;
++@property(nonatomic,copy) NSString *resource;
++@property(nonatomic,copy) NSString *noteContent;
++@property(nonatomic,copy) NSString *noteTime;
++
+++ (instancetype)contentWithItems:(NSArray<WKMiloRichItem *> *)items title:(nullable NSString *)title;
++
++/// 编辑器 block（type=text/title/remark/link/image/video/location）→ note block 数组
+++ (NSArray<NSDictionary *> *)noteBlocksFromEditorBlocks:(nullable NSArray *)blocks;
++
++/// note block 数组（1文字/3图片/4视频/5定位）→ 渲染 items
+++ (NSArray<WKMiloRichItem *> *)itemsFromBlocks:(nullable NSArray *)blocks;
++
++@end
++
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
 new file mode 100644
-index 0000000..5cdfd12
+index 0000000..c4894cf
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,585 @@
 +#import "WKMiloRichItemsContent.h"
 +
 +static NSString *WKMiloRichItemsString(id value) {
@@ -1405,6 +1393,388 @@ index 0000000..5cdfd12
 +}
 +
 +@end
++
++#pragma mark - msgType=100 note 富文本（blockListJson）
++
++@interface WKMiloNoteRichContent ()
++- (void)updateDisplayContent;
++- (NSArray<WKMiloRichItem *> *)itemsFromJSONArrayCompat:(id)value;
++@end
++
++@implementation WKMiloNoteRichContent
++
+++ (NSNumber *)contentType {
++    return @(100);
++}
++
+++ (NSString *)jsonStringOfValue:(id)value {
++    if([value isKindOfClass:NSString.class]) {
++        return value;
++    }
++    if([value isKindOfClass:NSArray.class] || [value isKindOfClass:NSDictionary.class]) {
++        NSData *data = [NSJSONSerialization dataWithJSONObject:value options:0 error:nil];
++        if(data) {
++            return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
++        }
++    }
++    return @"";
++}
++
+++ (NSArray *)blocksFromAny:(id)value {
++    if([value isKindOfClass:NSArray.class]) {
++        return value;
++    }
++    NSString *json = [self jsonStringOfValue:value];
++    if(json.length == 0) {
++        return @[];
++    }
++    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
++    id result = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
++    if([result isKindOfClass:NSArray.class]) {
++        return result;
++    }
++    if([result isKindOfClass:NSDictionary.class]) {
++        id list = ((NSDictionary *)result)[@"blocks"] ?: ((NSDictionary *)result)[@"list"];
++        if([list isKindOfClass:NSArray.class]) {
++            return list;
++        }
++    }
++    return @[];
++}
++
++// 从块里取字符串（兼容多种字段名）
++static NSString *WKMiloNoteRichString(NSDictionary *block, NSArray<NSString *> *keys) {
++    for(NSString *key in keys) {
++        id value = block[key];
++        if([value isKindOfClass:NSString.class] && [(NSString *)value length] > 0) {
++            return value;
++        }
++        if([value respondsToSelector:@selector(stringValue)] && ![value isKindOfClass:NSDictionary.class]) {
++            NSString *text = [value stringValue];
++            if(text.length > 0) {
++                return text;
++            }
++        }
++    }
++    return @"";
++}
++
++// note block（1文字/3图片/4视频/5定位）→ 统一 item，顺序保持不变
+++ (NSArray<WKMiloRichItem *> *)itemsFromBlocks:(NSArray *)blocks {
++    NSMutableArray<WKMiloRichItem *> *items = [NSMutableArray array];
++    for(id value in blocks) {
++        if(![value isKindOfClass:NSDictionary.class]) {
++            continue;
++        }
++        NSDictionary *block = (NSDictionary *)value;
++        NSInteger blockType = 0;
++        id typeValue = block[@"type"] ?: block[@"t"];
++        if([typeValue respondsToSelector:@selector(integerValue)]) {
++            blockType = [typeValue integerValue];
++        }
++        NSString *typeText = [typeValue isKindOfClass:NSString.class] ? [(NSString *)typeValue lowercaseString] : @"";
++        if([typeText isEqualToString:@"text"] || [typeText isEqualToString:@"title"] || [typeText isEqualToString:@"remark"]) {
++            blockType = 1;
++        }else if([typeText isEqualToString:@"image"]) {
++            blockType = 3;
++        }else if([typeText isEqualToString:@"video"]) {
++            blockType = 4;
++        }else if([typeText isEqualToString:@"location"]) {
++            blockType = 5;
++        }else if([typeText isEqualToString:@"link"]) {
++            blockType = 1;
++        }
++        if(blockType == 3) {
++            NSString *url = WKMiloNoteRichString(block, @[@"url", @"image", @"src", @"resource", @"cover", @"path"]);
++            if(url.length == 0) {
++                continue;
++            }
++            WKMiloRichItem *item = [WKMiloRichItem new];
++            item.type = @"image";
++            item.url = url;
++            item.width = WKMiloRichItemsNumber(block[@"w"] ?: block[@"width"]);
++            item.height = WKMiloRichItemsNumber(block[@"h"] ?: block[@"height"]);
++            [items addObject:item];
++            continue;
++        }
++        if(blockType == 4) {
++            NSString *cover = WKMiloNoteRichString(block, @[@"cover", @"image", @"thumb"]);
++            NSString *url = WKMiloNoteRichString(block, @[@"url", @"path", @"video"]);
++            if(cover.length == 0) {
++                cover = url;
++            }
++            if(cover.length == 0) {
++                continue;
++            }
++            WKMiloRichItem *item = [WKMiloRichItem new];
++            item.type = @"image"; // 视频以封面图展示（等比完整）
++            item.url = cover;
++            item.videoURL = url;
++            item.width = WKMiloRichItemsNumber(block[@"w"] ?: block[@"width"]);
++            item.height = WKMiloRichItemsNumber(block[@"h"] ?: block[@"height"]);
++            [items addObject:item];
++            continue;
++        }
++        if(blockType == 5) {
++            NSString *name = WKMiloNoteRichString(block, @[@"name", @"title", @"address", @"text"]);
++            if(name.length == 0) {
++                continue;
++            }
++            WKMiloRichItem *item = [WKMiloRichItem new];
++            item.type = @"text";
++            item.value = name;
++            [items addObject:item];
++            continue;
++        }
++        // 文字块：正文里可能内嵌 http(s) 链接，整块渲染（链接黄色可点）
++        NSString *text = WKMiloNoteRichString(block, @[@"text", @"content", @"v", @"value", @"desc", @"note"]);
++        if(text.length == 0) {
++            continue;
++        }
++        WKMiloRichItem *item = [WKMiloRichItem new];
++        item.type = @"text";
++        item.value = text;
++        NSString *color = WKMiloNoteRichString(block, @[@"color", @"textColor", @"c"]);
++        if(color.length > 0) {
++            item.color = color;
++        }
++        NSString *url = WKMiloNoteRichString(block, @[@"url", @"link"]);
++        if(url.length == 0) {
++            url = [WKMiloNoteRichContent firstURLInText:text];
++        }
++        item.url = url;
++        [items addObject:item];
++    }
++    return items;
++}
++
++// 文字里第一个 http(s) 链接
+++ (NSString *)firstURLInText:(NSString *)text {
++    if(text.length == 0) {
++        return @"";
++    }
++    NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
++    if(!detector) {
++        return @"";
++    }
++    NSTextCheckingResult *match = [detector firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
++    if(match && match.URL.absoluteString.length > 0) {
++        return match.URL.absoluteString;
++    }
++    return @"";
++}
++
+++ (instancetype)contentWithItems:(NSArray<WKMiloRichItem *> *)items title:(NSString *)title {
++    WKMiloNoteRichContent *content = [[WKMiloNoteRichContent alloc] initWithNoteTitle:title.length > 0 ? title : @"富文本" noteBody:@"" noteID:nil];
++    content.items = items ?: @[];
++    NSMutableArray<NSDictionary *> *blocks = [NSMutableArray array];
++    NSMutableArray<NSString *> *plainSegments = [NSMutableArray array];
++    for(WKMiloRichItem *item in content.items) {
++        if([item.type isEqualToString:@"image"]) {
++            NSMutableDictionary *block = [NSMutableDictionary dictionary];
++            if(item.videoURL.length > 0) {
++                block[@"type"] = @(4);
++                block[@"url"] = item.videoURL;
++                block[@"cover"] = item.url;
++            }else{
++                block[@"type"] = @(3);
++                block[@"url"] = item.url;
++            }
++            if(item.width > 0.0f) block[@"width"] = @(item.width);
++            if(item.height > 0.0f) block[@"height"] = @(item.height);
++            [blocks addObject:block];
++            continue;
++        }
++        if(item.value.length == 0) {
++            continue;
++        }
++        NSMutableDictionary *block = [NSMutableDictionary dictionary];
++        block[@"type"] = @(1);
++        block[@"text"] = item.value;
++        if(item.color.length > 0) {
++            block[@"color"] = item.color;
++        }
++        if(item.url.length > 0) {
++            block[@"url"] = item.url;
++        }
++        [blocks addObject:block];
++        [plainSegments addObject:item.value];
++    }
++    content.blockListJson = [[self class] jsonStringOfValue:blocks];
++    content.noteBody = content.blockListJson;
++    content.noteContent = [plainSegments componentsJoinedByString:@"\n"];
++    if(content.items.count > 0) {
++        for(WKMiloRichItem *item in content.items) {
++            if([item.type isEqualToString:@"image"] && content.resource.length == 0) {
++                content.resource = item.url;
++                break;
++            }
++        }
++    }
++    [content updateDisplayContent];
++    return content;
++}
++
++- (NSDictionary *)encodeWithJSON {
++    NSMutableDictionary *dict = [[super encodeWithJSON] mutableCopy] ?: [NSMutableDictionary dictionary];
++    dict[@"noteTitle"] = self.noteTitle ?: @"富文本";
++    dict[@"noteContent"] = self.noteContent ?: @"";
++    dict[@"noteTime"] = self.noteTime ?: [NSString stringWithFormat:@"%lld", (long long)[[NSDate date] timeIntervalSince1970]];
++    dict[@"resource"] = self.resource ?: @"";
++    dict[@"blockListJson"] = self.blockListJson ?: @"[]";
++    // 兼容旧版 iOS：同时保留 items 结构
++    NSMutableArray *itemJSONs = [NSMutableArray array];
++    for(WKMiloRichItem *item in self.items) {
++        [itemJSONs addObject:[item JSONObject]];
++    }
++    dict[@"items"] = itemJSONs;
++    dict[@"rich"] = @(1);
++    return dict;
++}
++
++- (void)decodeWithJSON:(NSDictionary *)contentDic {
++    [super decodeWithJSON:contentDic];
++    if(self.noteTitle.length == 0 || [self.noteTitle isEqualToString:@"无标题笔记"]) {
++        self.noteTitle = WKMiloNoteRichString(contentDic, @[@"noteTitle", @"note_title", @"title"]);
++    }
++    if(self.noteTitle.length == 0) {
++        self.noteTitle = @"富文本";
++    }
++    self.noteContent = WKMiloNoteRichString(contentDic, @[@"noteContent", @"note_content", @"content", @"desc"]);
++    NSString *noteTime = WKMiloNoteRichString(contentDic, @[@"noteTime", @"note_time"]);
++    self.noteTime = noteTime.length > 0 ? noteTime : [NSString stringWithFormat:@"%lld", (long long)[[NSDate date] timeIntervalSince1970]];
++    self.resource = WKMiloNoteRichString(contentDic, @[@"resource", @"cover"]);
++    self.blockListJson = [WKMiloNoteRichContent jsonStringOfValue:contentDic[@"blockListJson"] ?: contentDic[@"block_list_json"]];
++    NSArray *blocks = [WKMiloNoteRichContent blocksFromAny:contentDic[@"blockListJson"] ?: contentDic[@"block_list_json"]];
++    NSArray<WKMiloRichItem *> *items = [WKMiloNoteRichContent itemsFromBlocks:blocks];
++    if(items.count == 0) {
++        // 兼容上一版的 items 结构与纯文本
++        NSArray<WKMiloRichItem *> *legacyItems = [self itemsFromJSONArrayCompat:contentDic[@"items"]];
++        if(legacyItems.count > 0) {
++            items = legacyItems;
++        }else if(self.noteContent.length > 0) {
++            WKMiloRichItem *item = [WKMiloRichItem new];
++            item.type = @"text";
++            item.value = self.noteContent;
++            item.url = [WKMiloNoteRichContent firstURLInText:self.noteContent];
++            items = @[item];
++        }
++    }
++    self.items = items;
++    self.noteBody = self.blockListJson.length > 0 ? self.blockListJson : self.noteContent;
++    NSLog(@"MILO_ADMIN_MSG note(100) decode -> title=%@ blocks=%lu items=%lu content=%@",
++          self.noteTitle, (unsigned long)blocks.count, (unsigned long)items.count, self.noteContent);
++    [self updateDisplayContent];
++}
++
++- (NSArray<WKMiloRichItem *> *)itemsFromJSONArrayCompat:(id)value {
++    NSMutableArray<WKMiloRichItem *> *result = [NSMutableArray array];
++    if(![value isKindOfClass:NSArray.class]) {
++        return result;
++    }
++    for(id json in (NSArray *)value) {
++        WKMiloRichItem *item = [WKMiloRichItem itemWithJSON:json];
++        if(item) {
++            [result addObject:item];
++        }
++    }
++    return result;
++}
++
++- (void)updateDisplayContent {
++    NSMutableArray<NSString *> *segments = [NSMutableArray array];
++    for(WKMiloRichItem *item in self.items) {
++        if(item.value.length > 0) {
++            [segments addObject:item.value];
++        }
++    }
++    NSString *text = [segments componentsJoinedByString:@"\n"];
++    if(text.length == 0) {
++        text = self.noteContent ?: @"";
++    }
++    self.content = text.length > 0 ? text : [NSString stringWithFormat:@"[富文本] %@", self.noteTitle ?: @""];
++}
++
++- (NSString *)conversationDigest {
++    NSString *digest = [self.content isKindOfClass:NSString.class] ? self.content : @"";
++    return [[digest stringByReplacingOccurrencesOfString:@"\n" withString:@" "] copy];
++}
++
++- (NSString *)searchableWord {
++    return [NSString stringWithFormat:@"%@ %@", self.noteTitle ?: @"", self.noteContent ?: @""];
++}
++
+++ (NSArray<NSDictionary *> *)noteBlocksFromEditorBlocks:(NSArray *)blocks {
++    NSMutableArray<NSDictionary *> *noteBlocks = [NSMutableArray array];
++    if(![blocks isKindOfClass:NSArray.class]) {
++        return noteBlocks;
++    }
++    for(id value in blocks) {
++        if(![value isKindOfClass:NSDictionary.class]) {
++            continue;
++        }
++        NSDictionary *block = (NSDictionary *)value;
++        NSString *type = WKMiloNoteRichString(block, @[@"type"]);
++        if([type isEqualToString:@"image"]) {
++            NSString *url = WKMiloNoteRichString(block, @[@"image", @"url"]);
++            if(url.length > 0) {
++                [noteBlocks addObject:@{@"type": @(3), @"url": url}];
++            }
++            continue;
++        }
++        if([type isEqualToString:@"video"]) {
++            NSString *url = WKMiloNoteRichString(block, @[@"url", @"path"]);
++            NSString *cover = WKMiloNoteRichString(block, @[@"cover"]);
++            if(url.length > 0 || cover.length > 0) {
++                NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
++                noteBlock[@"type"] = @(4);
++                if(url.length > 0) noteBlock[@"url"] = url;
++                if(cover.length > 0) noteBlock[@"cover"] = cover;
++                [noteBlocks addObject:noteBlock];
++            }
++            continue;
++        }
++        if([type isEqualToString:@"location"]) {
++            NSString *name = WKMiloNoteRichString(block, @[@"name", @"address"]);
++            if(name.length > 0) {
++                NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
++                noteBlock[@"type"] = @(5);
++                noteBlock[@"name"] = name;
++                NSString *address = WKMiloNoteRichString(block, @[@"address"]);
++                if(address.length > 0) noteBlock[@"address"] = address;
++                [noteBlocks addObject:noteBlock];
++            }
++            continue;
++        }
++        if([type isEqualToString:@"link"]) {
++            // 链接块：URL 内嵌到文字里，两端都能渲染成可点链接
++            NSString *text = WKMiloNoteRichString(block, @[@"text"]);
++            NSString *url = WKMiloNoteRichString(block, @[@"url"]);
++            NSString *merged = url.length == 0 ? text : (text.length == 0 ? url : [NSString stringWithFormat:@"%@ %@", text, url]);
++            if(merged.length > 0) {
++                NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
++                noteBlock[@"type"] = @(1);
++                noteBlock[@"text"] = merged;
++                if(url.length > 0) noteBlock[@"url"] = url;
++                [noteBlocks addObject:noteBlock];
++            }
++            continue;
++        }
++        NSString *text = WKMiloNoteRichString(block, @[@"text", @"content"]);
++        if(text.length == 0) {
++            continue;
++        }
++        NSMutableDictionary *noteBlock = [NSMutableDictionary dictionary];
++        noteBlock[@"type"] = @(1);
++        noteBlock[@"text"] = text;
++        NSString *color = WKMiloNoteRichString(block, @[@"color"]);
++        if(color.length > 0) noteBlock[@"color"] = color;
++        [noteBlocks addObject:noteBlock];
++    }
++    return noteBlocks;
++}
++
++@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.h
 new file mode 100644
 index 0000000..5d40fdc
@@ -1422,10 +1792,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..b1c853d
+index 0000000..e89ad99
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,412 @@
+@@ -0,0 +1,456 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -1488,6 +1858,7 @@ index 0000000..b1c853d
 +@property(nonatomic,strong) UILabel *linkLabel;
 +@property(nonatomic,copy) NSString *linkURL;
 +@property(nonatomic,assign) BOOL imageItem;
++@property(nonatomic,assign) BOOL linkItem;
 +
 +@end
 +
@@ -1547,6 +1918,42 @@ index 0000000..b1c853d
 +    return [NSURL URLWithString:link];
 +}
 +
++// 文字里第一个 http(s) 链接
+++ (NSString *)firstURLInText:(NSString *)text {
++    if(text.length == 0) {
++        return @"";
++    }
++    NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
++    NSTextCheckingResult *match = detector ? [detector firstMatchInString:text options:0 range:NSMakeRange(0, text.length)] : nil;
++    return match.URL.absoluteString ?: @"";
++}
++
++// 文字块富文本：正文中的链接黄色 #FFC107，其余文字使用自定义颜色
+++ (NSAttributedString *)attributedText:(NSString *)text color:(UIColor *)color {
++    NSString *value = text ?: @"";
++    NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:value attributes:@{
++        NSFontAttributeName: WKMiloRichItemsFont(),
++        NSForegroundColorAttributeName: color ?: [UIColor colorWithRed:34.0f/255.0f green:34.0f/255.0f blue:34.0f/255.0f alpha:1.0f],
++    }];
++    if(value.length == 0) {
++        return attributed;
++    }
++    NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
++    if(!detector) {
++        return attributed;
++    }
++    [detector enumerateMatchesInString:value options:0 range:NSMakeRange(0, value.length) usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
++        if(result.range.location == NSNotFound || result.range.length == 0) {
++            return;
++        }
++        [attributed addAttributes:@{
++            NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
++            NSUnderlineStyleAttributeName: @(NSUnderlineStyleNone),
++        } range:result.range];
++    }];
++    return attributed;
++}
++
 +- (void)openLink {
 +    NSURL *url = [WKMiloRichItemView URLFromLink:self.linkURL];
 +    if(!url) {
@@ -1586,6 +1993,12 @@ index 0000000..b1c853d
 +        item.value = text;
 +        return item;
 +    };
++    if([model.content isKindOfClass:WKMiloNoteRichContent.class]) {
++        NSArray<WKMiloRichItem *> *items = ((WKMiloNoteRichContent *)model.content).items;
++        if(items.count > 0) {
++            return items;
++        }
++    }
 +    if(![model.content isKindOfClass:WKMiloRichItemsContent.class]) {
 +        // 兜底：正文被解析成笔记类时，至少把纯文本显示出来，避免「文字不显示」
 +        if([model.content isKindOfClass:WKMiloNoteContent.class]) {
@@ -1728,14 +2141,15 @@ index 0000000..b1c853d
 +                UILabel *linkLabel = itemView.linkLabel;
 +                linkLabel.text = item.value.length > 0 ? item.value : item.url;
 +                [itemView addSubview:linkLabel];
++                itemView.linkItem = YES;
 +                itemView.linkURL = item.url.length > 0 ? item.url : item.value;
 +            }else{
 +                [itemView addSubview:itemView.textLabel];
-+                itemView.textLabel.text = item.value;
-+                UIColor *color = WKMiloRichItemsColor(item.color);
-+                if(color) {
-+                    itemView.textLabel.textColor = color;
-+                }
++                // 文字块：正文里的 http(s) 链接渲染成黄色 #FFC107 且可点，其余文字按自定义颜色
++                UIColor *color = WKMiloRichItemsColor(item.color) ?: itemView.textLabel.textColor;
++                itemView.textLabel.attributedText = [WKMiloRichItemView attributedText:item.value
++                                                                                 color:color];
++                itemView.linkURL = item.url.length > 0 ? item.url : [WKMiloRichItemView firstURLInText:item.value];
 +            }
 +        }
 +        [self.messageContentView addSubview:itemView];
@@ -1788,7 +2202,7 @@ index 0000000..b1c853d
 +            itemHeight = imageSize.height;
 +            itemWidth = imageSize.width;
 +            itemLeft = WKMiloRichItemsPadding;
-+        }else if(itemView.linkURL.length > 0){
++        }else if(itemView.linkItem){
 +            itemHeight = WKMiloRichItemsLinkTextHeight(itemView.linkLabel.text, itemView.linkLabel.font, textWidth);
 +            itemLeft = WKMiloRichItemsTextPadding;
 +            itemWidth = textWidth;
@@ -1808,7 +2222,7 @@ index 0000000..b1c853d
 +        itemView.frame = CGRectMake(itemLeft, top, itemWidth, itemHeight);
 +        if(itemView.imageItem) {
 +            itemView.imageView.frame = itemView.bounds;
-+        }else if(itemView.linkURL.length > 0){
++        }else if(itemView.linkItem){
 +            itemView.linkLabel.frame = itemView.bounds;
 +        }else{
 +            itemView.textLabel.frame = itemView.bounds;
@@ -2384,7 +2798,7 @@ index b3655a4..d0c36cd 100644
      NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
      for (NSDictionary *item in [UIPasteboard generalPasteboard].items) {
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-index d1efddf..bd23202 100644
+index d1efddf..832c9aa 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 @@ -38,6 +38,9 @@
@@ -2397,16 +2811,18 @@ index d1efddf..bd23202 100644
  #import "WKMiloCallRecordContent.h"
  #import "WKVideoRecordUtil.h"
  #import "WKPhotoBrowser.h"
-@@ -240,6 +243,8 @@ static WKApp *_instance;
+@@ -240,6 +243,10 @@ static WKApp *_instance;
      // 安卓互通：通话记录（9989）与笔记（19）
      [self.messageRegitry registerCellClass:WKSystemMessageCell.class forMessageContentClass:WKMiloCallRecordContent.class];
      [self.messageRegitry registerCellClass:[WKMiloNoteMessageCell class] forMessageContentClass:[WKMiloNote19Content class]]; // 安卓笔记2
 +    // 富文本图文（contentType 8，服务端 items 约定）：按 items 顺序渲染
 +    [self.messageRegitry registerCellClass:[WKMiloRichItemsMessageCell class] forMessageContentClass:[WKMiloRichItemsContent class]];
++    // 群内富文本实际下发为 msgType=100 的 note 消息（blockListJson），复用同一套渲染
++    [self.messageRegitry registerCellClass:[WKMiloRichItemsMessageCell class] forMessageContentClass:[WKMiloNoteRichContent class]];
      // 历史消息分割线
      [self.messageRegitry registerCellClass:[WKHistorySplitTipCell class] forMessageContentClass:[WKHistorySplitTipContent class]];
      [self.messageRegitry registerCellClass:[WKEndToEndEncryptHitCell class] forMessageContentClass:[WKEndToEndEncryptHitContent class]]; // 端对端加密提示
-@@ -1385,6 +1390,43 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1385,6 +1392,43 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          }];
      } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:5000];
      
@@ -2450,7 +2866,7 @@ index d1efddf..bd23202 100644
      // 转发
      [[WKApp shared] addMessageAllowForward:WK_TEXT];
      [[WKApp shared] addMessageAllowForward:WK_IMAGE];
-@@ -1423,6 +1465,10 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1423,6 +1467,10 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
      // 删除
      [self setMethod:WKPOINT_LONGMENUS_DELETE handler:^id _Nullable(id  _Nonnull param) {
          WKMessageModel *message = param[@"message"];
