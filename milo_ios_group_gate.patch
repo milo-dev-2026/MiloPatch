@@ -1,0 +1,138 @@
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
+@@ -61,6 +61,8 @@
+ @property(nonatomic,strong) UILabel *idLbl;
+ @property(nonatomic,strong) UIButton *copyBtn;
+ @property(nonatomic,strong) UILabel *signLbl;
++@property(nonatomic,strong) UILabel *miloGateTipLbl; // 群禁止加好友提示
++@property(nonatomic,assign) BOOL miloGroupGate; // 该群开启了 forbidden_add_friend
+ 
+ @property(nonatomic,strong) UITableView *formTableView;
+ @property(nonatomic,copy) NSArray<NSArray<WKLabelItemModel *> *> *formSections;
+@@ -109,6 +111,7 @@
+     [self.view addSubview:self.idLbl];
+     [self.view addSubview:self.copyBtn];
+     [self.view addSubview:self.signLbl];
++    [self.view addSubview:self.miloGateTipLbl];
+     [self.view addSubview:self.formTableView];
+ 
+     [self.view addSubview:self.footerView];
+@@ -175,8 +178,10 @@
+     // ID 文字框尺寸确定后同步流光遮罩
+     [self.idLbl wk_updateShimmerLayout];
+     self.copyBtn.frame = CGRectMake(self.idLbl.lim_right + 8.0f, self.idLbl.lim_top + 1.0f, 16.0f, 16.0f);
+-    self.copyBtn.hidden = (self.copyBtn.lim_right > width - WKUserCardContentRightSpace);
+-    self.signLbl.frame = CGRectMake(textLeft, self.idLbl.lim_bottom + 8.0f, textWidth, officialAccount ? 36.0f : 18.0f);
++    self.copyBtn.hidden = self.miloGroupGate || (self.copyBtn.lim_right > width - WKUserCardContentRightSpace);
++    CGFloat signTop = self.idLbl.hidden ? self.nicknameLbl.lim_bottom + 2.0f : self.idLbl.lim_bottom + 8.0f;
++    self.signLbl.frame = CGRectMake(textLeft, signTop, textWidth, officialAccount ? 36.0f : 18.0f);
++    self.miloGateTipLbl.frame = CGRectMake(textLeft, self.signLbl.lim_bottom + 8.0f, textWidth, 18.0f);
+ 
+     CGFloat bottomInset = 0.0f;
+     if(@available(iOS 11.0, *)) {
+@@ -196,6 +201,9 @@
+     self.addFriendBtn.frame = CGRectMake(WKUserCardButtonLeftSpace, WKUserCardButtonBottomSpace, MAX(0.0f, width - WKUserCardButtonLeftSpace * 2.0f), WKUserCardButtonHeight);
+ 
+     CGFloat formTop = self.signLbl.lim_bottom + 12.0f;
++    if(!self.miloGateTipLbl.hidden) {
++        formTop = self.miloGateTipLbl.lim_bottom + 12.0f;
++    }
+     self.formTableView.frame = CGRectMake(0.0f, formTop, width, MAX(0.0f, self.footerView.lim_top - formTop - 4.0f));
+ }
+ 
+@@ -217,6 +225,12 @@
+     self.nicknameLbl.text = hasRemark ? [NSString stringWithFormat:LLang(@"昵称: %@"), originalName.length > 0 ? originalName : LLang(@"未设置")] : nil;
+     self.idLbl.text = [self idText];
+ 
++    // 群开启了「禁止互相加好友」时，从群成员进入的名片页隐藏 ID 与加好友入口
++    self.miloGroupGate = [self miloGroupForbiddenAddFriend];
++    self.idLbl.hidden = self.miloGroupGate;
++    self.copyBtn.hidden = self.miloGroupGate;
++    self.miloGateTipLbl.hidden = !self.miloGroupGate;
++
+     // 官方账号不使用 VIP 样式；普通用户同时看本地白名单与服务端下发的 milo_vip 标记
+     BOOL isVIP = !officialAccount && ([[WKApp shared].config miloIsSpecialChannel:WKUserCardString(self.uid)] || [[WKApp shared].config miloIsVIPExtra:channelInfo.extra]);
+ 
+@@ -271,8 +285,8 @@
+     self.footerView.hidden = isSelf;
+     self.callBtn.hidden = isSelf || officialAccount || !isFriend;
+     self.messageBtn.hidden = isSelf;
+-    self.addFriendBtn.hidden = isSelf || officialAccount || isFriend;
+-    self.moreBtn.hidden = isSelf || officialAccount || isFriend;
++    self.addFriendBtn.hidden = isSelf || officialAccount || isFriend || self.miloGroupGate;
++    self.moreBtn.hidden = isSelf || officialAccount || isFriend || self.miloGroupGate;
+ }
+ 
+ - (NSString *)idText {
+@@ -282,6 +296,21 @@
+         shortNo = WKUserCardString(self.uid);
+     }
+     return [NSString stringWithFormat:@"ID: %@",shortNo];
++}
++
++// 仅从群进入名片页且该群 extra.forbidden_add_friend == 1 时命中；
++// 搜索 ID / 扫码等 fromChannel 为空的入口不受影响
++- (BOOL)miloGroupForbiddenAddFriend {
++    if(!self.fromChannel || self.fromChannel.channelType != WK_GROUP) {
++        return NO;
++    }
++    WKChannelInfo *fromChannelInfo = self.cardVM.fromChannelInfo;
++    if(!fromChannelInfo) {
++        fromChannelInfo = [[WKSDK shared].channelManager getChannelInfo:self.fromChannel];
++        self.cardVM.fromChannelInfo = fromChannelInfo;
++    }
++    id forbidden = fromChannelInfo.extra[WKChannelExtraKeyForbiddenAddFriend];
++    return [forbidden respondsToSelector:@selector(boolValue)] ? [forbidden boolValue] : NO;
+ }
+ 
+ - (CGFloat)idTextWidth {
+@@ -307,6 +336,7 @@
+         self.idLbl.textColor = grayColor;
+     }
+     self.signLbl.textColor = grayColor;
++    self.miloGateTipLbl.textColor = grayColor;
+     self.copyBtn.tintColor = grayColor;
+     self.footerView.backgroundColor = WKApp.shared.config.backgroundColor;
+     self.formTableView.backgroundColor = UIColor.clearColor;
+@@ -896,6 +926,18 @@
+     return _signLbl;
+ }
+ 
++- (UILabel *)miloGateTipLbl {
++    if(!_miloGateTipLbl) {
++        _miloGateTipLbl = [[UILabel alloc] init];
++        _miloGateTipLbl.font = [UIFont systemFontOfSize:13.0f];
++        _miloGateTipLbl.numberOfLines = 1;
++        _miloGateTipLbl.lineBreakMode = NSLineBreakByTruncatingTail;
++        _miloGateTipLbl.text = LLang(@"该群已禁止群成员发起临时会话");
++        _miloGateTipLbl.hidden = YES;
++    }
++    return _miloGateTipLbl;
++}
++
+ - (UIView *)footerView {
+     if(!_footerView) {
+         _footerView = [[UIView alloc] init];
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m b/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m
+--- a/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m
+@@ -7,6 +7,7 @@
+ //
+ 
+ #import "M80AttributedLabel+WK.h"
++#import "WKApp.h"
+ #import "WKEmoticonService.h"
+ #import "WKMentionService.h"
+ 
+@@ -38,7 +39,9 @@
+                            if(token.type == WKatchTokenTypeMetion) {
+                                WKMetionToken *mentionToken = (WKMetionToken*)token;
+                                 if(mentionToken.index < mentionInfo.uids.count) {
+-                                    [self addCustomLink:mentionToken forRange:mentionToken.range linkColor:[UIColor colorWithRed:86.0/255.0f green:169.0f/255.0f blue:60.0f/255.0f alpha:1.0f]];
++                                    // @ 提及与正文同色（原硬编码微信绿 #56A93C）
++                                    UIColor *mentionColor = self.textColor ?: [WKApp shared].config.defaultTextColor;
++                                    [self addCustomLink:mentionToken forRange:mentionToken.range linkColor:mentionColor];
+                                 }
+                                [self appendText:mentionToken.text];
+                                
