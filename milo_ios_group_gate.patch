@@ -1,4 +1,5 @@
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
+index e580333..3a53d3d 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.m
 @@ -61,6 +61,8 @@ static NSString * const WKUserCardCoverImagePathKey = @"WKUserCardLocalCoverImag
@@ -70,14 +71,17 @@ diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.
  }
  
  - (NSString *)idText {
-@@ -284,6 +299,21 @@ static NSString * const WKUserCardCoverImagePathKey = @"WKUserCardLocalCoverImag
+@@ -284,6 +299,24 @@ static NSString * const WKUserCardCoverImagePathKey = @"WKUserCardLocalCoverImag
      return [NSString stringWithFormat:@"ID: %@",shortNo];
  }
  
 +// 仅从群进入名片页且该群 extra.forbidden_add_friend == 1 时命中；
-+// 搜索 ID / 扫码等 fromChannel 为空的入口不受影响
++// 搜索 ID / 扫码等 fromChannel 为空的入口不受影响；已是好友或看自己名片时不命中
 +- (BOOL)miloGroupForbiddenAddFriend {
 +    if(!self.fromChannel || self.fromChannel.channelType != WK_GROUP) {
++        return NO;
++    }
++    if([self isSelf] || [self isFriend]) {
 +        return NO;
 +    }
 +    WKChannelInfo *fromChannelInfo = self.cardVM.fromChannelInfo;
@@ -92,7 +96,7 @@ diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.
  - (CGFloat)idTextWidth {
      NSString *text = WKUserCardString(self.idLbl.text);
      UIFont *font = self.idLbl.font ?: [UIFont systemFontOfSize:13.0f];
-@@ -896,6 +926,21 @@ static NSString * const WKUserCardCoverImagePathKey = @"WKUserCardLocalCoverImag
+@@ -896,6 +929,21 @@ static NSString * const WKUserCardCoverImagePathKey = @"WKUserCardLocalCoverImag
      return _signLbl;
  }
  
@@ -115,6 +119,7 @@ diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKUserCardVC.
      if(!_footerView) {
          _footerView = [[UIView alloc] init];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m b/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m
+index 9408d30..3034f72 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Services/Category/M80AttributedLabel+WK.m
 @@ -38,7 +38,9 @@
