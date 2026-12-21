@@ -1,9 +1,9 @@
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h
 new file mode 100644
-index 0000000..6fdc1ed
+index 0000000..de0945a
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,40 @@
 +#import <Foundation/Foundation.h>
 +#import <UIKit/UIKit.h>
 +#import <WuKongIMSDK/WuKongIMSDK.h>
@@ -25,6 +25,10 @@ index 0000000..6fdc1ed
 +/// 当前登录用户在指定群是否群主/管理员
 ++ (BOOL)isCurrentUserGroupManager:(nullable WKChannel *)channel;
 +
++/// 系统提示消息（payload type 1000..1023，如「X 邀请 X 进群」「X 退出群聊」、群设置变更）
++/// 这类消息不提供「删除」菜单项（服务端也会拒绝删除）
+++ (BOOL)isSystemTipMessage:(nullable WKMessageModel *)messageModel;
++
 +/// 静默本地删除：直接落库 + 通知列表移除，不产生「已撤回/已删除」占位与任何系统提示
 ++ (void)silentDeleteMessage:(nullable WKMessage *)message;
 +
@@ -42,10 +46,10 @@ index 0000000..6fdc1ed
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
 new file mode 100644
-index 0000000..d335f90
+index 0000000..2c8bcfd
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,246 @@
 +#import "WKMiloAdminMsg.h"
 +#import <WuKongBase/WuKongBase.h>
 +
@@ -77,6 +81,17 @@ index 0000000..d335f90
 +        return NO;
 +    }
 +    return [[WKChannelMemberDB shared] isManager:channel memberUID:uid];
++}
++
+++ (BOOL)isSystemTipMessage:(WKMessageModel *)messageModel {
++    if(!messageModel) {
++        return NO;
++    }
++    NSInteger contentType = messageModel.contentType;
++    if(contentType >= 1000 && contentType <= 1023) {
++        return YES;
++    }
++    return [messageModel.content isKindOfClass:WKSystemContent.class];
 +}
 +
 +#pragma mark - 服务端地址
@@ -335,10 +350,10 @@ index 04813ce..f38c6d4 100644
 +
  @end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
-index eba4aad..720eca4 100644
+index eba4aad..c074003 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
-@@ -2,10 +2,62 @@
+@@ -2,10 +2,74 @@
  #import "WKMiloNoteEditVC.h"
  #import "WKMiloNoteContent.h"
  #import "WKMiloNoteUtil.h"
@@ -363,6 +378,18 @@ index eba4aad..720eca4 100644
 +                WKMiloRichItem *item = [WKMiloRichItem new];
 +                item.type = @"image";
 +                item.url = image;
++                [items addObject:item];
++                continue;
++            }
++            if ([type isEqualToString:@"link"]) {
++                // 超链接块：显示文字 + 地址，按顺序生成 link item
++                NSString *text = [block[@"text"] isKindOfClass:NSString.class] ? block[@"text"] : @"";
++                NSString *url = [block[@"url"] isKindOfClass:NSString.class] ? block[@"url"] : @"";
++                if (url.length == 0) continue;
++                WKMiloRichItem *item = [WKMiloRichItem new];
++                item.type = @"link";
++                item.value = text.length > 0 ? text : url;
++                item.url = url;
 +                [items addObject:item];
 +                continue;
 +            }
@@ -401,7 +428,7 @@ index eba4aad..720eca4 100644
  - (NSString *)sid {
      return @"apm.wukong.rich";
  }
-@@ -48,8 +100,11 @@
+@@ -48,8 +112,11 @@
                  if ([images isKindOfClass:NSArray.class] && [images.firstObject isKindOfClass:NSString.class]) {
                      content.cover = images.firstObject;
                  }
@@ -651,10 +678,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..77335ca
+index 0000000..b0466e9
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,268 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -668,9 +695,9 @@ index 0000000..77335ca
 +static const CGFloat WKMiloRichItemsTextPadding = 10.0f;
 +static const CGFloat WKMiloRichItemsSpacing = 6.0f;
 +
-+// 服务端约定链接固定为黄色（#FFB300）
++// MILO_ADMIN_MSG(20261221)：富文本超链接固定黄色 #FFC107
 +static UIColor *WKMiloRichItemsLinkColor(void) {
-+    return [UIColor colorWithRed:255.0f/255.0f green:179.0f/255.0f blue:0.0f alpha:1.0f];
++    return [UIColor colorWithRed:255.0f/255.0f green:193.0f/255.0f blue:7.0f/255.0f alpha:1.0f];
 +}
 +
 +static UIColor *WKMiloRichItemsColor(NSString *value) {
@@ -755,9 +782,8 @@ index 0000000..77335ca
 +    if(!url) {
 +        return;
 +    }
-+    WKWebViewVC *vc = [[WKWebViewVC alloc] init];
-+    vc.url = url;
-+    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++    // 系统浏览器打开
++    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 +}
 +
 +@end
@@ -924,6 +950,420 @@ index 0000000..77335ca
 +}
 +
 +@end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
+index 9bdadaf..f05e518 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
+@@ -25,6 +25,23 @@ static UIColor *WKMiloNoteYellowColor(void) {
+     return [UIColor colorWithRed:245.0f/255.0f green:184.0f/255.0f blue:0.0f alpha:1.0f];
+ }
+ 
++// MILO_ADMIN_MSG(20261221)：富文本超链接固定用 #FFC107 黄色，与消息渲染保持一致
++static UIColor *WKMiloNoteLinkColor(void) {
++    return [UIColor colorWithRed:255.0f/255.0f green:193.0f/255.0f blue:7.0f/255.0f alpha:1.0f];
++}
++
++// #RRGGBB -> UIColor
++static UIColor *WKMiloNoteColorFromHex(NSString *value) {
++    NSString *hex = [value isKindOfClass:NSString.class] ? value : @"";
++    hex = [[hex stringByReplacingOccurrencesOfString:@"#" withString:@""] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    if (hex.length != 6 && hex.length != 8) return nil;
++    unsigned int r = 0, g = 0, b = 0;
++    if (![[NSScanner scannerWithString:[hex substringWithRange:NSMakeRange(0, 2)]] scanHexInt:&r]) return nil;
++    if (![[NSScanner scannerWithString:[hex substringWithRange:NSMakeRange(2, 2)]] scanHexInt:&g]) return nil;
++    if (![[NSScanner scannerWithString:[hex substringWithRange:NSMakeRange(4, 2)]] scanHexInt:&b]) return nil;
++    return [UIColor colorWithRed:r/255.0f green:g/255.0f blue:b/255.0f alpha:1.0f];
++}
++
+ static UIImage *WKMiloNoteEditorIcon(NSString *name) {
+     if (@available(iOS 13.0, *)) {
+         return [[UIImage systemImageNamed:name] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+@@ -153,6 +170,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+ @property(nonatomic, copy) void (^onPlay)(void);
+ @property(nonatomic, copy) void (^onPreviewImage)(void);
+ @property(nonatomic, copy) void (^onOpenLocation)(void);
++@property(nonatomic, copy) void (^onEditLink)(void);
++@property(nonatomic, copy) void (^onBeginEditing)(void);
+ @property(nonatomic, strong) UIView *cardView;
+ @property(nonatomic, strong) UITextField *titleField;
+ @property(nonatomic, strong) UITextView *bodyView;
+@@ -195,6 +214,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+ - (void)locationCardTapped {
+     if([self.type isEqualToString:@"location"] && self.onOpenLocation) {
+         self.onOpenLocation();
++    } else if([self.type isEqualToString:@"link"] && self.onEditLink) {
++        self.onEditLink();
+     }
+ }
+ 
+@@ -214,6 +235,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+         _titleField.textColor = UIColor.darkTextColor;
+         _titleField.placeholder = @"请输入标题";
+         [_titleField addTarget:self action:@selector(titleChanged) forControlEvents:UIControlEventEditingChanged];
++        [_titleField addTarget:self action:@selector(editingBegan) forControlEvents:UIControlEventEditingDidBegin];
+     }
+     return _titleField;
+ }
+@@ -321,6 +343,15 @@ static NSString *WKMiloNoteBlockText(id value) {
+     if (self.onTextChanged) self.onTextChanged(self.titleField.text ?: @"");
+ }
+ 
++// 记录当前正在编辑的块，颜色选择据此写入 items[].color
++- (void)editingBegan {
++    if (self.onBeginEditing) self.onBeginEditing();
++}
++
++- (void)textViewDidBeginEditing:(UITextView *)textView {
++    if (self.onBeginEditing) self.onBeginEditing();
++}
++
+ - (void)textViewDidChange:(UITextView *)textView {
+     self.placeholderLabel.hidden = textView.text.length > 0;
+     if (self.onTextChanged) self.onTextChanged(textView.text ?: @"");
+@@ -363,12 +394,27 @@ static NSString *WKMiloNoteBlockText(id value) {
+         self.titleField.hidden = NO;
+         self.titleField.text = WKMiloNoteBlockText(block[@"text"]);
+         self.titleField.font = editable ? [UIFont systemFontOfSize:16.0f] : [UIFont boldSystemFontOfSize:20.0f];
++        self.titleField.textColor = WKMiloNoteColorFromHex(WKMiloNoteBlockText(block[@"color"])) ?: UIColor.darkTextColor;
+     } else if ([self.type isEqualToString:@"text"] || [self.type isEqualToString:@"remark"]) {
+         self.bodyView.hidden = NO;
+         self.bodyView.text = WKMiloNoteBlockText(block[@"text"]);
+         self.placeholderLabel.text = [self.type isEqualToString:@"remark"] ? @"请输入备注" : @"请输入文字";
+         self.placeholderLabel.hidden = self.bodyView.text.length > 0;
++        self.bodyView.textColor = WKMiloNoteColorFromHex(WKMiloNoteBlockText(block[@"color"])) ?: UIColor.darkTextColor;
+         self.cardView.backgroundColor = [self.type isEqualToString:@"remark"] ? [UIColor colorWithRed:240.0f/255.0f green:246.0f/255.0f blue:255.0f/255.0f alpha:1.0f] : UIColor.clearColor;
++    } else if ([self.type isEqualToString:@"link"]) {
++        // 超链接块：显示文字黄色，地址灰色，点击卡片可再次编辑
++        self.cardView.backgroundColor = [UIColor colorWithRed:255.0f/255.0f green:248.0f/255.0f blue:225.0f/255.0f alpha:1.0f];
++        self.locationIconView.hidden = NO;
++        self.locationIconView.image = WKMiloNoteEditorIcon(@"link");
++        self.locationIconView.tintColor = WKMiloNoteLinkColor();
++        self.locationNameLabel.hidden = NO;
++        self.locationAddressLabel.hidden = NO;
++        NSString *linkText = WKMiloNoteBlockText(block[@"text"]);
++        NSString *linkURL = WKMiloNoteBlockText(block[@"url"]);
++        self.locationNameLabel.text = linkText.length > 0 ? linkText : linkURL;
++        self.locationNameLabel.textColor = WKMiloNoteLinkColor();
++        self.locationAddressLabel.text = linkURL;
+     } else if ([self.type isEqualToString:@"image"] || [self.type isEqualToString:@"video"] || [self.type isEqualToString:@"showcase_video"]) {
+         self.mediaImageView.hidden = NO;
+         self.cardView.backgroundColor = self.mediaImageView.backgroundColor;
+@@ -390,7 +436,10 @@ static NSString *WKMiloNoteBlockText(id value) {
+     } else if ([self.type isEqualToString:@"location"]) {
+         self.cardView.backgroundColor = [UIColor colorWithRed:246.0f/255.0f green:247.0f/255.0f blue:249.0f/255.0f alpha:1.0f];
+         self.locationIconView.hidden = NO;
++        self.locationIconView.image = WKMiloNoteEditorIcon(@"mappin.circle.fill");
++        self.locationIconView.tintColor = WKMiloNoteYellowColor();
+         self.locationNameLabel.hidden = NO;
++        self.locationNameLabel.textColor = UIColor.darkTextColor;
+         self.locationAddressLabel.hidden = NO;
+         self.locationNameLabel.text = WKMiloNoteBlockText(block[@"name"]);
+         self.locationAddressLabel.text = WKMiloNoteBlockText(block[@"address"]);
+@@ -426,6 +475,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+     self.onPlay = nil;
+     self.onPreviewImage = nil;
+     self.onOpenLocation = nil;
++    self.onEditLink = nil;
++    self.onBeginEditing = nil;
+ }
+ 
+ @end
+@@ -633,6 +684,11 @@ static NSString *WKMiloNoteBlockText(id value) {
+ @property(nonatomic, strong) NSArray<NSArray<UIButton *> *> *toolPages;
+ @property(nonatomic, strong) UIButton *sortButton;
+ @property(nonatomic, strong) UIButton *previewButton;
++@property(nonatomic, strong) UIView *richTextColorBar;
++@property(nonatomic, copy) NSArray<NSString *> *richTextColors;
++@property(nonatomic, copy) NSArray<UIButton *> *richTextColorButtons;
++// 当前正在编辑的文字块下标，-1 表示没有
++@property(nonatomic, assign) NSInteger editingBlockIndex;
+ @property(nonatomic, assign) CGFloat keyboardOverlap;
+ @property(nonatomic, assign) BOOL uploading;
+ @property(nonatomic, assign) BOOL reorderMode;
+@@ -646,6 +702,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+     [super viewDidLoad];
+     self.view.backgroundColor = UIColor.whiteColor;
+     self.blocks = [NSMutableArray array];
++    self.editingBlockIndex = -1;
+     [self.view addSubview:self.navigationBar];
+     [self setupNavigationBar];
+     [self setupGroupHeader];
+@@ -762,8 +819,10 @@ static NSString *WKMiloNoteBlockText(id value) {
+             [self toolButtonWithTitle:@"标题" imageName:@"title" action:@selector(addTitleBlock)],
+             [self toolButtonWithTitle:@"文字" imageName:@"text" action:@selector(addTextBlock)],
+             [self toolButtonWithTitle:@"图片" imageName:@"image" action:@selector(addImage)],
++            [self toolButtonWithTitle:@"链接" imageName:@"link" action:@selector(addLinkBlock)],
+         ];
+         self.toolPages = @[firstPage];
++        [self setupRichTextColorBar];
+     } else {
+         firstPage = @[
+             [self toolButtonWithTitle:@"标题" imageName:@"title" action:@selector(addTitleBlock)],
+@@ -802,6 +861,76 @@ static NSString *WKMiloNoteBlockText(id value) {
+     [self.bottomToolbar addSubview:self.previewButton];
+ }
+ 
++// MILO_ADMIN_MSG(20261221)：富文本文字颜色，一排预设色块（黑/红/橙/蓝/绿/紫）
++- (void)setupRichTextColorBar {
++    self.richTextColors = @[@"#222222", @"#D32F2F", @"#FB8C00", @"#1E88E5", @"#2E7D32", @"#7B1FA2"];
++    self.richTextColorBar = [UIView new];
++    self.richTextColorBar.backgroundColor = [UIColor colorWithRed:246.0f/255.0f green:247.0f/255.0f blue:249.0f/255.0f alpha:1.0f];
++    self.richTextColorBar.layer.cornerRadius = 8.0f;
++    self.richTextColorBar.layer.masksToBounds = YES;
++    [self.bottomToolbar addSubview:self.richTextColorBar];
++    UILabel *titleLabel = [UILabel new];
++    titleLabel.text = @"文字颜色";
++    titleLabel.font = [UIFont systemFontOfSize:12.0f];
++    titleLabel.textColor = UIColor.grayColor;
++    titleLabel.tag = 9001;
++    [self.richTextColorBar addSubview:titleLabel];
++    NSMutableArray<UIButton *> *buttons = [NSMutableArray array];
++    for (NSUInteger index = 0; index < self.richTextColors.count; index++) {
++        UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
++        button.tag = (NSInteger)index;
++        button.backgroundColor = WKMiloNoteColorFromHex(self.richTextColors[index]);
++        button.layer.cornerRadius = 13.0f;
++        button.layer.borderWidth = 2.0f;
++        button.layer.borderColor = UIColor.whiteColor.CGColor;
++        [button addTarget:self action:@selector(applyRichTextColor:) forControlEvents:UIControlEventTouchUpInside];
++        [self.richTextColorBar addSubview:button];
++        [buttons addObject:button];
++    }
++    self.richTextColorButtons = buttons;
++    [self updateRichTextColorSelection];
++}
++
++- (void)updateRichTextColorSelection {
++    NSInteger index = [self richTextColorTargetIndex];
++    NSString *current = index >= 0 ? WKMiloNoteBlockText(self.blocks[index][@"color"]) : @"";
++    for (UIButton *button in self.richTextColorButtons) {
++        NSString *hex = (button.tag >= 0 && button.tag < (NSInteger)self.richTextColors.count) ? self.richTextColors[button.tag] : @"";
++        BOOL selected = hex.length > 0 && [hex caseInsensitiveCompare:current] == NSOrderedSame;
++        button.layer.borderColor = (selected ? WKMiloNoteBlueColor() : UIColor.whiteColor).CGColor;
++        button.alpha = (current.length == 0 || selected) ? 1.0f : 0.75f;
++    }
++}
++
++// 颜色作用对象：优先当前编辑的文字块，否则取最后一个文字块
++- (NSInteger)richTextColorTargetIndex {
++    if (self.editingBlockIndex >= 0 && self.editingBlockIndex < (NSInteger)self.blocks.count) {
++        if ([self isColorableBlock:self.blocks[self.editingBlockIndex]]) return self.editingBlockIndex;
++    }
++    for (NSInteger index = (NSInteger)self.blocks.count-1; index >= 0; index--) {
++        if ([self isColorableBlock:self.blocks[index]]) return index;
++    }
++    return -1;
++}
++
++- (BOOL)isColorableBlock:(NSDictionary *)block {
++    NSString *type = WKMiloNoteBlockText(block[@"type"]);
++    return [type isEqualToString:@"text"] || [type isEqualToString:@"remark"] || [type isEqualToString:@"title"];
++}
++
++- (void)applyRichTextColor:(UIButton *)sender {
++    if (self.previewMode) return;
++    if (sender.tag < 0 || sender.tag >= (NSInteger)self.richTextColors.count) return;
++    NSInteger index = [self richTextColorTargetIndex];
++    if (index < 0) {
++        [self.view showMsg:@"请先在文字块里点一下光标"];
++        return;
++    }
++    self.blocks[index][@"color"] = self.richTextColors[sender.tag];
++    [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:index inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
++    [self updateRichTextColorSelection];
++}
++
+ - (void)viewDidLayoutSubviews {
+     [super viewDidLayoutSubviews];
+     CGFloat width = self.view.bounds.size.width;
+@@ -812,7 +941,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+     self.separatorView.frame = CGRectMake(0.0f, top+52.0f, width, 0.5f);
+     CGFloat bottom = self.view.bounds.size.height-self.view.safeAreaInsets.bottom;
+     if (!self.previewMode) {
+-        CGFloat toolbarHeight = 126.0f;
++        // 富文本模式多一排颜色块，工具栏相应加高
++        CGFloat toolbarHeight = self.richTextMode ? 168.0f : 126.0f;
+         CGFloat overlap = self.keyboardOverlap > 0.0f ? self.keyboardOverlap : self.view.safeAreaInsets.bottom;
+         CGFloat toolbarTop = self.view.bounds.size.height-overlap-toolbarHeight;
+         self.bottomToolbar.frame = CGRectMake(0.0f, toolbarTop, width, toolbarHeight+(self.keyboardOverlap > 0.0f ? 0.0f : self.view.safeAreaInsets.bottom));
+@@ -825,8 +955,22 @@ static NSString *WKMiloNoteBlockText(id value) {
+                 page[index].frame = CGRectMake(pageIndex*width+index*itemWidth, 3.0f, itemWidth, 62.0f);
+             }
+         }
+-        self.sortButton.frame = CGRectMake(18.0f, 73.0f, width/2.0f-24.0f, 52.0f);
+-        self.previewButton.frame = CGRectMake(width/2.0f+6.0f, 73.0f, width/2.0f-24.0f, 52.0f);
++        CGFloat actionTop = 73.0f;
++        if (self.richTextMode) {
++            self.richTextColorBar.frame = CGRectMake(12.0f, 72.0f, MAX(0.0f, width-24.0f), 40.0f);
++            UILabel *titleLabel = (UILabel *)[self.richTextColorBar viewWithTag:9001];
++            titleLabel.frame = CGRectMake(10.0f, 0.0f, 52.0f, 40.0f);
++            CGFloat swatchSize = 26.0f;
++            CGFloat swatchX = 66.0f;
++            CGFloat swatchGap = 10.0f;
++            for (UIButton *button in self.richTextColorButtons) {
++                button.frame = CGRectMake(swatchX, (40.0f-swatchSize)/2.0f, swatchSize, swatchSize);
++                swatchX += swatchSize+swatchGap;
++            }
++            actionTop = 116.0f;
++        }
++        self.sortButton.frame = CGRectMake(18.0f, actionTop, width/2.0f-24.0f, 52.0f);
++        self.previewButton.frame = CGRectMake(width/2.0f+6.0f, actionTop, width/2.0f-24.0f, 52.0f);
+         bottom = toolbarTop;
+     }
+     CGFloat contentTop = self.richTextMode ? top : top+52.5f;
+@@ -897,6 +1041,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+     }
+     [self updateGroupButton];
+     [self.tableView reloadData];
++    [self updateRichTextColorSelection];
+ }
+ 
+ - (void)updateGroupButton {
+@@ -953,6 +1098,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+             if (WKMiloNoteBlockText(block[@"path"]).length > 0 || WKMiloNoteBlockText(block[@"url"]).length > 0) return YES;
+         } else if ([type isEqualToString:@"location"]) {
+             if (WKMiloNoteBlockText(block[@"name"]).length > 0 || WKMiloNoteBlockText(block[@"address"]).length > 0) return YES;
++        } else if ([type isEqualToString:@"link"]) {
++            if (WKMiloNoteBlockText(block[@"url"]).length > 0 || WKMiloNoteBlockText(block[@"text"]).length > 0) return YES;
+         }
+     }
+     return NO;
+@@ -1020,6 +1167,60 @@ static NSString *WKMiloNoteBlockText(id value) {
+     [self insertBlock:@{@"type":@"remark", @"text":@""} focus:YES];
+ }
+ 
++#pragma mark - 超链接
++
++// MILO_ADMIN_MSG(20261221)：插入超链接块（显示文字 + URL），按 blocks 顺序发送为 items[].type=link
++- (void)addLinkBlock {
++    [self presentLinkEditorForBlockIndex:-1];
++}
++
++- (void)presentLinkEditorForBlockIndex:(NSInteger)blockIndex {
++    if (self.previewMode) return;
++    NSDictionary *existing = (blockIndex >= 0 && blockIndex < (NSInteger)self.blocks.count) ? self.blocks[blockIndex] : nil;
++    UIAlertController *alert = [UIAlertController alertControllerWithTitle:(existing ? @"编辑超链接" : @"插入超链接")
++                                                                  message:@"显示文字用黄色展示，点击打开链接"
++                                                           preferredStyle:UIAlertControllerStyleAlert];
++    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
++        textField.placeholder = @"显示文字";
++        textField.text = existing ? WKMiloNoteBlockText(existing[@"text"]) : @"";
++    }];
++    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
++        textField.placeholder = @"链接地址（https://…）";
++        textField.text = existing ? WKMiloNoteBlockText(existing[@"url"]) : @"";
++        textField.keyboardType = UIKeyboardTypeURL;
++        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
++        textField.autocorrectionType = UITextAutocorrectionTypeNo;
++    }];
++    __weak typeof(self) weakSelf = self;
++    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
++    [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
++        NSString *text = alert.textFields.firstObject.text ?: @"";
++        NSString *url = alert.textFields.lastObject.text ?: @"";
++        [weakSelf commitLinkBlockAtIndex:blockIndex text:text url:url];
++    }]];
++    [self presentViewController:alert animated:YES completion:nil];
++}
++
++- (void)commitLinkBlockAtIndex:(NSInteger)blockIndex text:(NSString *)text url:(NSString *)url {
++    NSString *display = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    NSString *address = [url stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    if (address.length == 0) {
++        [self.view showMsg:@"链接地址不能为空"];
++        return;
++    }
++    if (display.length == 0) display = address;
++    NSMutableDictionary *block = [NSMutableDictionary dictionary];
++    block[@"type"] = @"link";
++    block[@"text"] = display;
++    block[@"url"] = address;
++    if (blockIndex >= 0 && blockIndex < (NSInteger)self.blocks.count) {
++        self.blocks[blockIndex] = block;
++        [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:blockIndex inSection:0]] withRowAnimation:UITableViewRowAnimationAutomatic];
++        return;
++    }
++    [self insertBlock:block focus:NO];
++}
++
+ - (void)addImage {
+     self.pendingVideoType = nil;
+     [self presentMediaPickerWithMovie:NO];
+@@ -1433,6 +1634,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+     CGFloat width = MAX(80.0f, self.view.bounds.size.width-32.0f);
+     if ([type isEqualToString:@"title"]) return self.previewMode ? 68.0f : 68.0f;
+     if ([type isEqualToString:@"location"]) return 88.0f;
++    if ([type isEqualToString:@"link"]) return 88.0f;
+     if ([type isEqualToString:@"showcase_video"]) return MIN(430.0f, MAX(280.0f, width*0.95f))+12.0f;
+     if ([type isEqualToString:@"video"]) return 230.0f;
+     if ([type isEqualToString:@"image"]) {
+@@ -1464,7 +1666,9 @@ static NSString *WKMiloNoteBlockText(id value) {
+         NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
+         if (!path || path.row >= weakSelf.blocks.count) return;
+         [weakSelf.blocks removeObjectAtIndex:path.row];
++        weakSelf.editingBlockIndex = -1;
+         [weakSelf.tableView deleteRowsAtIndexPaths:@[path] withRowAnimation:UITableViewRowAnimationAutomatic];
++        [weakSelf updateRichTextColorSelection];
+     };
+     cell.onPreviewImage = ^{
+         NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
+@@ -1480,6 +1684,17 @@ static NSString *WKMiloNoteBlockText(id value) {
+         NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
+         if (path && path.row < weakSelf.blocks.count) [weakSelf openLocationBlock:weakSelf.blocks[path.row]];
+     };
++    cell.onEditLink = ^{
++        NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
++        if (path && path.row < weakSelf.blocks.count) [weakSelf presentLinkEditorForBlockIndex:path.row];
++    };
++    cell.onBeginEditing = ^{
++        NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
++        if (path && path.row < weakSelf.blocks.count) {
++            weakSelf.editingBlockIndex = path.row;
++            [weakSelf updateRichTextColorSelection];
++        }
++    };
+     return cell;
+ }
+ 
+@@ -1545,6 +1760,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+     NSMutableDictionary *block = self.blocks[sourceIndexPath.row];
+     [self.blocks removeObjectAtIndex:sourceIndexPath.row];
+     [self.blocks insertObject:block atIndex:destinationIndexPath.row];
++    self.editingBlockIndex = -1;
++    [self updateRichTextColorSelection];
+ }
+ 
+ @end
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
+index 6d5997c..5c91b67 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteUtil.m
+@@ -1327,7 +1327,7 @@ static NSInteger WKMiloNoteHTTPStatus(NSError *error) {
+     NSMutableArray<NSString *> *images = [NSMutableArray array];
+     NSMutableString *text = [NSMutableString string];
+     NSString *blockRemark = [remark isKindOfClass:NSString.class] ? remark : @"";
+-    NSSet<NSString *> *supportedTypes = [NSSet setWithArray:@[@"title", @"text", @"image", @"video", @"showcase_video", @"location", @"remark"]];
++    NSSet<NSString *> *supportedTypes = [NSSet setWithArray:@[@"title", @"text", @"image", @"video", @"showcase_video", @"location", @"remark", @"link"]];
+ 
+     for (id item in blocks) {
+         if (![item isKindOfClass:NSDictionary.class]) {
+@@ -1376,6 +1376,16 @@ static NSInteger WKMiloNoteHTTPStatus(NSError *error) {
+             [text appendString:[type isEqualToString:@"showcase_video"] ? @"[展示视频]\n" : @"[视频]\n"];
+             continue;
+         }
++        if ([type isEqualToString:@"link"]) {
++            // 超链接块：兜底纯文本只放显示文字，链接地址随 blocks 保留
++            NSString *display = [source[@"text"] isKindOfClass:NSString.class] ? source[@"text"] : @"";
++            NSString *address = [source[@"url"] isKindOfClass:NSString.class] ? source[@"url"] : @"";
++            if (display.length == 0) display = address;
++            if (display.length > 0) {
++                [text appendFormat:@"%@\n", display];
++            }
++            continue;
++        }
+         NSString *value = [source[@"text"] isKindOfClass:NSString.class] ? source[@"text"] : @"";
+         if (value.length > 0) {
+             if ([type isEqualToString:@"title"]) {
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Share/WKMiloShareManager.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Share/WKMiloShareManager.h
 index 08984d1..40fe201 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Share/WKMiloShareManager.h
@@ -961,7 +1401,7 @@ index b3655a4..d0c36cd 100644
      NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
      for (NSDictionary *item in [UIPasteboard generalPasteboard].items) {
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
-index d1efddf..f041a29 100644
+index d1efddf..bd23202 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/WKApp.m
 @@ -38,6 +38,9 @@
@@ -983,7 +1423,7 @@ index d1efddf..f041a29 100644
      // 历史消息分割线
      [self.messageRegitry registerCellClass:[WKHistorySplitTipCell class] forMessageContentClass:[WKHistorySplitTipContent class]];
      [self.messageRegitry registerCellClass:[WKEndToEndEncryptHitCell class] forMessageContentClass:[WKEndToEndEncryptHitContent class]]; // 端对端加密提示
-@@ -1385,6 +1390,39 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+@@ -1385,6 +1390,43 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
          }];
      } category:WKPOINT_CATEGORY_MESSAGE_LONGMENUS sort:5000];
      
@@ -1008,6 +1448,10 @@ index d1efddf..f041a29 100644
 +        if(message.status != WK_MESSAGE_SUCCESS || message.messageId == 0) {
 +            return nil;
 +        }
++        // MILO_ADMIN_MSG(20261221)：系统提示消息（1000..1023）不提供删除项
++        if([WKMiloAdminMsg isSystemTipMessage:message]) {
++            return nil;
++        }
 +        if(![WKMiloAdminMsg isTargetChannel:message.channel]) {
 +            return nil;
 +        }
@@ -1023,6 +1467,17 @@ index d1efddf..f041a29 100644
      // 转发
      [[WKApp shared] addMessageAllowForward:WK_TEXT];
      [[WKApp shared] addMessageAllowForward:WK_IMAGE];
+@@ -1423,6 +1465,10 @@ static  UIBackgroundTaskIdentifier _bgTaskToken;
+     // 删除
+     [self setMethod:WKPOINT_LONGMENUS_DELETE handler:^id _Nullable(id  _Nonnull param) {
+         WKMessageModel *message = param[@"message"];
++        // MILO_ADMIN_MSG(20261221)：系统提示消息（1000..1023）不提供删除项
++        if([WKMiloAdminMsg isSystemTipMessage:message]) {
++            return nil;
++        }
+         UIImage *icon = [GenerateImageUtils generateTintedImgWithImage:[weakSelf imageName:@"Conversation/ContextMenu/Delete"] color:weakSelf.config.contextMenu.primaryColor backgroundColor:nil];
+         return [WKMessageLongMenusItem initWithTitle:LLangW(@"删除",weakSelf) icon:icon onTap:^(id<WKConversationContext> context){
+             [[WKMessageManager shared] deleteMessages:@[message]];
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/WKConstant.h b/Modules/WuKongBase/WuKongBase/Classes/WKConstant.h
 index 6a091d0..51f0385 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/WKConstant.h
