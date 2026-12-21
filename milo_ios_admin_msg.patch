@@ -1422,16 +1422,17 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..f135765
+index 0000000..b1c853d
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,412 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
 +#import "WuKongBase.h"
 +
 +#import <SDWebImage/SDWebImage.h>
++#import <WuKongBase/WuKongBase-Swift.h>
 +
 +static const CGFloat WKMiloRichItemsWidth = 240.0f;
 +static const CGFloat WKMiloRichItemsImageHeight = 132.0f;
