@@ -557,27 +557,468 @@ index ed72625..b015c3e 100644
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
-index c47f558..907df82 100644
+index c47f558..0a8fe6a 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
-@@ -154,7 +154,7 @@
-         }
-         __weak typeof(self) weakSelf = self;
-         
+@@ -1,270 +1,515 @@
+-//
+-//  WKImageBrowser.m
+-//  WuKongBase
+-//
+-//  Created by tt on 2022/4/8.
+-//
+-
+-#import "WKImageBrowser.h"
+-#import "WKActionSheetView2.h"
+-#import <WuKongIMSDK/WuKongIMSDK.h>
+-#import "WKZXingWrapper.h"
+-#import "WuKongBase.h"
+-#import "WKScanVC.h"
+-#import "WKMessageActionManager.h"
+-#import "WKPermissionShowAlertView.h"
+-#import "WKVideoData.h"
+-#import <ZLImageEditor/ZLImageEditor-Swift.h>
+-#import <WuKongBase/WuKongBase-Swift.h>
+-@import ZLImageEditor;
+-
+-@interface WKImageBrowser ()<YBImageBrowserDelegate,WKCMDManagerDelegate,WKChatManagerDelegate>
+-
+-@property(nonatomic,strong) NSArray<WKScanHandler*> *handlers;
+-
+-@property(nonatomic,strong) RadialStatusNode *flameNode; // 阅后即焚的动画
+-
+-@property(nonatomic,strong) WKMessageModel *currentMessageModel;
+-
+-@end
+-
+-@implementation WKImageBrowser
+-
+-- (instancetype)init
+-{
+-    self = [super init];
+-    if (self) {
+-        self.delegate = self;
+-        // 获取所有处理扫一扫的处理者
+-       self.handlers =  [[WKApp shared] invokes:WKPOINT_CATEGORY_SCAN_HANDLER param:nil];
+-        [self addDelegates];
+-    }
+-    return self;
+-}
+-
+-
+--(void) addDelegates {
+-    [[WKSDK shared].cmdManager addDelegate:self];
+-    [[WKSDK shared].chatManager addDelegate:self];
+-}
+-
+--(void) removeDelegates {
+-    [[WKSDK shared].cmdManager removeDelegate:self];
+-    [[WKSDK shared].chatManager removeDelegate:self];
+-}
+-
+-- (void)dealloc {
+-    [self removeDelegates];
+-    if(self.onDealloc) {
+-        self.onDealloc();
+-    }
+-}
+-
+-- (void)showToView:(UIView *)view {
+-    [super showToView:view];
+-    
+-    YBIBImageData *imageData = (YBIBImageData*)self.currentData;
+-    WKMessageModel *message;
+-    if( imageData.extraData) {
+-        message =  imageData.extraData[@"message"];
+-        self.currentMessageModel = message;
+-    }
+-    if(self.currentMessageModel && self.currentMessageModel.content.flame) { // 阅后即焚的消息长安无效
+-        [self addSubview:self.flameNode.view];
+-        CGFloat safeTop = UIApplication.sharedApplication.keyWindow.safeAreaInsets.top;
+-        self.flameNode.view.lim_top = safeTop + self.flameNode.view.lim_height + 20.0f;
+-        self.flameNode.view.lim_left = self.lim_width - self.flameNode.view.lim_width - 20.0f;
+-        [self startFlameIfNeed:self.currentMessageModel.message];
+-       
+-    
+-    }
+-}
+-
+--(void) startFlameIfNeed:(WKMessage*)message {
+-    if(!message.content.flame ) {
+-        return;
+-    }
+-    
+-    if(message.viewed) {
+-        [self startFlame:message.content.flameSecond remainderFlame:[self remainderFlame:message] keep:false finished:^{
+-            
+-        }];
+-    }else {
+-        [self startFlame:message.content.flameSecond remainderFlame:100000 keep:true finished:^{
+-            
+-        }];
+-    }
+-    
+-}
+-
+-// 阅后即焚开始销毁
+--(void) startFlame:(NSInteger)flameSecond remainderFlame:(NSInteger)remainderFlame keep:(BOOL)keep finished:(void(^)(void))finished{
+-    UIImage *secretIcon = [WKApp.shared loadImage:@"Conversation/Messages/SecretMediaIcon" moduleID:@"WuKongBase"];
+-    UIImage *flameIcon =  [WKGenerateImageUtils generateTintedImgWithImage:secretIcon color:[UIColor whiteColor] backgroundColor:nil];
+-     CGFloat factor = 0.4f;
+-     flameIcon = [GenerateImageUtils generateImg:CGSizeMake(flameIcon.size.width*factor, flameIcon.size.height*factor) contextGenerator:^(CGSize size, CGContextRef contextRef) {
+-         CGContextClearRect(contextRef, CGRectMake(0.0f, 0.0f, size.width, size.height));
+-         CGContextDrawImage(contextRef, CGRectMake(0.0f, 0.0f, size.width, size.height), flameIcon.CGImage);
+-     } opaque:NO];
+-    BOOL sparks = !keep;
+-    
+-   CGFloat beginTime = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970 - (flameSecond - remainderFlame);
+-    CGFloat timeout = remainderFlame+(flameSecond - remainderFlame);
+-    
+-    if(flameSecond<=0 || keep) {
+-        beginTime = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970;
+-        timeout = remainderFlame;
+-    }
+-    
+-    [self.flameNode transitionToStateWithIcon:flameIcon beginTime: beginTime timeout:timeout animated:YES synchronous:false sparks:sparks finished:^{
+-    }];
+-}
+-
+--(NSInteger) remainderFlame:(WKMessage*)message {
+-    NSInteger viewedAt = message.viewedAt;
+-    if(viewedAt>0) {
+-       NSInteger flameSecond =  message.content.flameSecond -  ([[NSDate date] timeIntervalSince1970] -viewedAt);
+-        return flameSecond;
+-    }
+-    return 0;
+-}
+-
+-
+-- (RadialStatusNode *)flameNode {
+-    if(!_flameNode) {
+-        // 阅后即焚
+-        _flameNode = [[RadialStatusNode alloc] initWithBackgroundNodeColor:[UIColor colorWithWhite:0.0f alpha:0.5f] enableBlur:false];
+-        _flameNode.view.lim_size = CGSizeMake(20.0f, 20.0f);
+-    }
+-    return _flameNode;
+-}
+-
+-- (void)yb_imageBrowser:(YBImageBrowser *)imageBrowser respondsToLongPressWithData:(id<YBIBDataProtocol>)data {
+-    if([data isKindOfClass:[YBIBImageData class]]) {
+-        YBIBImageData *imageData = (YBIBImageData*)data;
+-        if(!imageData.originImage) {
+-            return;
+-        }
+-        WKMessageModel *message;
+-        if( imageData.extraData) {
+-            message =  imageData.extraData[@"message"];
+-        }
+-        if(message && message.content.flame) { // 阅后即焚的消息长安无效
+-            return;
+-        }
+-        __weak typeof(self) weakSelf = self;
+-        
 -        [WKZXingWrapper recognizeImage:imageData.originImage block:^(ZXBarcodeFormat barcodeFormat, NSString *str) {
-+        [WKZXingWrapper recognizeImages:imageData.originImage block:^(NSArray<NSString *> *results) {
-             WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:nil];
-             if(message) {
-                 [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"转发",weakSelf) onClick:^{
-@@ -183,10 +183,16 @@
-                 [imageData yb_saveToPhotoAlbum];
-                 
-             }]];
+-            WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:nil];
+-            if(message) {
+-                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"转发",weakSelf) onClick:^{
+-                    [weakSelf hide];
+-                    [[WKMessageActionManager shared] forwardMessages:@[message.message]];
+-                }]];
+-                
+-                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"编辑",weakSelf) onClick:^{
+-                    [weakSelf hide];
+-                    [weakSelf handleEdit:imageData.originImage];
+-                }]];
+-                
+-                WKMessageLongMenusItem *favoriteLongMenusItem = [WKApp.shared invoke:WKPOINT_LONGMENUS_FAVORITE param:@{
+-                    @"message":message,
+-                }];
+-                if(favoriteLongMenusItem) {
+-                    [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"收藏",weakSelf) onClick:^{
+-                        favoriteLongMenusItem.onTap(weakSelf.conversationContext);
+-                        [weakSelf hide];
+-                    }]];
+-                }
+-               
+-            }
+-            [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"保存到相册",weakSelf) onClick:^{
+-                [weakSelf hide];
+-                [imageData yb_saveToPhotoAlbum];
+-                
+-            }]];
 -            if(str) {
-+            if(results.count == 1) {
-                 [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"识别图中二维码",weakSelf) onClick:^{
-                     [weakSelf hide];
+-                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"识别图中二维码",weakSelf) onClick:^{
+-                    [weakSelf hide];
 -                    [weakSelf handleQRCode:str img:imageData.originImage];
+-                }]];
+-            }
+-            [sheetView show];
+-        }];
+-    }
+-}
+-
+--(void) handleEdit:(UIImage*)img {
+-   
+-    [ZLEditImageViewController showEditImageVCWithParentVC:[WKNavigationManager shared].topViewController animate:YES image:img editModel:nil completion:^(UIImage * editImg, ZLEditImageModel * m) {
+-        if(self.onEditFinish) {
+-            self.onEditFinish(editImg);
+-        }
+-    }];
+-}
+-
+--(void) handleQRCode:(NSString*)content img:(UIImage*)img {
+-    LBXScanResult *scanResult = [[LBXScanResult alloc] initWithScanString:content imgScan:img barCodeType:AVMetadataObjectTypeQRCode];
+-    [WKScanVC handleScanResult:scanResult handlers:self.handlers];
+-}
+-
+-
+-//保存相片的回调方法
+-- (void)image:(UIImage*)image
+-    didFinishSavingWithError:(NSError*)error
+-                 contextInfo:(void*)contextInfo {
+-    
+-    UIView *topView = [WKNavigationManager shared].topViewController.view;
+-    if (!error) {
+-        [topView showHUDWithHide:LLang(@"保存成功！")];
+-
+-    }
+-}
+-
+-- (void)show {
+-    [super showToView:[WKNavigationManager shared].topViewController.view];
+-}
+-
+-#pragma mark -- WKCMDManagerDelegate
+-
+-- (void)cmdManager:(WKCMDManager *)manager onCMD:(WKCMDModel *)model {
+-    WKMessageModel *messageModel;
+-    if([self.currentData isKindOfClass:[YBIBImageData class]]||[self.currentData isKindOfClass:[WKVideoData class]]) {
+-        YBIBImageData *imageData = (YBIBImageData*)self.currentData;
+-        if(imageData.extraData && imageData.extraData[@"message"] && [imageData.extraData[@"message"] isKindOfClass:[WKMessageModel class]]) {
+-            messageModel = imageData.extraData[@"message"];
+-        }
+-    }
+-    
+-    if(!messageModel) {
+-        return;
+-    }
+-    
+-    NSString *cmd = model.cmd;
+-    
+-    if([cmd isEqualToString:WKCMDMessageRevoke]) {
+-        NSDictionary *param =  model.param;
+-        NSString *messageIDStr;
+-        uint64_t messageId = 0;
+-        if(param[@"message_id"]) {
+-            messageIDStr = param[@"message_id"];
+-        }
+-        if(messageIDStr) {
+-            NSDecimalNumber* formatter = [[NSDecimalNumber alloc] initWithString:messageIDStr]; // 这里需要用 NSDecimalNumber不要用NSNumberFormat NSNumberFormat数字太大会转换不正确
+-            messageId =  [formatter unsignedLongLongValue];
+-            if(messageId == messageModel.messageId) {
+-                [self hide];
+-            }
+-        }
+-    }
+-}
+-
+-
+-- (void)onMessageUpdate:(WKMessage *)message left:(NSInteger)left {
+-    if(self.currentMessageModel && [message.clientMsgNo isEqualToString:self.currentMessageModel.clientMsgNo]) {
+-        self.currentMessageModel.message = message;
+-        [self startFlameIfNeed:message];
+-    }
+-}
+-
+-@end
++//
++//  WKImageBrowser.m
++//  WuKongBase
++//
++//  Created by tt on 2022/4/8.
++//
++
++#import "WKImageBrowser.h"
++#import "WKActionSheetView2.h"
++#import <WuKongIMSDK/WuKongIMSDK.h>
++#import "WKZXingWrapper.h"
++#import "WuKongBase.h"
++#import "WKScanVC.h"
++#import "WKMessageActionManager.h"
++#import "WKPermissionShowAlertView.h"
++#import "WKVideoData.h"
++#import <ZLImageEditor/ZLImageEditor-Swift.h>
++#import <WuKongBase/WuKongBase-Swift.h>
++@import ZLImageEditor;
++
++@interface WKImageBrowser ()<YBImageBrowserDelegate,WKCMDManagerDelegate,WKChatManagerDelegate>
++
++@property(nonatomic,strong) NSArray<WKScanHandler*> *handlers;
++
++@property(nonatomic,strong) RadialStatusNode *flameNode; // 阅后即焚的动画
++
++@property(nonatomic,strong) WKMessageModel *currentMessageModel;
++
++@end
++
++@implementation WKImageBrowser
++
++- (instancetype)init
++{
++    self = [super init];
++    if (self) {
++        self.delegate = self;
++        // 获取所有处理扫一扫的处理者
++       self.handlers =  [[WKApp shared] invokes:WKPOINT_CATEGORY_SCAN_HANDLER param:nil];
++        [self addDelegates];
++    }
++    return self;
++}
++
++
++-(void) addDelegates {
++    [[WKSDK shared].cmdManager addDelegate:self];
++    [[WKSDK shared].chatManager addDelegate:self];
++}
++
++-(void) removeDelegates {
++    [[WKSDK shared].cmdManager removeDelegate:self];
++    [[WKSDK shared].chatManager removeDelegate:self];
++}
++
++- (void)dealloc {
++    [self removeDelegates];
++    if(self.onDealloc) {
++        self.onDealloc();
++    }
++}
++
++- (void)showToView:(UIView *)view {
++    [super showToView:view];
++    
++    YBIBImageData *imageData = (YBIBImageData*)self.currentData;
++    WKMessageModel *message;
++    if( imageData.extraData) {
++        message =  imageData.extraData[@"message"];
++        self.currentMessageModel = message;
++    }
++    if(self.currentMessageModel && self.currentMessageModel.content.flame) { // 阅后即焚的消息长安无效
++        [self addSubview:self.flameNode.view];
++        CGFloat safeTop = UIApplication.sharedApplication.keyWindow.safeAreaInsets.top;
++        self.flameNode.view.lim_top = safeTop + self.flameNode.view.lim_height + 20.0f;
++        self.flameNode.view.lim_left = self.lim_width - self.flameNode.view.lim_width - 20.0f;
++        [self startFlameIfNeed:self.currentMessageModel.message];
++       
++    
++    }
++}
++
++-(void) startFlameIfNeed:(WKMessage*)message {
++    if(!message.content.flame ) {
++        return;
++    }
++    
++    if(message.viewed) {
++        [self startFlame:message.content.flameSecond remainderFlame:[self remainderFlame:message] keep:false finished:^{
++            
++        }];
++    }else {
++        [self startFlame:message.content.flameSecond remainderFlame:100000 keep:true finished:^{
++            
++        }];
++    }
++    
++}
++
++// 阅后即焚开始销毁
++-(void) startFlame:(NSInteger)flameSecond remainderFlame:(NSInteger)remainderFlame keep:(BOOL)keep finished:(void(^)(void))finished{
++    UIImage *secretIcon = [WKApp.shared loadImage:@"Conversation/Messages/SecretMediaIcon" moduleID:@"WuKongBase"];
++    UIImage *flameIcon =  [WKGenerateImageUtils generateTintedImgWithImage:secretIcon color:[UIColor whiteColor] backgroundColor:nil];
++     CGFloat factor = 0.4f;
++     flameIcon = [GenerateImageUtils generateImg:CGSizeMake(flameIcon.size.width*factor, flameIcon.size.height*factor) contextGenerator:^(CGSize size, CGContextRef contextRef) {
++         CGContextClearRect(contextRef, CGRectMake(0.0f, 0.0f, size.width, size.height));
++         CGContextDrawImage(contextRef, CGRectMake(0.0f, 0.0f, size.width, size.height), flameIcon.CGImage);
++     } opaque:NO];
++    BOOL sparks = !keep;
++    
++   CGFloat beginTime = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970 - (flameSecond - remainderFlame);
++    CGFloat timeout = remainderFlame+(flameSecond - remainderFlame);
++    
++    if(flameSecond<=0 || keep) {
++        beginTime = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970;
++        timeout = remainderFlame;
++    }
++    
++    [self.flameNode transitionToStateWithIcon:flameIcon beginTime: beginTime timeout:timeout animated:YES synchronous:false sparks:sparks finished:^{
++    }];
++}
++
++-(NSInteger) remainderFlame:(WKMessage*)message {
++    NSInteger viewedAt = message.viewedAt;
++    if(viewedAt>0) {
++       NSInteger flameSecond =  message.content.flameSecond -  ([[NSDate date] timeIntervalSince1970] -viewedAt);
++        return flameSecond;
++    }
++    return 0;
++}
++
++
++- (RadialStatusNode *)flameNode {
++    if(!_flameNode) {
++        // 阅后即焚
++        _flameNode = [[RadialStatusNode alloc] initWithBackgroundNodeColor:[UIColor colorWithWhite:0.0f alpha:0.5f] enableBlur:false];
++        _flameNode.view.lim_size = CGSizeMake(20.0f, 20.0f);
++    }
++    return _flameNode;
++}
++
++- (void)yb_imageBrowser:(YBImageBrowser *)imageBrowser respondsToLongPressWithData:(id<YBIBDataProtocol>)data {
++    if([data isKindOfClass:[YBIBImageData class]]) {
++        YBIBImageData *imageData = (YBIBImageData*)data;
++        if(!imageData.originImage) {
++            return;
++        }
++        WKMessageModel *message;
++        if( imageData.extraData) {
++            message =  imageData.extraData[@"message"];
++        }
++        if(message && message.content.flame) { // 阅后即焚的消息长安无效
++            return;
++        }
++        __weak typeof(self) weakSelf = self;
++        
++        [WKZXingWrapper recognizeImages:imageData.originImage block:^(NSArray<NSString *> *results) {
++            WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:nil];
++            if(message) {
++                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"转发",weakSelf) onClick:^{
++                    [weakSelf hide];
++                    [[WKMessageActionManager shared] forwardMessages:@[message.message]];
++                }]];
++                
++                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"编辑",weakSelf) onClick:^{
++                    [weakSelf hide];
++                    [weakSelf handleEdit:imageData.originImage];
++                }]];
++                
++                WKMessageLongMenusItem *favoriteLongMenusItem = [WKApp.shared invoke:WKPOINT_LONGMENUS_FAVORITE param:@{
++                    @"message":message,
++                }];
++                if(favoriteLongMenusItem) {
++                    [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"收藏",weakSelf) onClick:^{
++                        favoriteLongMenusItem.onTap(weakSelf.conversationContext);
++                        [weakSelf hide];
++                    }]];
++                }
++               
++            }
++            [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"保存到相册",weakSelf) onClick:^{
++                [weakSelf hide];
++                [imageData yb_saveToPhotoAlbum];
++                
++            }]];
++            if(results.count == 1) {
++                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"识别图中二维码",weakSelf) onClick:^{
++                    [weakSelf hide];
 +                    [weakSelf handleQRCode:results.firstObject img:imageData.originImage];
 +                }]];
 +            }else if(results.count > 1) {
@@ -585,13 +1026,27 @@ index c47f558..907df82 100644
 +                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:[NSString stringWithFormat:LLangW(@"识别图中二维码（%lu个）",weakSelf),(unsigned long)results.count] onClick:^{
 +                    [weakSelf hide];
 +                    [weakSelf showQRCodeSelectList:results image:imageData.originImage];
-                 }]];
-             }
-             [sheetView show];
-@@ -208,6 +214,237 @@
-     [WKScanVC handleScanResult:scanResult handlers:self.handlers];
- }
- 
++                }]];
++            }
++            [sheetView show];
++        }];
++    }
++}
++
++-(void) handleEdit:(UIImage*)img {
++   
++    [ZLEditImageViewController showEditImageVCWithParentVC:[WKNavigationManager shared].topViewController animate:YES image:img editModel:nil completion:^(UIImage * editImg, ZLEditImageModel * m) {
++        if(self.onEditFinish) {
++            self.onEditFinish(editImg);
++        }
++    }];
++}
++
++-(void) handleQRCode:(NSString*)content img:(UIImage*)img {
++    LBXScanResult *scanResult = [[LBXScanResult alloc] initWithScanString:content imgScan:img barCodeType:AVMetadataObjectTypeQRCode];
++    [WKScanVC handleScanResult:scanResult handlers:self.handlers];
++}
++
 +// 一张图里有多个二维码：每行只显示「序号 + 群名称」（不显示链接），点任意一行直接进群
 +-(void) showQRCodeSelectList:(NSArray<NSString*>*)results image:(UIImage*)image {
 +    if(results.count == 0) {
@@ -602,10 +1057,11 @@ index c47f558..907df82 100644
 +    // MILO_ADMIN_MSG(20261222)：改回普通按钮行（WKActionSheetButtonItem2，UIButton 点击最稳），
 +    // 副标题行（SubtitleItem）在真机上点不动，弃用；同时按反馈不再在弹窗里展示二维码链接
 +    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:LLangW(@"选择要打开的群二维码",weakSelf) cancel:LLangW(@"取消",weakSelf)];
++    NSArray<WKScanHandler *> *handlers = [self.handlers isKindOfClass:NSArray.class] ? [self.handlers copy] : @[];
 +    NSInteger index = 0;
 +    for(NSString *content in results) {
 +        index++;
-+        NSString *groupName = [weakSelf qrcodeGroupName:content];
++        NSString *groupName = [WKImageBrowser qrcodeGroupName:content];
 +        NSString *title = nil;
 +        if(groupName.length > 0) {
 +            title = [NSString stringWithFormat:@"%ld. %@",(long)index,groupName];
@@ -613,9 +1069,16 @@ index c47f558..907df82 100644
 +            title = [NSString stringWithFormat:@"%ld. %@",(long)index,LLangW(@"群二维码",weakSelf)];
 +        }
 +        NSString *contentCopy = [content copy];
++        NSString *groupNoCopy = [WKImageBrowser groupNoFromQRCodeContent:contentCopy];
++        // MILO_ADMIN_MSG(20261222)：点「识别图中二维码（多个）」时图片浏览器已 hide 并被释放，
++        // 行回调里不能再用 weakSelf（真机会变成 nil 导致点了没反应），这里只捕获需要的值并用类方法打开会话
 +        WKActionSheetItem2 *item = (WKActionSheetItem2 *)[WKActionSheetButtonItem2 initWithTitle:title onClick:^{
-+            NSLog(@"MILO_ADMIN_MSG qrcode row tapped -> index=%ld content=%@",(long)index,contentCopy);
-+            [weakSelf openQRCodeContent:contentCopy image:image];
++            NSLog(@"MILO_ADMIN_MSG qrcode row tapped -> index=%ld groupNo=%@ content=%@", (long)index, groupNoCopy, contentCopy);
++            if(groupNoCopy.length > 0) {
++                [WKImageBrowser openGroupConversation:groupNoCopy];
++                return;
++            }
++            [WKImageBrowser openQRCodeContent:contentCopy image:image handlers:handlers];
 +        }];
 +        [sheetView addItem:item];
 +    }
@@ -626,7 +1089,7 @@ index c47f558..907df82 100644
 +}
 +
 +// 从群二维码链接里解析群号：http://host/v1/qrcode/g<32位hex>
-+-(NSString*) qrcodeGroupNo:(NSString*)content {
+++(NSString*) qrcodeGroupNo:(NSString*)content {
 +    if(content.length == 0) {
 +        return nil;
 +    }
@@ -646,7 +1109,7 @@ index c47f558..907df82 100644
 +}
 +
 +// 二维码内容里能解析到群名就显示：JSON/query 里的 name，或群二维码链接解析群号后取本地群资料名称
-+-(NSString*) qrcodeGroupName:(NSString*)content {
+++(NSString*) qrcodeGroupName:(NSString*)content {
 +    if(content.length == 0) {
 +        return nil;
 +    }
@@ -677,7 +1140,7 @@ index c47f558..907df82 100644
 +            }
 +        }
 +    }
-+    NSString *groupNo = [self groupNoFromQRCodeContent:content];
++    NSString *groupNo = [WKImageBrowser groupNoFromQRCodeContent:content];
 +    if(groupNo.length > 0) {
 +        WKChannel *channel = [WKChannel channelID:groupNo channelType:WK_GROUP];
 +        WKChannelInfo *channelInfo = [[WKChannelManager shared] getChannelInfo:channel];
@@ -709,11 +1172,11 @@ index c47f558..907df82 100644
 +}
 +
 +// 从二维码内容里解析群号：群二维码链接 /qrcode/g<32位hex>、JSON 里的 group_no、query 里的 group_no/g
-+-(NSString*) groupNoFromQRCodeContent:(NSString*)content {
+++(NSString*) groupNoFromQRCodeContent:(NSString*)content {
 +    if(content.length == 0) {
 +        return @"";
 +    }
-+    NSString *groupNo = [self qrcodeGroupNo:content];
++    NSString *groupNo = [WKImageBrowser qrcodeGroupNo:content];
 +    if(groupNo.length > 0) {
 +        return groupNo;
 +    }
@@ -750,44 +1213,43 @@ index c47f558..907df82 100644
 +}
 +
 +// 直接打开目标群会话（目标群由群号确定）
-+-(void) openGroupConversation:(NSString*)groupNo {
+++(void) openGroupConversation:(NSString*)groupNo {
 +    if(groupNo.length == 0) {
 +        return;
 +    }
 +    NSLog(@"MILO_ADMIN_MSG qrcode open group -> %@", groupNo);
-+    [self hide];
-+    WKConversationVC *vc = [WKConversationVC new];
-+    vc.channel = [[WKChannel alloc] initWith:groupNo channelType:WK_GROUP];
-+    WKNavigationManager *nav = [WKNavigationManager shared];
-+    if(nav.topViewController) {
-+        [nav pushViewController:vc animated:YES];
-+    } else {
-+        [nav replacePushViewController:vc animated:YES];
-+    }
++    dispatch_async(dispatch_get_main_queue(), ^{
++        WKConversationVC *vc = [WKConversationVC new];
++        vc.channel = [[WKChannel alloc] initWith:groupNo channelType:WK_GROUP];
++        WKNavigationManager *nav = [WKNavigationManager shared];
++        if(nav.topViewController) {
++            [nav pushViewController:vc animated:YES];
++        } else {
++            [nav replacePushViewController:vc animated:YES];
++        }
++    });
 +}
 +
 +// 点击某一行：能解析出群号直接进群；否则沿用原有扫码逻辑（服务端解析 / 未识别提示）
-+-(void) openQRCodeContent:(NSString*)content image:(UIImage*)image {
+++(void) openQRCodeContent:(NSString*)content image:(UIImage*)image handlers:(NSArray<WKScanHandler*>*)handlers {
 +    NSString *text = [content stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 +    NSLog(@"MILO_ADMIN_MSG open qrcode -> %@", text);
 +    if(text.length == 0) {
 +        return;
 +    }
-+    NSString *groupNo = [self groupNoFromQRCodeContent:text];
++    NSString *groupNo = [WKImageBrowser groupNoFromQRCodeContent:text];
 +    if(groupNo.length > 0) {
-+        [self openGroupConversation:groupNo];
++        [WKImageBrowser openGroupConversation:groupNo];
 +        return;
 +    }
 +    if(WKMiloIsScanURL(text)) {
-+        __weak typeof(self) weakSelf = self;
 +        [[WKAPIClient sharedClient] GET:text parameters:nil model:WKScanResult.class].then(^(WKScanResult *result) {
 +            NSString *resolvedGroupNo = [result.data[@"group_no"] isKindOfClass:NSString.class] ? result.data[@"group_no"] : @"";
 +            if(resolvedGroupNo.length > 0) {
-+                [weakSelf openGroupConversation:resolvedGroupNo];
++                [WKImageBrowser openGroupConversation:resolvedGroupNo];
 +                return;
 +            }
 +            BOOL handled = NO;
-+            NSArray<WKScanHandler *> *handlers = weakSelf.handlers;
 +            for (WKScanHandler *handler in handlers) {
 +                if([handler handle:result reScan:^{}]){
 +                    handled = YES;
@@ -795,37 +1257,95 @@ index c47f558..907df82 100644
 +                }
 +            }
 +            if(!handled) { // 解析不到群信息（或 handler 不认识）：兜底打开链接
-+                [weakSelf openQRCodeURLString:text];
++                [WKImageBrowser openQRCodeURLString:text];
 +            }
 +        }).catch(^(NSError *error) {
 +            NSLog(@"MILO_ADMIN_MSG qrcode resolve failed -> %@", error);
-+            [weakSelf openQRCodeURLString:text];
++            [WKImageBrowser openQRCodeURLString:text];
 +        });
 +        return;
 +    }
 +    if([[text lowercaseString] hasPrefix:@"http"]) {
-+        [self openQRCodeURLString:text];
++        [WKImageBrowser openQRCodeURLString:text];
 +        return;
 +    }
 +    // 其它文本沿用原有扫码逻辑（未识别时弹内容提示）
 +    LBXScanResult *scanResult = [[LBXScanResult alloc] initWithScanString:text imgScan:image barCodeType:AVMetadataObjectTypeQRCode];
-+    [WKScanVC handleScanResult:scanResult handlers:self.handlers];
++    [WKScanVC handleScanResult:scanResult handlers:handlers];
 +}
 +
-+-(void) openQRCodeURLString:(NSString*)string {
+++(void) openQRCodeURLString:(NSString*)string {
 +    NSURL *url = [NSURL URLWithString:string];
 +    if(!url) {
 +        return;
 +    }
-+    [self hide];
-+    WKWebViewVC *vc = [[WKWebViewVC alloc] init];
-+    vc.url = url;
-+    [[WKNavigationManager shared] pushViewController:vc animated:YES];
++    dispatch_async(dispatch_get_main_queue(), ^{
++        WKWebViewVC *vc = [[WKWebViewVC alloc] init];
++        vc.url = url;
++        [[WKNavigationManager shared] pushViewController:vc animated:YES];
++    });
 +}
 +
- 
- //保存相片的回调方法
- - (void)image:(UIImage*)image
++
++//保存相片的回调方法
++- (void)image:(UIImage*)image
++    didFinishSavingWithError:(NSError*)error
++                 contextInfo:(void*)contextInfo {
++    
++    UIView *topView = [WKNavigationManager shared].topViewController.view;
++    if (!error) {
++        [topView showHUDWithHide:LLang(@"保存成功！")];
++
++    }
++}
++
++- (void)show {
++    [super showToView:[WKNavigationManager shared].topViewController.view];
++}
++
++#pragma mark -- WKCMDManagerDelegate
++
++- (void)cmdManager:(WKCMDManager *)manager onCMD:(WKCMDModel *)model {
++    WKMessageModel *messageModel;
++    if([self.currentData isKindOfClass:[YBIBImageData class]]||[self.currentData isKindOfClass:[WKVideoData class]]) {
++        YBIBImageData *imageData = (YBIBImageData*)self.currentData;
++        if(imageData.extraData && imageData.extraData[@"message"] && [imageData.extraData[@"message"] isKindOfClass:[WKMessageModel class]]) {
++            messageModel = imageData.extraData[@"message"];
++        }
++    }
++    
++    if(!messageModel) {
++        return;
++    }
++    
++    NSString *cmd = model.cmd;
++    
++    if([cmd isEqualToString:WKCMDMessageRevoke]) {
++        NSDictionary *param =  model.param;
++        NSString *messageIDStr;
++        uint64_t messageId = 0;
++        if(param[@"message_id"]) {
++            messageIDStr = param[@"message_id"];
++        }
++        if(messageIDStr) {
++            NSDecimalNumber* formatter = [[NSDecimalNumber alloc] initWithString:messageIDStr]; // 这里需要用 NSDecimalNumber不要用NSNumberFormat NSNumberFormat数字太大会转换不正确
++            messageId =  [formatter unsignedLongLongValue];
++            if(messageId == messageModel.messageId) {
++                [self hide];
++            }
++        }
++    }
++}
++
++
++- (void)onMessageUpdate:(WKMessage *)message left:(NSInteger)left {
++    if(self.currentMessageModel && [message.clientMsgNo isEqualToString:self.currentMessageModel.clientMsgNo]) {
++        self.currentMessageModel.message = message;
++        [self startFlameIfNeed:message];
++    }
++}
++
++@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h
 new file mode 100644
 index 0000000..46bb2fa
@@ -1905,10 +2425,10 @@ index 0000000..6d6b938
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
 new file mode 100644
-index 0000000..636f017
+index 0000000..1de4913
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
-@@ -0,0 +1,619 @@
+@@ -0,0 +1,661 @@
 +#import "WKMiloRichItemsContent.h"
 +
 +static NSString *WKMiloRichItemsString(id value) {
@@ -2267,7 +2787,6 @@ index 0000000..636f017
 +        }
 +        WKMiloRichItem *item = [WKMiloRichItem new];
 +        item.type = @"text";
-+        item.value = text;
 +        NSString *color = WKMiloNoteRichString(block, @[@"color", @"textColor", @"c"]);
 +        if(color.length > 0) {
 +            item.color = color;
@@ -2276,24 +2795,67 @@ index 0000000..636f017
 +        if(url.length == 0) {
 +            url = [WKMiloNoteRichContent firstURLInText:text];
 +        }
++        // MILO_ADMIN_MSG(20261222)：安卓/旧数据里链接块可能只存了名称 + url，正文里没有 url 时把 url 补到文字后面，
++        // 保证超链接地址可见、可点（iOS 下整段黄色+下划线，安卓端同样能识别）
++        if(url.length > 0) {
++            NSString *urlCore = url;
++            if([urlCore hasPrefix:@"http://"]) {
++                urlCore = [urlCore substringFromIndex:7];
++            }else if([urlCore hasPrefix:@"https://"]) {
++                urlCore = [urlCore substringFromIndex:8];
++            }
++            if(urlCore.length > 0 && [text rangeOfString:urlCore options:NSCaseInsensitiveSearch].location == NSNotFound) {
++                item.value = [NSString stringWithFormat:@"%@ %@", text, url];
++            }else{
++                item.value = text;
++            }
++        }else{
++            item.value = text;
++        }
 +        item.url = url;
 +        [items addObject:item];
 +    }
 +    return items;
 +}
 +
-+// 文字里第一个 http(s) 链接
++// 链接正则：http(s):// 或 www. 开头，以及裸域名（如 hz03.cc / www.xxx.com）
++static NSRegularExpression *WKMiloNoteLinkRegex(void) {
++    static NSRegularExpression *regex;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        NSString *pattern = @"(?i)(?:https?://|www\\.)[^\\s\\u4e00-\\u9fff]+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,}(?:/[^\\s\\u4e00-\\u9fff]*)?";
++        regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
++    });
++    return regex;
++}
++
++// 去掉链接尾部误吞的标点
++static NSString *WKMiloTrimLinkTail(NSString *raw) {
++    NSCharacterSet *tail = [NSCharacterSet characterSetWithCharactersInString:@".。,，;；:：!！?？)）]】\"'"];
++    return [raw stringByTrimmingCharactersInSet:tail];
++}
++
++// 文字里第一个链接（支持 http(s)://、www. 和裸域名 hz03.cc）
 ++ (NSString *)firstURLInText:(NSString *)text {
 +    if(text.length == 0) {
 +        return @"";
++    }
++    NSRegularExpression *regex = WKMiloNoteLinkRegex();
++    NSTextCheckingResult *match = [regex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
++    if(match) {
++        NSString *raw = WKMiloTrimLinkTail([text substringWithRange:match.range]);
++        if([raw hasPrefix:@"www."]) {
++            return [@"http://" stringByAppendingString:raw];
++        }
++        return raw;
 +    }
 +    NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
 +    if(!detector) {
 +        return @"";
 +    }
-+    NSTextCheckingResult *match = [detector firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
-+    if(match && match.URL.absoluteString.length > 0) {
-+        return match.URL.absoluteString;
++    NSTextCheckingResult *detectorMatch = [detector firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
++    if(detectorMatch && detectorMatch.URL.absoluteString.length > 0) {
++        return detectorMatch.URL.absoluteString;
 +    }
 +    return @"";
 +}
@@ -2545,10 +3107,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..d0a3fd3
+index 0000000..5a96be9
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,540 @@
+@@ -0,0 +1,568 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -2671,14 +3233,38 @@ index 0000000..d0a3fd3
 +    return [NSURL URLWithString:link];
 +}
 +
-+// 文字里第一个 http(s) 链接
++// 链接正则：http(s)://、www. 以及裸域名（如 hz03.cc）
++static NSRegularExpression *WKMiloRichLinkRegex(void) {
++    static NSRegularExpression *regex;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        NSString *pattern = @"(?i)(?:https?://|www\\.)[^\\s\\u4e00-\\u9fff]+|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,}(?:/[^\\s\\u4e00-\\u9fff]*)?";
++        regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
++    });
++    return regex;
++}
++
++// 去掉链接尾部误吞的标点
++static NSString *WKMiloRichTrimLinkTail(NSString *raw) {
++    NSCharacterSet *tail = [NSCharacterSet characterSetWithCharactersInString:@".。,，;；:：!！?？)）]】\"'"];
++    return [raw stringByTrimmingCharactersInSet:tail];
++}
++
++// 文字里第一个链接
 ++ (NSString *)firstURLInText:(NSString *)text {
 +    if(text.length == 0) {
 +        return @"";
 +    }
-+    NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
-+    NSTextCheckingResult *match = detector ? [detector firstMatchInString:text options:0 range:NSMakeRange(0, text.length)] : nil;
-+    return match.URL.absoluteString ?: @"";
++    NSRegularExpression *regex = WKMiloRichLinkRegex();
++    NSTextCheckingResult *match = [regex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
++    if(match) {
++        NSString *raw = WKMiloRichTrimLinkTail([text substringWithRange:match.range]);
++        if([raw hasPrefix:@"www."]) {
++            return [@"http://" stringByAppendingString:raw];
++        }
++        return raw;
++    }
++    return @"";
 +}
 +
 +// 文字块富文本：正文中的链接黄色 #FFC107，其余文字使用自定义颜色
@@ -2691,19 +3277,23 @@ index 0000000..d0a3fd3
 +    if(value.length == 0) {
 +        return attributed;
 +    }
-+    NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
-+    if(!detector) {
-+        return attributed;
-+    }
-+    [detector enumerateMatchesInString:value options:0 range:NSMakeRange(0, value.length) usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
++    // MILO_ADMIN_MSG(20261222)：链接统一用正则识别（含裸域名 hz03.cc），黄色 + 下划线超链接样式
++    NSRegularExpression *regex = WKMiloRichLinkRegex();
++    [regex enumerateMatchesInString:value options:0 range:NSMakeRange(0, value.length) usingBlock:^(NSTextCheckingResult *result, NSMatchingFlags flags, BOOL *stop) {
 +        if(result.range.location == NSNotFound || result.range.length == 0) {
 +            return;
 +        }
-+        // MILO_ADMIN_MSG(20261222)：链接按超链接样式展示（黄色 + 下划线），点击由 cell/item 点击分发打开浏览器
++        NSString *raw = [value substringWithRange:result.range];
++        NSString *trimmed = WKMiloRichTrimLinkTail(raw);
++        NSRange range = result.range;
++        range.length = trimmed.length;
++        if(range.length == 0) {
++            return;
++        }
 +        [attributed addAttributes:@{
 +            NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
 +            NSUnderlineStyleAttributeName: @(NSUnderlineStyleSingle),
-+        } range:result.range];
++        } range:range];
 +    }];
 +    return attributed;
 +}
