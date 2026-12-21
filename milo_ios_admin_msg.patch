@@ -1,5 +1,5 @@
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
-index c47f558..12d8929 100644
+index c47f558..455fa5f 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
 @@ -154,7 +154,7 @@
@@ -30,25 +30,37 @@ index c47f558..12d8929 100644
                  }]];
              }
              [sheetView show];
-@@ -208,6 +214,38 @@
+@@ -208,6 +214,142 @@
      [WKScanVC handleScanResult:scanResult handlers:self.handlers];
  }
  
-+// 一张图里有多个二维码：显示序号 + 内容摘要，用户选哪个进哪个
++// 一张图里有多个二维码：每行「序号 + 群名称（解析到才显示）+ 二维码原始内容」，点任意一行进入
 +-(void) showQRCodeSelectList:(NSArray<NSString*>*)results image:(UIImage*)image {
 +    if(results.count == 0) {
 +        return;
 +    }
++    NSLog(@"MILO_ADMIN_MSG qrcode list -> %@", results);
 +    __weak typeof(self) weakSelf = self;
-+    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:LLangW(@"选择要识别的二维码",weakSelf)];
++    // tip 里把每个码的原始内容整行列出，长链接也不会被截断
++    NSMutableArray<NSString *> *tipLines = [NSMutableArray arrayWithObject:LLangW(@"选择要识别的二维码",weakSelf)];
++    for (NSUInteger i = 0; i < results.count; i++) {
++        NSString *raw = [results[i] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
++        [tipLines addObject:[NSString stringWithFormat:@"%lu. %@",(unsigned long)(i+1),raw]];
++    }
++    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:[tipLines componentsJoinedByString:@"\n"] cancel:LLangW(@"取消",weakSelf)];
 +    NSInteger index = 0;
 +    for(NSString *content in results) {
 +        index++;
-+        NSString *title = [NSString stringWithFormat:@"%ld. %@",(long)index,[weakSelf qrcodeSummary:content]];
++        NSString *groupName = [weakSelf qrcodeGroupName:content];
++        NSString *title = groupName.length > 0
++            ? [NSString stringWithFormat:@"%ld. %@",(long)index,groupName]
++            : [NSString stringWithFormat:@"%ld. %@",(long)index,LLangW(@"打开该二维码",weakSelf)];
++        NSString *subtitle = [content stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
 +        NSString *contentCopy = [content copy];
-+        [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:title onClick:^{
-+            [weakSelf handleQRCode:contentCopy img:image];
-+        }]];
++        WKActionSheetItem2 *item = (WKActionSheetItem2 *)[WKActionSheetButtonSubtitleItem2 initWithTitle:title subtitle:subtitle onClick:^{
++            [weakSelf openQRCodeContent:contentCopy image:image];
++        }];
++        [sheetView addItem:item];
 +    }
 +    // 等待上一层面板收起后再弹出，避免两个面板相互覆盖
 +    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -56,14 +68,106 @@ index c47f558..12d8929 100644
 +    });
 +}
 +
-+// 内容摘要：单行、最多 28 个字符，便于在列表里区分
-+-(NSString*) qrcodeSummary:(NSString*)content {
-+    NSString *text = [content stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
-+    text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-+    if(text.length > 28) {
-+        text = [[text substringToIndex:28] stringByAppendingString:@"…"];
++// 二维码内容里能解析到群名就显示：JSON 里的 name/group_name，或 URL query 里的 name/group_name
++-(NSString*) qrcodeGroupName:(NSString*)content {
++    if(content.length == 0) {
++        return nil;
 +    }
-+    return text.length > 0 ? text : content;
++    NSData *data = [content dataUsingEncoding:NSUTF8StringEncoding];
++    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
++    if([json isKindOfClass:NSDictionary.class]) {
++        for(NSString *key in @[@"name",@"group_name",@"groupName",@"title",@"nickname"]) {
++            id value = ((NSDictionary *)json)[key];
++            if([value isKindOfClass:NSString.class] && [(NSString *)value length] > 0) {
++                return value;
++            }
++        }
++    }
++    NSRange queryRange = [content rangeOfString:@"?"];
++    if(queryRange.location != NSNotFound) {
++        NSString *query = [content substringFromIndex:queryRange.location+1];
++        for(NSString *pair in [query componentsSeparatedByString:@"&"]) {
++            NSArray<NSString *> *kv = [pair componentsSeparatedByString:@"="];
++            if(kv.count != 2) {
++                continue;
++            }
++            NSString *key = kv[0];
++            if([key isEqualToString:@"name"] || [key isEqualToString:@"group_name"] || [key isEqualToString:@"title"]) {
++                NSString *value = [kv[1] stringByRemovingPercentEncoding] ?: kv[1];
++                if(value.length > 0) {
++                    return value;
++                }
++            }
++        }
++    }
++    return nil;
++}
++
++// 是否本站扫码链接（等价于 WKScanVC.isQRCodeURL:，该方法未在头文件声明）
++static BOOL WKMiloIsScanURL(NSString *text) {
++    if(![text hasPrefix:@"http"]) {
++        return NO;
++    }
++    NSURL *url = [NSURL URLWithString:text];
++    NSString *prefix = [WKApp shared].config.scanURLPrefix;
++    NSURL *prefixURL = [NSURL URLWithString:prefix ?: @""];
++    if(!url || !prefixURL || prefixURL.host.length == 0) {
++        return NO;
++    }
++    if(![url.host isEqualToString:prefixURL.host]) {
++        return NO;
++    }
++    if(prefixURL.path.length == 0) {
++        return YES;
++    }
++    return [url.path containsString:prefixURL.path];
++}
++
++// 点击某一行：优先走已有扫码入群逻辑，解析不到（或服务端拒绝）时至少把链接打开
++-(void) openQRCodeContent:(NSString*)content image:(UIImage*)image {
++    NSString *text = [content stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    NSLog(@"MILO_ADMIN_MSG open qrcode -> %@", text);
++    if(text.length == 0) {
++        return;
++    }
++    if(WKMiloIsScanURL(text)) {
++        __weak typeof(self) weakSelf = self;
++        [[WKAPIClient sharedClient] GET:text parameters:nil model:WKScanResult.class].then(^(WKScanResult *result) {
++            BOOL handled = NO;
++            NSArray<WKScanHandler *> *handlers = weakSelf.handlers;
++            for (WKScanHandler *handler in handlers) {
++                if([handler handle:result reScan:^{}]){
++                    handled = YES;
++                    break;
++                }
++            }
++            if(!handled) { // 解析不到群信息（或 handler 不认识）：兜底打开链接
++                [weakSelf openQRCodeURLString:text];
++            }
++        }).catch(^(NSError *error) {
++            NSLog(@"MILO_ADMIN_MSG qrcode resolve failed -> %@", error);
++            [weakSelf openQRCodeURLString:text];
++        });
++        return;
++    }
++    if([[text lowercaseString] hasPrefix:@"http"]) {
++        [self openQRCodeURLString:text];
++        return;
++    }
++    // 其它文本沿用原有扫码逻辑（未识别时弹内容提示）
++    LBXScanResult *scanResult = [[LBXScanResult alloc] initWithScanString:text imgScan:image barCodeType:AVMetadataObjectTypeQRCode];
++    [WKScanVC handleScanResult:scanResult handlers:self.handlers];
++}
++
++-(void) openQRCodeURLString:(NSString*)string {
++    NSURL *url = [NSURL URLWithString:string];
++    if(!url) {
++        return;
++    }
++    [self hide];
++    WKWebViewVC *vc = [[WKWebViewVC alloc] init];
++    vc.url = url;
++    [[WKNavigationManager shared] pushViewController:vc animated:YES];
 +}
 +
  
@@ -71,10 +175,10 @@ index c47f558..12d8929 100644
  - (void)image:(UIImage*)image
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h
 new file mode 100644
-index 0000000..28f7f06
+index 0000000..46bb2fa
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,59 @@
 +#import <Foundation/Foundation.h>
 +#import <UIKit/UIKit.h>
 +#import <WuKongIMSDK/WuKongIMSDK.h>
@@ -105,6 +209,9 @@ index 0000000..28f7f06
 +/// 这类消息不提供「删除」菜单项（服务端也会拒绝删除）
 ++ (BOOL)isSystemTipMessage:(nullable WKMessageModel *)messageModel;
 +
++/// 消息可展示正文（系统提示/普通文本统一取法，便于日志与判定）
+++ (NSString *)displayTextOfMessage:(nullable WKMessageModel *)messageModel;
++
 +/// 静默本地删除：直接落库 + 通知列表移除，不产生「已撤回/已删除」占位与任何系统提示
 ++ (void)silentDeleteMessage:(nullable WKMessage *)message;
 +
@@ -113,6 +220,14 @@ index 0000000..28f7f06
 +
 +/// 收到服务端 miloMessageDeleted CMD：解析参数并在本机静默删除（所有成员端同步消失）
 ++ (void)handleMessageDeletedCMD:(nullable NSDictionary *)param;
++
++/// 主动向服务端重新拉取目标群最后一页消息，删除「服务端已不存在」的本地消息
++/// （CMD 不可靠时的兜底：不做任何用户操作也能让被删消息消失）
+++ (void)reconcileTargetGroupMessages;
++
++/// 目标群会话打开时开启/关闭对账定时器（默认 5 秒一次）
+++ (void)startTargetGroupReconcile;
+++ (void)stopTargetGroupReconcile;
 +
 +/// 复制消息链接 miloApp://msg?g=<群号>&id=<message_id>&seq=<message_seq>
 ++ (void)copyLinkForMessage:(nullable WKMessageModel *)messageModel;
@@ -125,12 +240,13 @@ index 0000000..28f7f06
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
 new file mode 100644
-index 0000000..4bf1cf4
+index 0000000..f0cb42e
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,591 @@
 +#import "WKMiloAdminMsg.h"
 +#import <WuKongBase/WuKongBase.h>
++#import "WKAPIClient.h"
 +
 +// MILO_ADMIN_MSG(20261221)：目标群固定群号，删除消息/消息链接均只对该群生效
 +static NSString * const WKMiloAdminMsgTargetGroupNo = @"ab8d2a8ed49747658ca5682abd593ca5";
@@ -167,15 +283,89 @@ index 0000000..4bf1cf4
 +    return [[WKChannelMemberDB shared] isManager:channel memberUID:uid];
 +}
 +
++#pragma mark - 系统提示判定
++
++// 服务端灰色提示文案特征（type 落在 1000..1023 之外的兜底判定）
++static NSArray<NSString *> *WKMiloSystemTipKeywords(void) {
++    static NSArray<NSString *> *keywords;
++    static dispatch_once_t onceToken;
++    dispatch_once(&onceToken, ^{
++        keywords = @[
++            @"加入群聊", @"加入了群聊", @"二维码加入", @"退出群聊", @"退出了群聊",
++            @"移出群聊", @"移除了", @"邀请", @"禁言", @"群聊邀请确认",
++            @"撤回了一条消息", @"修改群名", @"群公告", @"转让群主", @"成为新群主",
++            @"群成员", @"已开启", @"已关闭", @"开启了", @"关闭了",
++        ];
++    });
++    return keywords;
++}
++
+++ (NSString *)displayTextOfMessage:(WKMessageModel *)messageModel {
++    WKMessageContent *content = messageModel.content;
++    if(!content) {
++        return @"";
++    }
++    // 系统提示正文：优先 displayContent，其次 content 字符串/字典
++    if([content isKindOfClass:WKSystemContent.class]) {
++        WKSystemContent *systemContent = (WKSystemContent *)content;
++        if([systemContent.displayContent isKindOfClass:NSString.class] && systemContent.displayContent.length > 0) {
++            return systemContent.displayContent;
++        }
++    }
++    id value = content.content;
++    if([value isKindOfClass:NSString.class]) {
++        return (NSString *)value;
++    }
++    for(NSString *key in @[@"content", @"text", @"display_content", @"desc", @"title"]) {
++        if([content respondsToSelector:NSSelectorFromString(key)]) {
++            id sub = [content valueForKey:key];
++            if([sub isKindOfClass:NSString.class] && [(NSString *)sub length] > 0) {
++                return sub;
++            }
++        }
++    }
++    return @"";
++}
++
 ++ (BOOL)isSystemTipMessage:(WKMessageModel *)messageModel {
 +    if(!messageModel) {
 +        return NO;
 +    }
++    // 撤回提示（「XX 撤回了一条消息 / 你撤回了一条消息」）整行隐藏
++    if(messageModel.revoke) {
++        return YES;
++    }
 +    NSInteger contentType = messageModel.contentType;
++    if(contentType == 1006) { // WK_MESSAGE_REVOKE
++        return YES;
++    }
 +    if(contentType >= 1000 && contentType <= 1023) {
 +        return YES;
 +    }
-+    return [messageModel.content isKindOfClass:WKSystemContent.class];
++    if(contentType == 2000 || contentType == 2001) { // WK_TIP 及相邻灰色 tip 号段
++        return YES;
++    }
++    if([messageModel.content isKindOfClass:WKSystemContent.class]) {
++        return YES;
++    }
++    // 用户内容（文本/图片/语音…）不参与关键字判定，避免误伤正常消息
++    BOOL userContent = contentType == 1 || contentType == 2 || contentType == 3 || contentType == 4
++        || contentType == 14 || contentType == 101 || contentType == 19 || contentType == 2002
++        || contentType == 9989 || contentType == 20000 || contentType >= 20000;
++    if(userContent) {
++        return NO;
++    }
++    NSString *text = [self displayTextOfMessage:messageModel];
++    if(text.length == 0) {
++        return NO;
++    }
++    for(NSString *keyword in WKMiloSystemTipKeywords()) {
++        if([text containsString:keyword]) {
++            NSLog(@"MILO_ADMIN_MSG system tip by keyword -> type=%ld text=%@", (long)contentType, text);
++            return YES;
++        }
++    }
++    return NO;
 +}
 +
 +#pragma mark - 服务端地址
@@ -409,6 +599,9 @@ index 0000000..4bf1cf4
 +    if(deletedMessages.count > 0) {
 +        [self refreshConversationLastMessage:targetChannel];
 +    }
++    // CMD 参数可能不完整（message_id/群号缺失）：再向服务端对账一次，确保删干净
++    [self reconcileTargetGroupMessages];
++    NSLog(@"MILO_ADMIN_MSG delete cmd done -> deleted=%lu", (unsigned long)deletedMessages.count);
 +}
 +
 ++ (void)deleteMessageForAll:(WKMessageModel *)messageModel {
@@ -427,6 +620,119 @@ index 0000000..4bf1cf4
 +            [self silentDeleteMessage:message];
 +        }];
 +    }];
++}
++
++#pragma mark - 服务端对账（CMD 不可靠时的兜底）
++
++// MILO_ADMIN_MSG(20261222)：主动向服务端拉目标群最后一页消息，
++// 本地存在但服务端已不存在的消息直接落库删除，并通知会话移除该行。
++// 这样即使 miloMessageDeleted CMD 没到（弱网/离线/服务端未下发），
++// A 删除后 B 端不做任何操作也会消失。
++static NSUInteger const WKMiloReconcilePageLimit = 50;
++
+++ (void)reconcileTargetGroupMessages {
++    static BOOL reconciling = NO;
++    if(reconciling) {
++        return;
++    }
++    WKChannel *channel = [WKChannel channelID:WKMiloAdminMsgTargetGroupNo channelType:WK_GROUP];
++    NSArray<WKMessage*> *localMessages = [[WKMessageDB shared] getMessages:channel startOrderSeq:0 endOrderSeq:0 limit:(int)WKMiloReconcilePageLimit pullMode:WKPullModeUp];
++    NSMutableArray<WKMessage*> *candidates = [NSMutableArray array];
++    for(WKMessage *message in localMessages) {
++        if(!message || message.messageSeq == 0 || message.messageId == 0) {
++            continue; // 本地未发送成功/服务端不存在序号的消息不参与对账
++        }
++        if(message.status != WK_MESSAGE_SUCCESS) {
++            continue;
++        }
++        [candidates addObject:message];
++    }
++    if(candidates.count == 0) {
++        return;
++    }
++    reconciling = YES;
++    NSDictionary *params = @{
++        @"device_uuid": [WKApp shared].loginInfo.deviceUUID ?: @"",
++        @"channel_id": channel.channelId ?: @"",
++        @"channel_type": @(channel.channelType),
++        @"start_message_seq": @(0),
++        @"end_message_seq": @(0),
++        @"limit": @(WKMiloReconcilePageLimit),
++        @"pull_mode": @(WKPullModeUp),
++    };
++    [[WKAPIClient sharedClient] POST:@"message/channel/sync" parameters:params].then(^(NSDictionary *dict) {
++        reconciling = NO;
++        NSArray *serverMessages = [dict isKindOfClass:NSDictionary.class] ? dict[@"messages"] : nil;
++        if(![serverMessages isKindOfClass:NSArray.class] || serverMessages.count == 0) {
++            NSLog(@"MILO_ADMIN_MSG reconcile skipped (server page empty)");
++            return;
++        }
++        NSMutableSet<NSNumber *> *serverIDs = [NSMutableSet set];
++        uint32_t minServerSeq = UINT32_MAX;
++        for(id value in serverMessages) {
++            if(![value isKindOfClass:NSDictionary.class]) {
++                continue;
++            }
++            NSDictionary *messageDict = (NSDictionary *)value;
++            uint64_t messageId = WKMiloAdminMsgParseMessageID(messageDict[@"message_id"]);
++            if(messageId > 0) {
++                [serverIDs addObject:@(messageId)];
++            }
++            uint32_t seq = (uint32_t)[messageDict[@"message_seq"] unsignedIntValue];
++            if(seq > 0 && seq < minServerSeq) {
++                minServerSeq = seq;
++            }
++        }
++        if(serverIDs.count == 0) {
++            return;
++        }
++        NSMutableArray<WKMessage*> *missingMessages = [NSMutableArray array];
++        for(WKMessage *message in candidates) {
++            if(minServerSeq != UINT32_MAX && message.messageSeq < minServerSeq) {
++                continue; // 只对账服务端这一页覆盖的区间
++            }
++            if([serverIDs containsObject:@(message.messageId)]) {
++                continue;
++            }
++            [missingMessages addObject:message];
++        }
++        if(missingMessages.count == 0) {
++            return;
++        }
++        NSLog(@"MILO_ADMIN_MSG reconcile -> server已删除 %lu 条: %@", (unsigned long)missingMessages.count,
++              [missingMessages valueForKey:@"messageId"]);
++        for(WKMessage *message in missingMessages) {
++            [[WKSDK shared].chatManager deleteMessage:message];
++        }
++        [self refreshConversationLastMessage:channel];
++    }).catch(^(NSError *error) {
++        reconciling = NO;
++        NSLog(@"MILO_ADMIN_MSG reconcile failed -> %@", error);
++    });
++}
++
++static dispatch_source_t WKMiloReconcileTimer = nil;
++
+++ (void)startTargetGroupReconcile {
++    [self stopTargetGroupReconcile];
++    [self reconcileTargetGroupMessages];
++    dispatch_queue_t queue = dispatch_get_main_queue();
++    WKMiloReconcileTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
++    if(!WKMiloReconcileTimer) {
++        return;
++    }
++    dispatch_source_set_timer(WKMiloReconcileTimer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)), (uint64_t)(5 * NSEC_PER_SEC), (uint64_t)(1 * NSEC_PER_SEC));
++    dispatch_source_set_event_handler(WKMiloReconcileTimer, ^{
++        [self reconcileTargetGroupMessages];
++    });
++    dispatch_resume(WKMiloReconcileTimer);
++}
++
+++ (void)stopTargetGroupReconcile {
++    if(WKMiloReconcileTimer) {
++        dispatch_source_cancel(WKMiloReconcileTimer);
++        WKMiloReconcileTimer = nil;
++    }
 +}
 +
 +#pragma mark - 消息链接
@@ -530,7 +836,7 @@ index 0000000..4bf1cf4
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
-index 04813ce..23ac4be 100644
+index 04813ce..b85aa56 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 @@ -21,6 +21,7 @@
@@ -550,7 +856,16 @@ index 04813ce..23ac4be 100644
                  break;
          }
      });
-@@ -410,6 +413,8 @@ bool needRemind = false; // 是否需要提醒
+@@ -154,6 +157,8 @@ bool needRemind = false; // 是否需要提醒
+ #pragma mark - WKCMDManagerDelegate
+ 
+ - (void)cmdManager:(WKCMDManager *)manager onCMD:(WKCMDModel *)model {
++    // MILO_ADMIN_MSG(20261222)：打印所有到达客户端的 CMD 名称与参数，便于确认服务端命令是否真的送达
++    NSLog(@"MILO_ADMIN_MSG CMD recv -> cmd=%@ param=%@", model.cmd, model.param);
+     [self handleCMD:model.cmd param:model.param];
+ }
+ 
+@@ -410,6 +415,8 @@ bool needRemind = false; // 是否需要提醒
          [self handleMessageRevokeCMD:param];
      }else if([cmd isEqualToString:@"messageRead"]) { // 已读回执（Milo 自建，param.message_ids）
          [self handleMessageReadCMD:param];
@@ -559,7 +874,7 @@ index 04813ce..23ac4be 100644
      }else if([cmd isEqualToString:WKCMDSyncMessageExtra]) { // 同步消息扩展数据
          
          WKChannel *channel = [[WKChannel alloc] initWith:param[@"channel_id"] channelType:[param[@"channel_type"] intValue]];
-@@ -483,4 +488,31 @@ bool needRemind = false; // 是否需要提醒
+@@ -483,4 +490,31 @@ bool needRemind = false; // 是否需要提醒
      });
  }
  
@@ -690,7 +1005,7 @@ index eba4aad..32056d6 100644
                  [hudView showMsg:success ? LLang(@"已发送") : LLang(@"发送失败")];
              });
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
-index 893d3fc..0f5c7e6 100644
+index 893d3fc..bf6a577 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
 @@ -16,6 +16,7 @@
@@ -701,7 +1016,29 @@ index 893d3fc..0f5c7e6 100644
  #import "Avatar/WKMessageAvatarController.h"
  #import <WuKongBase/WuKongBase-Swift.h>
  @interface WKMessageListView ()<UITableViewDelegate,UITableViewDataSource,WKConversationTableViewDelegate,WKChannelManagerDelegate,WKChatManagerDelegate,WKReactionManagerDelegate,WKConnectionManagerDelegate,WKTypingManagerDelegate,WKReminderManagerDelegate>
-@@ -87,6 +88,7 @@
+@@ -64,6 +65,11 @@
+     
+     // 同步回应数据
+     [[WKSDK shared].reactionManager sync:self.channel];
++    
++    // MILO_ADMIN_MSG(20261222)：目标群打开时定期与服务端对账，被删除的消息无需任何操作即消失
++    if([WKMiloAdminMsg isTargetChannel:self.channel]) {
++        [WKMiloAdminMsg startTargetGroupReconcile];
++    }
+ }
+ 
+ - (void)viewWillDisappear {
+@@ -72,6 +78,9 @@
+     [[WKSDK shared].mediaManager stopAudioPlay];
+     
+     [self markReminderDoneIfNeed];
++    if([WKMiloAdminMsg isTargetChannel:self.channel]) {
++        [WKMiloAdminMsg stopTargetGroupReconcile];
++    }
+ }
+ 
+ - (void)setScrollEnabled:(BOOL)scrollEnabled {
+@@ -87,6 +96,7 @@
      [[WKTypingManager shared] addDelegate:self]; // 正在输入...
      [[WKReminderManager shared] addDelegate:self]; // 提醒项监听
      [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(miloNoteMessageSent:) name:WKMiloNoteMessageSentNotification object:nil];
@@ -709,7 +1046,7 @@ index 893d3fc..0f5c7e6 100644
      
     
  }
-@@ -99,6 +101,7 @@
+@@ -99,6 +109,7 @@
      [[WKTypingManager shared] removeDelegate:self];
      [[WKReminderManager shared] removeDelegate:self];
      [[NSNotificationCenter defaultCenter] removeObserver:self name:WKMiloNoteMessageSentNotification object:nil];
@@ -717,7 +1054,7 @@ index 893d3fc..0f5c7e6 100644
  
  }
  
-@@ -122,6 +125,21 @@
+@@ -122,6 +133,21 @@
      [self sendMessage:[[WKMessageModel alloc] initWithMessage:message]];
  }
  
@@ -739,7 +1076,7 @@ index 893d3fc..0f5c7e6 100644
  -(void) removeMessage:(WKMessageModel*)message {
      [self.dataProvider removeMessage:message];
      [self.tableView reloadData];
-@@ -1151,8 +1169,40 @@
+@@ -1151,8 +1177,56 @@
      return cell;
  }
  
@@ -752,7 +1089,23 @@ index 893d3fc..0f5c7e6 100644
 +    if(![WKMiloAdminMsg isTargetChannel:self.channel]) {
 +        return NO;
 +    }
-+    return [WKMiloAdminMsg isSystemTipMessage:messageModel];
++    BOOL hidden = [WKMiloAdminMsg isSystemTipMessage:messageModel];
++    if(!hidden) {
++        // MILO_HIDE_SYS_TIP(20261222)：打印目标群内未被隐藏消息的真实 type 与正文（每种 type 只打一次）
++        static NSMutableSet<NSNumber *> *loggedTypes = nil;
++        static dispatch_once_t onceToken;
++        dispatch_once(&onceToken, ^{
++            loggedTypes = [NSMutableSet set];
++        });
++        NSNumber *key = @(messageModel.contentType);
++        if(![loggedTypes containsObject:key]) {
++            [loggedTypes addObject:key];
++            NSLog(@"MILO_ADMIN_MSG visible msg type=%@ revoke=%d contentClass=%@ text=%@",
++                  key, messageModel.revoke, NSStringFromClass(messageModel.content.class),
++                  [WKMiloAdminMsg displayTextOfMessage:messageModel]);
++        }
++    }
++    return hidden;
 +}
 +
 +// MILO_HIDE_SYS_TIP(20261222)：该日期分组内是否只剩被隐藏的系统提示消息
@@ -780,20 +1133,26 @@ index 893d3fc..0f5c7e6 100644
      Class messageCellClass = [self getMessageCellClass:messageModel];
     
      CGSize cellSize = [messageCellClass sizeForMessage:messageModel];
-@@ -1210,6 +1260,9 @@
+@@ -1210,6 +1284,12 @@
  
  
  - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
++    if([WKMiloAdminMsg isTargetChannel:self.channel]) {
++        return nil; // MILO_HIDE_SYS_TIP(20261222)：目标群隐藏全部日期分隔
++    }
 +    if([self miloIsHiddenSection:section]) { // 该日期下的消息全部被隐藏时，连日期头一起不渲染
 +        return nil;
 +    }
     WKTimeHeaderView *headerView = [tableView dequeueReusableHeaderFooterViewWithIdentifier:[WKTimeHeaderView reuseId]];
      NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
      [dateFormatter setDateFormat:@"yyyy-MM-dd"];
-@@ -1220,6 +1273,9 @@
+@@ -1220,6 +1300,12 @@
  }
  
  - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
++    if([WKMiloAdminMsg isTargetChannel:self.channel]) {
++        return 0.0f; // MILO_HIDE_SYS_TIP(20261222)：目标群隐藏全部日期分隔（不占位）
++    }
 +    if([self miloIsHiddenSection:section]) { // 该日期下的消息全部被隐藏时不占位
 +        return 0.0f;
 +    }
@@ -1063,10 +1422,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..713e594
+index 0000000..f135765
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,411 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -1125,7 +1484,7 @@ index 0000000..713e594
 +
 +@property(nonatomic,strong) UILabel *textLabel;
 +@property(nonatomic,strong) UIImageView *imageView;
-+@property(nonatomic,strong) UITextView *linkTextView;
++@property(nonatomic,strong) UILabel *linkLabel;
 +@property(nonatomic,copy) NSString *linkURL;
 +@property(nonatomic,assign) BOOL imageItem;
 +
@@ -1163,26 +1522,17 @@ index 0000000..713e594
 +    return _imageView;
 +}
 +
-+// 超链接用 UITextView 承载：可点击、可选中，点击交给 NSLinkAttributeName + delegate
-+- (UITextView *)linkTextView {
-+    if(!_linkTextView) {
-+        _linkTextView = [UITextView new];
-+        _linkTextView.editable = NO;
-+        _linkTextView.selectable = YES;
-+        _linkTextView.scrollEnabled = NO;
-+        _linkTextView.userInteractionEnabled = YES;
-+        _linkTextView.backgroundColor = UIColor.clearColor;
-+        _linkTextView.textContainerInset = UIEdgeInsetsZero;
-+        _linkTextView.textContainer.lineFragmentPadding = 0.0f;
-+        _linkTextView.dataDetectorTypes = UIDataDetectorTypeNone;
-+        _linkTextView.font = WKMiloRichItemsFont();
-+        _linkTextView.textColor = WKMiloRichItemsLinkColor();
-+        _linkTextView.linkTextAttributes = @{
-+            NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
-+            NSUnderlineStyleAttributeName: @(NSUnderlineStyleNone),
-+        };
++// 超链接用 UILabel 渲染（黄色），点击由 cell 的 tap 手势统一分发：
++// UITextView + NSLinkAttributeName 会被 cell 的 tap 手势吞掉，导致「链接点不动」。
++- (UILabel *)linkLabel {
++    if(!_linkLabel) {
++        _linkLabel = [UILabel new];
++        _linkLabel.font = WKMiloRichItemsFont();
++        _linkLabel.numberOfLines = 0;
++        _linkLabel.userInteractionEnabled = NO;
++        _linkLabel.textColor = WKMiloRichItemsLinkColor();
 +    }
-+    return _linkTextView;
++    return _linkLabel;
 +}
 +
 ++ (NSURL *)URLFromLink:(NSString *)value {
@@ -1215,7 +1565,7 @@ index 0000000..713e594
 +
 +@end
 +
-+@interface WKMiloRichItemsMessageCell ()<UITextViewDelegate>
++@interface WKMiloRichItemsMessageCell ()
 +@property(nonatomic,strong) NSMutableArray<WKMiloRichItemView *> *itemViews;
 +@property(nonatomic,copy) NSArray<WKMiloRichItem *> *items;
 +@property(nonatomic,assign) BOOL refreshingItems;
@@ -1226,10 +1576,41 @@ index 0000000..713e594
 +@implementation WKMiloRichItemsMessageCell
 +
 ++ (NSArray<WKMiloRichItem *> *)itemsOfMessage:(WKMessageModel *)model {
++    WKMiloRichItem *(^textItem)(NSString *) = ^WKMiloRichItem *(NSString *text) {
++        if(text.length == 0) {
++            return nil;
++        }
++        WKMiloRichItem *item = [WKMiloRichItem new];
++        item.type = @"text";
++        item.value = text;
++        return item;
++    };
 +    if(![model.content isKindOfClass:WKMiloRichItemsContent.class]) {
++        // 兜底：正文被解析成笔记类时，至少把纯文本显示出来，避免「文字不显示」
++        if([model.content isKindOfClass:WKMiloNoteContent.class]) {
++            WKMiloNoteContent *note = (WKMiloNoteContent *)model.content;
++            NSString *text = [WKMiloNoteUtil plainTextFromContent:note.noteBody];
++            if(text.length == 0 && [note.content isKindOfClass:NSString.class]) {
++                text = note.content;
++            }
++            WKMiloRichItem *item = textItem(text);
++            return item ? @[item] : @[];
++        }
 +        return @[];
 +    }
-+    return ((WKMiloRichItemsContent *)model.content).items ?: @[];
++    WKMiloRichItemsContent *content = (WKMiloRichItemsContent *)model.content;
++    NSArray<WKMiloRichItem *> *items = content.items;
++    if(items.count == 0) {
++        NSString *text = [content.content isKindOfClass:NSString.class] ? content.content : @"";
++        if(text.length == 0) {
++            text = content.noteBody ?: @"";
++        }
++        WKMiloRichItem *item = textItem(text);
++        if(item) {
++            return @[item];
++        }
++    }
++    return items ?: @[];
 +}
 +
 +// 图片按 items 的 w/h（缺失时用原图尺寸）等比缩放到气泡宽度内，完整显示不变形不裁切
@@ -1342,21 +1723,11 @@ index 0000000..713e594
 +            }
 +        }else{
 +            if([item.type isEqualToString:@"link"]) {
-+                // 超链接块：UITextView + NSLinkAttributeName，点击由 delegate 打开浏览器
-+                UITextView *textView = itemView.linkTextView;
-+                textView.delegate = self;
-+                NSString *displayText = item.value.length > 0 ? item.value : item.url;
-+                NSURL *url = [WKMiloRichItemView URLFromLink:item.url];
-+                NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:(displayText ?: @"") attributes:@{
-+                    NSFontAttributeName: WKMiloRichItemsFont(),
-+                    NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
-+                }];
-+                if(url && attributed.length > 0) {
-+                    [attributed addAttribute:NSLinkAttributeName value:url range:NSMakeRange(0, attributed.length)];
-+                }
-+                textView.attributedText = attributed;
-+                [itemView addSubview:textView];
-+                itemView.linkURL = item.url;
++                // 超链接块：黄色 UILabel，点击由 cell 的 tap 手势分发（见 onTapWithGestureRecognizer:）
++                UILabel *linkLabel = itemView.linkLabel;
++                linkLabel.text = item.value.length > 0 ? item.value : item.url;
++                [itemView addSubview:linkLabel];
++                itemView.linkURL = item.url.length > 0 ? item.url : item.value;
 +            }else{
 +                [itemView addSubview:itemView.textLabel];
 +                itemView.textLabel.text = item.value;
@@ -1373,7 +1744,20 @@ index 0000000..713e594
 +        [self.messageContentView bringSubviewToFront:self.trailingView];
 +    }
 +    [self layoutItemViews];
++    // MILO_ADMIN_MSG(20261222)：渲染值日志，便于确认文字/链接是否真的拿到了内容
++    NSLog(@"MILO_ADMIN_MSG rich refresh items=%lu width=%.1f contentClass=%@ sizes=%@",
++          (unsigned long)items.count, self.messageContentView.lim_width,
++          NSStringFromClass(model.content.class), [self debugItemsDescription:items]);
 +    self.refreshingItems = NO;
++}
++
++- (NSString *)debugItemsDescription:(NSArray<WKMiloRichItem *> *)items {
++    NSMutableArray<NSString *> *parts = [NSMutableArray array];
++    for(WKMiloRichItem *item in items) {
++        [parts addObject:[NSString stringWithFormat:@"%@:%lu:%lu", item.type,
++                          (unsigned long)item.value.length, (unsigned long)item.url.length]];
++    }
++    return [parts componentsJoinedByString:@","];
 +}
 +
 +- (void)layoutSubviews {
@@ -1383,6 +1767,9 @@ index 0000000..713e594
 +
 +- (void)layoutItemViews {
 +    CGFloat width = self.messageContentView.lim_width;
++    if(width <= 0.0f) {
++        width = WKMiloRichItemsWidth; // 首次 layout 前 lim_width 可能还是 0，兜底用固定宽度
++    }
 +    CGFloat textWidth = MAX(0.0f, width - WKMiloRichItemsTextPadding*2);
 +    CGFloat imageMaxWidth = MAX(0.0f, MIN(width - WKMiloRichItemsPadding*2, WKMiloRichItemsWidth - WKMiloRichItemsPadding*2));
 +    CGFloat top = WKMiloRichItemsPadding;
@@ -1400,9 +1787,8 @@ index 0000000..713e594
 +            itemHeight = imageSize.height;
 +            itemWidth = imageSize.width;
 +            itemLeft = WKMiloRichItemsPadding;
-+        }else if(itemView.linkTextView){
-+            NSString *text = itemView.linkTextView.text ?: @"";
-+            itemHeight = WKMiloRichItemsLinkTextHeight(text, WKMiloRichItemsFont(), textWidth);
++        }else if(itemView.linkURL.length > 0){
++            itemHeight = WKMiloRichItemsLinkTextHeight(itemView.linkLabel.text, itemView.linkLabel.font, textWidth);
 +            itemLeft = WKMiloRichItemsTextPadding;
 +            itemWidth = textWidth;
 +        }else{
@@ -1421,8 +1807,8 @@ index 0000000..713e594
 +        itemView.frame = CGRectMake(itemLeft, top, itemWidth, itemHeight);
 +        if(itemView.imageItem) {
 +            itemView.imageView.frame = itemView.bounds;
-+        }else if(itemView.linkTextView){
-+            itemView.linkTextView.frame = itemView.bounds;
++        }else if(itemView.linkURL.length > 0){
++            itemView.linkLabel.frame = itemView.bounds;
 +        }else{
 +            itemView.textLabel.frame = itemView.bounds;
 +        }
@@ -1431,15 +1817,23 @@ index 0000000..713e594
 +    }
 +}
 +
-+#pragma mark - UITextViewDelegate
++#pragma mark - 点击分发（链接黄色可点）
 +
-+// 点击富文本里的黄色超链接：交给系统浏览器打开
-+- (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange interaction:(UITextItemInteraction)interaction {
-+    NSLog(@"MILO_ADMIN_MSG link tap(textview) -> %@", URL.absoluteString);
-+    if(URL) {
-+        [[UIApplication sharedApplication] openURL:URL options:@{} completionHandler:nil];
++// 单点命中链接块时打开浏览器；其余情况交回基类（无额外行为）
++- (void)onTapWithGestureRecognizer:(TapLongTapOrDoubleTapGestureRecognizerWrap *)gesture {
++    CGPoint point = [self.contentView convertPoint:gesture.tapPoint toView:self.messageContentView];
++    for(WKMiloRichItemView *itemView in self.itemViews) {
++        if(itemView.hidden || itemView.linkURL.length == 0) {
++            continue;
++        }
++        if(!CGRectContainsPoint(itemView.frame, point)) {
++            continue;
++        }
++        NSLog(@"MILO_ADMIN_MSG rich link tap -> %@", itemView.linkURL);
++        [itemView openLink];
++        return;
 +    }
-+    return NO;
++    [super onTapWithGestureRecognizer:gesture];
 +}
 +
 +@end
