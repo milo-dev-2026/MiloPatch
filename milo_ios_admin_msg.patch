@@ -1,9 +1,80 @@
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
+index c47f558..12d8929 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/Component/WKImageBrowser.m
+@@ -154,7 +154,7 @@
+         }
+         __weak typeof(self) weakSelf = self;
+         
+-        [WKZXingWrapper recognizeImage:imageData.originImage block:^(ZXBarcodeFormat barcodeFormat, NSString *str) {
++        [WKZXingWrapper recognizeImages:imageData.originImage block:^(NSArray<NSString *> *results) {
+             WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:nil];
+             if(message) {
+                 [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"转发",weakSelf) onClick:^{
+@@ -183,10 +183,16 @@
+                 [imageData yb_saveToPhotoAlbum];
+                 
+             }]];
+-            if(str) {
++            if(results.count == 1) {
+                 [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:LLangW(@"识别图中二维码",weakSelf) onClick:^{
+                     [weakSelf hide];
+-                    [weakSelf handleQRCode:str img:imageData.originImage];
++                    [weakSelf handleQRCode:results.firstObject img:imageData.originImage];
++                }]];
++            }else if(results.count > 1) {
++                // 一张图里有多张二维码（例如两张图拼接）：先让用户选哪一个
++                [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:[NSString stringWithFormat:LLangW(@"识别图中二维码（%lu个）",weakSelf),(unsigned long)results.count] onClick:^{
++                    [weakSelf hide];
++                    [weakSelf showQRCodeSelectList:results image:imageData.originImage];
+                 }]];
+             }
+             [sheetView show];
+@@ -208,6 +214,38 @@
+     [WKScanVC handleScanResult:scanResult handlers:self.handlers];
+ }
+ 
++// 一张图里有多个二维码：显示序号 + 内容摘要，用户选哪个进哪个
++-(void) showQRCodeSelectList:(NSArray<NSString*>*)results image:(UIImage*)image {
++    if(results.count == 0) {
++        return;
++    }
++    __weak typeof(self) weakSelf = self;
++    WKActionSheetView2 *sheetView = [WKActionSheetView2 initWithTip:LLangW(@"选择要识别的二维码",weakSelf)];
++    NSInteger index = 0;
++    for(NSString *content in results) {
++        index++;
++        NSString *title = [NSString stringWithFormat:@"%ld. %@",(long)index,[weakSelf qrcodeSummary:content]];
++        NSString *contentCopy = [content copy];
++        [sheetView addItem:[WKActionSheetButtonItem2 initWithTitle:title onClick:^{
++            [weakSelf handleQRCode:contentCopy img:image];
++        }]];
++    }
++    // 等待上一层面板收起后再弹出，避免两个面板相互覆盖
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++        [sheetView show];
++    });
++}
++
++// 内容摘要：单行、最多 28 个字符，便于在列表里区分
++-(NSString*) qrcodeSummary:(NSString*)content {
++    NSString *text = [content stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
++    text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    if(text.length > 28) {
++        text = [[text substringToIndex:28] stringByAppendingString:@"…"];
++    }
++    return text.length > 0 ? text : content;
++}
++
+ 
+ //保存相片的回调方法
+ - (void)image:(UIImage*)image
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h
 new file mode 100644
-index 0000000..de0945a
+index 0000000..28f7f06
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.h
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,48 @@
 +#import <Foundation/Foundation.h>
 +#import <UIKit/UIKit.h>
 +#import <WuKongIMSDK/WuKongIMSDK.h>
@@ -11,6 +82,11 @@ index 0000000..de0945a
 +NS_ASSUME_NONNULL_BEGIN
 +
 +@class WKMessageModel;
++
++/// 静默删除完成后发出（当前正打开的会话据此实时移除该行）
++extern NSNotificationName const WKMiloMessageDeletedNotification;
++extern NSString * const WKMiloMessageDeletedClientMsgNoKey;
++extern NSString * const WKMiloMessageDeletedChannelIDKey;
 +
 +/// Milo 目标群「管理员消息」能力：管理员删除任意消息（所有人无感知）+ 消息链接（复制/直达）
 +/// 仅在目标群生效，其它群行为与上游一致。
@@ -35,6 +111,9 @@ index 0000000..de0945a
 +/// 管理员删除：先调服务端 /milo/msg/delete，成功后本地静默删除
 ++ (void)deleteMessageForAll:(nullable WKMessageModel *)messageModel;
 +
++/// 收到服务端 miloMessageDeleted CMD：解析参数并在本机静默删除（所有成员端同步消失）
+++ (void)handleMessageDeletedCMD:(nullable NSDictionary *)param;
++
 +/// 复制消息链接 miloApp://msg?g=<群号>&id=<message_id>&seq=<message_seq>
 ++ (void)copyLinkForMessage:(nullable WKMessageModel *)messageModel;
 +
@@ -46,15 +125,20 @@ index 0000000..de0945a
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
 new file mode 100644
-index 0000000..2c8bcfd
+index 0000000..4bf1cf4
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKMiloAdminMsg.m
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,400 @@
 +#import "WKMiloAdminMsg.h"
 +#import <WuKongBase/WuKongBase.h>
 +
 +// MILO_ADMIN_MSG(20261221)：目标群固定群号，删除消息/消息链接均只对该群生效
 +static NSString * const WKMiloAdminMsgTargetGroupNo = @"ab8d2a8ed49747658ca5682abd593ca5";
++
++// MILO_ADMIN_MSG(20261222)：静默删除通知，供正在打开的会话实时刷新
++NSNotificationName const WKMiloMessageDeletedNotification = @"WKMiloMessageDeletedNotification";
++NSString * const WKMiloMessageDeletedClientMsgNoKey = @"client_msg_no";
++NSString * const WKMiloMessageDeletedChannelIDKey = @"channel_id";
 +
 +@implementation WKMiloAdminMsg
 +
@@ -169,6 +253,25 @@ index 0000000..2c8bcfd
 +
 +#pragma mark - 静默删除
 +
+++ (void)postDeletedNotificationWithMessage:(WKMessage *)message {
++    if(message.channel.channelId.length == 0) {
++        return;
++    }
++    NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
++    if(message.clientMsgNo.length > 0) {
++        userInfo[WKMiloMessageDeletedClientMsgNoKey] = message.clientMsgNo;
++    }
++    userInfo[WKMiloMessageDeletedChannelIDKey] = message.channel.channelId;
++    void (^postBlock)(void) = ^{
++        [[NSNotificationCenter defaultCenter] postNotificationName:WKMiloMessageDeletedNotification object:nil userInfo:userInfo];
++    };
++    if([NSThread isMainThread]) {
++        postBlock();
++    }else{
++        dispatch_async(dispatch_get_main_queue(), postBlock);
++    }
++}
++
 ++ (void)silentDeleteMessage:(WKMessage *)message {
 +    if(!message) {
 +        return;
@@ -176,6 +279,136 @@ index 0000000..2c8bcfd
 +    // deleteMessage 会落库、通知列表移除行并重算最近会话最后一条消息，
 +    // 不写 remoteExtra.revoke，因此不会出现「已撤回/已删除」占位与灰字提示。
 +    [[WKSDK shared].chatManager deleteMessage:message];
++    NSLog(@"MILO_ADMIN_MSG silent delete -> messageId=%llu channel=%@", (unsigned long long)message.messageId, message.channel.channelId);
++    [self postDeletedNotificationWithMessage:message];
++}
++
++// 删除后刷新最近会话的最后一条消息（不是最后一条时也保证预览不回退）
+++ (void)refreshConversationLastMessage:(WKChannel *)channel {
++    if(!channel || channel.channelId.length == 0) {
++        return;
++    }
++    WKConversation *conversation = [[WKSDK shared].conversationManager getConversation:channel];
++    if(!conversation) {
++        return;
++    }
++    WKMessage *lastMessage = [[WKMessageDB shared] getLastMessage:channel];
++    conversation.lastClientMsgNo = lastMessage.clientMsgNo ?: @"";
++    conversation.lastMessageSeq = lastMessage.messageSeq;
++    conversation.lastMsgTimestamp = lastMessage.timestamp;
++    [[WKConversationDB shared] updateConversation:conversation];
++    [[WKSDK shared].conversationManager callOnConversationUpdateDelegate:conversation];
++}
++
++#pragma mark - miloMessageDeleted CMD
++
++// message_id 兼容字符串/数字：服务器以字符串下发时用 NSDecimalNumber 解析，避免大整数丢精度
++static uint64_t WKMiloAdminMsgParseMessageID(id value) {
++    if([value isKindOfClass:NSString.class]) {
++        NSString *text = [(NSString *)value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++        if(text.length == 0) {
++            return 0;
++        }
++        return [[[NSDecimalNumber alloc] initWithString:text] unsignedLongLongValue];
++    }
++    if([value isKindOfClass:NSNumber.class]) {
++        return [(NSNumber *)value unsignedLongLongValue];
++    }
++    if([value isKindOfClass:NSDictionary.class]) {
++        return WKMiloAdminMsgParseMessageID(((NSDictionary *)value)[@"message_id"]);
++    }
++    return 0;
++}
++
+++ (NSArray<NSNumber *> *)messageIDsFromCMDParam:(NSDictionary *)param {
++    NSMutableArray<NSNumber *> *ids = [NSMutableArray array];
++    for(NSString *key in @[@"message_id", @"msg_id", @"messageId"]) {
++        uint64_t messageId = WKMiloAdminMsgParseMessageID(param[key]);
++        if(messageId > 0 && ![ids containsObject:@(messageId)]) {
++            [ids addObject:@(messageId)];
++        }
++    }
++    id list = param[@"message_ids"] ?: param[@"msg_ids"];
++    if([list isKindOfClass:NSArray.class]) {
++        for(id value in (NSArray *)list) {
++            uint64_t messageId = WKMiloAdminMsgParseMessageID(value);
++            if(messageId > 0 && ![ids containsObject:@(messageId)]) {
++                [ids addObject:@(messageId)];
++            }
++        }
++    }else if(list) {
++        uint64_t messageId = WKMiloAdminMsgParseMessageID(list);
++        if(messageId > 0 && ![ids containsObject:@(messageId)]) {
++            [ids addObject:@(messageId)];
++        }
++    }
++    return ids;
++}
++
+++ (NSString *)stringFromCMDParam:(NSDictionary *)param keys:(NSArray<NSString *> *)keys {
++    for(NSString *key in keys) {
++        id value = param[key];
++        if([value isKindOfClass:NSString.class] && [(NSString *)value length] > 0) {
++            return value;
++        }
++        if([value respondsToSelector:@selector(stringValue)]) {
++            NSString *text = [value stringValue];
++            if(text.length > 0) {
++                return text;
++            }
++        }
++    }
++    return @"";
++}
++
+++ (void)handleMessageDeletedCMD:(NSDictionary *)param {
++    if(![param isKindOfClass:NSDictionary.class]) {
++        return;
++    }
++    NSArray<NSNumber *> *messageIDs = [self messageIDsFromCMDParam:param];
++    NSString *clientMsgNo = [self stringFromCMDParam:param keys:@[@"client_msg_no", @"clientMsgNo"]];
++    // channel_id 在 CMD 里可能被 SDK 补成「接收者自己的 uid」，不能用来判断群号；
++    // 真正是否目标群以查到的消息本身所属频道为准。
++    NSString *paramGroupNo = [self stringFromCMDParam:param keys:@[@"group_no", @"groupNo"]];
++    if(paramGroupNo.length == 0) {
++        id channelType = param[@"channel_type"];
++        BOOL groupChannel = ![channelType respondsToSelector:@selector(intValue)] || [channelType intValue] == WK_GROUP;
++        if(groupChannel) {
++            paramGroupNo = [self stringFromCMDParam:param keys:@[@"channel_id"]];
++        }
++    }
++    NSLog(@"MILO_ADMIN_MSG delete cmd -> ids=%@ clientMsgNo=%@ group=%@ param=%@", messageIDs, clientMsgNo, paramGroupNo, param);
++
++    NSMutableArray<WKMessage *> *deletedMessages = [NSMutableArray array];
++    WKChannel *targetChannel = [WKChannel channelID:WKMiloAdminMsgTargetGroupNo channelType:WK_GROUP];
++    for(NSNumber *idValue in messageIDs) {
++        WKMessage *message = [[WKMessageDB shared] getMessageWithMessageId:idValue.unsignedLongLongValue];
++        if(!message) {
++            continue;
++        }
++        if(![self isTargetChannel:message.channel]) { // 只删目标群的消息
++            continue;
++        }
++        [self silentDeleteMessage:message];
++        [deletedMessages addObject:message];
++    }
++    if(deletedMessages.count == 0 && clientMsgNo.length > 0) {
++        WKMessage *message = [[WKMessageDB shared] getMessageWithClientMsgNo:clientMsgNo];
++        if(message && [self isTargetChannel:message.channel]) {
++            [self silentDeleteMessage:message];
++            [deletedMessages addObject:message];
++        }
++    }
++    if(deletedMessages.count == 0 && messageIDs.count > 0 && [paramGroupNo isEqualToString:WKMiloAdminMsgTargetGroupNo]) {
++        // 本机没有这条消息（未加载/已删过）：按 message_id 直接落库删除，避免历史同步后重新出现
++        [[WKMessageDB shared] deleteMessagesWithMessageIDs:messageIDs];
++        [self refreshConversationLastMessage:targetChannel];
++        NSLog(@"MILO_ADMIN_MSG delete cmd hard delete (local message missing) -> %@", messageIDs);
++        return;
++    }
++    if(deletedMessages.count > 0) {
++        [self refreshConversationLastMessage:targetChannel];
++    }
 +}
 +
 ++ (void)deleteMessageForAll:(WKMessageModel *)messageModel {
@@ -297,7 +530,7 @@ index 0000000..2c8bcfd
 +
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
-index 04813ce..f38c6d4 100644
+index 04813ce..23ac4be 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Common/WKSystemMessageHandler.m
 @@ -21,6 +21,7 @@
@@ -308,7 +541,16 @@ index 04813ce..f38c6d4 100644
  @interface WKSystemMessageHandler ()<WKChatManagerDelegate,WKConnectionManagerDelegate,WKCMDManagerDelegate>
  
  @property(nonatomic,strong) dispatch_queue_t systemMessageHandlerQueue;
-@@ -410,6 +411,8 @@ bool needRemind = false; // 是否需要提醒
+@@ -111,6 +112,8 @@ bool needRemind = false; // 是否需要提醒
+ //            case WK_CMD: // 命令
+ //                [self handleCMD:message];
+             default:
++                // MILO_ADMIN_MSG(20261222)：兼容删除指令以普通消息形式下发
++                [self handleMiloAdminCMDMessageIfNeed:message];
+                 break;
+         }
+     });
+@@ -410,6 +413,8 @@ bool needRemind = false; // 是否需要提醒
          [self handleMessageRevokeCMD:param];
      }else if([cmd isEqualToString:@"messageRead"]) { // 已读回执（Milo 自建，param.message_ids）
          [self handleMessageReadCMD:param];
@@ -317,43 +559,43 @@ index 04813ce..f38c6d4 100644
      }else if([cmd isEqualToString:WKCMDSyncMessageExtra]) { // 同步消息扩展数据
          
          WKChannel *channel = [[WKChannel alloc] initWith:param[@"channel_id"] channelType:[param[@"channel_type"] intValue]];
-@@ -483,4 +486,31 @@ bool needRemind = false; // 是否需要提醒
+@@ -483,4 +488,31 @@ bool needRemind = false; // 是否需要提醒
      });
  }
  
 +// MILO_ADMIN_MSG(20261221)：群管理员删除消息（param: message_id / group_no / channel_id / channel_type）
 +// 仅目标群生效，所有成员本地静默删除，不产生任何占位与提示
 +-(void) handleMiloMessageDeletedCMD:(NSDictionary*)param {
-+    if(![param isKindOfClass:[NSDictionary class]]) {
++    // MILO_ADMIN_MSG(20261222)：解析与删除统一交给 WKMiloAdminMsg，
++    // 不再依赖 CMD 里的群号（SDK 可能把 channel_id 补成接收者自己的 uid）。
++    [WKMiloAdminMsg handleMessageDeletedCMD:param];
++}
++
++// 兼容服务端以普通消息（非 WK_CMD）下发删除指令的情况
++-(void) handleMiloAdminCMDMessageIfNeed:(WKMessage*)message {
++    if(![WKMiloAdminMsg isTargetChannel:message.channel]) {
 +        return;
 +    }
-+    NSString *groupNo = [param[@"group_no"] isKindOfClass:[NSString class]] ? param[@"group_no"] : ([param[@"channel_id"] isKindOfClass:[NSString class]] ? param[@"channel_id"] : @"");
-+    if(![groupNo isEqualToString:[WKMiloAdminMsg targetGroupNo]]) {
++    NSDictionary *contentDict = message.content.contentDict;
++    if(![contentDict isKindOfClass:NSDictionary.class]) {
 +        return;
 +    }
-+    id messageIDValue = param[@"message_id"];
-+    NSString *messageIDStr = [messageIDValue isKindOfClass:[NSString class]] ? messageIDValue : ([messageIDValue respondsToSelector:@selector(stringValue)] ? [messageIDValue stringValue] : @"");
-+    if(messageIDStr.length == 0) {
++    NSString *cmd = [contentDict[@"cmd"] isKindOfClass:NSString.class] ? contentDict[@"cmd"] : @"";
++    if(![cmd isEqualToString:@"miloMessageDeleted"]) {
 +        return;
 +    }
-+    // 大整数必须用 NSDecimalNumber，NSNumber 会丢精度
-+    uint64_t messageId = [[[NSDecimalNumber alloc] initWithString:messageIDStr] unsignedLongLongValue];
-+    if(messageId == 0) {
-+        return;
++    id param = contentDict[@"param"];
++    if([param isKindOfClass:NSDictionary.class]) {
++        [WKMiloAdminMsg handleMessageDeletedCMD:param];
 +    }
-+    WKMessage *message = [[WKMessageDB shared] getMessageWithMessageId:messageId];
-+    if(!message) {
-+        return;
-+    }
-+    [WKMiloAdminMsg silentDeleteMessage:message];
 +}
 +
  @end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
-index eba4aad..c074003 100644
+index eba4aad..32056d6 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/Input/FuncGroup/WKMiloRichTextFuncItem.m
-@@ -2,10 +2,74 @@
+@@ -2,10 +2,80 @@
  #import "WKMiloNoteEditVC.h"
  #import "WKMiloNoteContent.h"
  #import "WKMiloNoteUtil.h"
@@ -378,6 +620,12 @@ index eba4aad..c074003 100644
 +                WKMiloRichItem *item = [WKMiloRichItem new];
 +                item.type = @"image";
 +                item.url = image;
++                // 附带原图尺寸，接收端按 w/h 等比展示（取不到时接收端用自己解码出的原图尺寸）
++                UIImage *localImage = [WKMiloNoteUtil imageFromValue:image];
++                if (localImage.size.width > 0.0f && localImage.size.height > 0.0f) {
++                    item.width = localImage.size.width;
++                    item.height = localImage.size.height;
++                }
 +                [items addObject:item];
 +                continue;
 +            }
@@ -428,7 +676,7 @@ index eba4aad..c074003 100644
  - (NSString *)sid {
      return @"apm.wukong.rich";
  }
-@@ -48,8 +112,11 @@
+@@ -48,8 +118,11 @@
                  if ([images isKindOfClass:NSArray.class] && [images.firstObject isKindOfClass:NSString.class]) {
                      content.cover = images.firstObject;
                  }
@@ -442,7 +690,7 @@ index eba4aad..c074003 100644
                  [hudView showMsg:success ? LLang(@"已发送") : LLang(@"发送失败")];
              });
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
-index 893d3fc..aa2fc38 100644
+index 893d3fc..0f5c7e6 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Conversation/WKMessageListView.m
 @@ -16,6 +16,7 @@
@@ -453,7 +701,45 @@ index 893d3fc..aa2fc38 100644
  #import "Avatar/WKMessageAvatarController.h"
  #import <WuKongBase/WuKongBase-Swift.h>
  @interface WKMessageListView ()<UITableViewDelegate,UITableViewDataSource,WKConversationTableViewDelegate,WKChannelManagerDelegate,WKChatManagerDelegate,WKReactionManagerDelegate,WKConnectionManagerDelegate,WKTypingManagerDelegate,WKReminderManagerDelegate>
-@@ -1151,8 +1152,40 @@
+@@ -87,6 +88,7 @@
+     [[WKTypingManager shared] addDelegate:self]; // 正在输入...
+     [[WKReminderManager shared] addDelegate:self]; // 提醒项监听
+     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(miloNoteMessageSent:) name:WKMiloNoteMessageSentNotification object:nil];
++    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(miloMessageDeleted:) name:WKMiloMessageDeletedNotification object:nil];
+     
+    
+ }
+@@ -99,6 +101,7 @@
+     [[WKTypingManager shared] removeDelegate:self];
+     [[WKReminderManager shared] removeDelegate:self];
+     [[NSNotificationCenter defaultCenter] removeObserver:self name:WKMiloNoteMessageSentNotification object:nil];
++    [[NSNotificationCenter defaultCenter] removeObserver:self name:WKMiloMessageDeletedNotification object:nil];
+ 
+ }
+ 
+@@ -122,6 +125,21 @@
+     [self sendMessage:[[WKMessageModel alloc] initWithMessage:message]];
+ }
+ 
++// MILO_ADMIN_MSG(20261222)：管理员删除消息（miloMessageDeleted CMD）落地后，
++// 正在打开的目标群会话需立即移除该行，不留空行也不弹提示。
++- (void)miloMessageDeleted:(NSNotification *)notification {
++    NSDictionary *userInfo = notification.userInfo;
++    NSString *channelID = userInfo[WKMiloMessageDeletedChannelIDKey];
++    if (![channelID isKindOfClass:NSString.class] || ![channelID isEqualToString:self.channel.channelId]) return;
++    NSString *clientMsgNo = userInfo[WKMiloMessageDeletedClientMsgNoKey];
++    if (![clientMsgNo isKindOfClass:NSString.class] || clientMsgNo.length == 0) return;
++    NSIndexPath *indexPath = [self.dataProvider indexPathAtClientMsgNo:clientMsgNo];
++    if (!indexPath) return;
++    WKMessageModel *messageModel = [self.dataProvider messageAtIndexPath:indexPath];
++    if (!messageModel || !messageModel.message) return;
++    [self deleteMessageUI:messageModel.message];
++}
++
+ -(void) removeMessage:(WKMessageModel*)message {
+     [self.dataProvider removeMessage:message];
+     [self.tableView reloadData];
+@@ -1151,8 +1169,40 @@
      return cell;
  }
  
@@ -494,7 +780,7 @@ index 893d3fc..aa2fc38 100644
      Class messageCellClass = [self getMessageCellClass:messageModel];
     
      CGSize cellSize = [messageCellClass sizeForMessage:messageModel];
-@@ -1210,6 +1243,9 @@
+@@ -1210,6 +1260,9 @@
  
  
  - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {
@@ -504,7 +790,7 @@ index 893d3fc..aa2fc38 100644
     WKTimeHeaderView *headerView = [tableView dequeueReusableHeaderFooterViewWithIdentifier:[WKTimeHeaderView reuseId]];
      NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
      [dateFormatter setDateFormat:@"yyyy-MM-dd"];
-@@ -1220,6 +1256,9 @@
+@@ -1220,6 +1273,9 @@
  }
  
  - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
@@ -516,10 +802,10 @@ index 893d3fc..aa2fc38 100644
  
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h
 new file mode 100644
-index 0000000..1c4e6df
+index 0000000..7584334
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,31 @@
 +#import "WKMiloNoteContent.h"
 +
 +NS_ASSUME_NONNULL_BEGIN
@@ -532,6 +818,8 @@ index 0000000..1c4e6df
 +@property(nonatomic,copy) NSString *value;  // text: 文字内容；link: 显示文字
 +@property(nonatomic,copy) NSString *url;    // image / link 的目标地址
 +@property(nonatomic,copy) NSString *color;  // #RRGGBB，仅 text 使用
++@property(nonatomic,assign) CGFloat width;   // image: 原图宽（items[].w），0 表示未知
++@property(nonatomic,assign) CGFloat height;  // image: 原图高（items[].h），0 表示未知
 +
 ++ (nullable instancetype)itemWithJSON:(nullable id)json;
 +- (NSDictionary *)JSONObject;
@@ -551,10 +839,10 @@ index 0000000..1c4e6df
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
 new file mode 100644
-index 0000000..5fcdc12
+index 0000000..5cdfd12
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.m
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,203 @@
 +#import "WKMiloRichItemsContent.h"
 +
 +static NSString *WKMiloRichItemsString(id value) {
@@ -565,6 +853,13 @@ index 0000000..5fcdc12
 +        return [value stringValue];
 +    }
 +    return @"";
++}
++
++static CGFloat WKMiloRichItemsNumber(id value) {
++    if([value respondsToSelector:@selector(doubleValue)]) {
++        return [value doubleValue];
++    }
++    return 0.0f;
 +}
 +
 +@implementation WKMiloRichItem
@@ -608,6 +903,17 @@ index 0000000..5fcdc12
 +        color = WKMiloRichItemsString(dict[@"c"]);
 +    }
 +    item.color = color;
++    // 图片原始尺寸：{"t":"image","url":"...","w":720,"h":1280}
++    CGFloat width = WKMiloRichItemsNumber(dict[@"w"]);
++    if(width <= 0.0f) {
++        width = WKMiloRichItemsNumber(dict[@"width"]);
++    }
++    CGFloat height = WKMiloRichItemsNumber(dict[@"h"]);
++    if(height <= 0.0f) {
++        height = WKMiloRichItemsNumber(dict[@"height"]);
++    }
++    item.width = width > 0.0f ? width : 0.0f;
++    item.height = height > 0.0f ? height : 0.0f;
 +    if([type isEqualToString:@"image"] && item.url.length == 0) {
 +        return nil;
 +    }
@@ -622,6 +928,12 @@ index 0000000..5fcdc12
 +    dict[@"t"] = self.type.length > 0 ? self.type : @"text";
 +    if([self.type isEqualToString:@"image"]) {
 +        dict[@"url"] = self.url ?: @"";
++        if(self.width > 0.0f) {
++            dict[@"w"] = @(self.width);
++        }
++        if(self.height > 0.0f) {
++            dict[@"h"] = @(self.height);
++        }
 +        return dict;
 +    }
 +    dict[@"v"] = self.value ?: @"";
@@ -751,10 +1063,10 @@ index 0000000..5d40fdc
 +NS_ASSUME_NONNULL_END
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
 new file mode 100644
-index 0000000..b0466e9
+index 0000000..713e594
 --- /dev/null
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsMessageCell.m
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,376 @@
 +#import "WKMiloRichItemsMessageCell.h"
 +#import "WKMiloRichItemsContent.h"
 +#import "WKMiloNoteUtil.h"
@@ -764,6 +1076,7 @@ index 0000000..b0466e9
 +
 +static const CGFloat WKMiloRichItemsWidth = 240.0f;
 +static const CGFloat WKMiloRichItemsImageHeight = 132.0f;
++static const CGFloat WKMiloRichItemsMaxImageHeight = 240.0f;
 +static const CGFloat WKMiloRichItemsPadding = 8.0f;
 +static const CGFloat WKMiloRichItemsTextPadding = 10.0f;
 +static const CGFloat WKMiloRichItemsSpacing = 6.0f;
@@ -802,10 +1115,17 @@ index 0000000..b0466e9
 +    return ceil(rect.size.height);
 +}
 +
++// UITextView(TextKit) 行高比 UILabel 略高，留 2pt 余量避免最后一行被裁
++static CGFloat WKMiloRichItemsLinkTextHeight(NSString *text, UIFont *font, CGFloat width) {
++    CGFloat height = WKMiloRichItemsTextHeight(text, font, width);
++    return height > 0.0f ? height + 2.0f : 0.0f;
++}
++
 +@interface WKMiloRichItemView : UIView
 +
 +@property(nonatomic,strong) UILabel *textLabel;
 +@property(nonatomic,strong) UIImageView *imageView;
++@property(nonatomic,strong) UITextView *linkTextView;
 +@property(nonatomic,copy) NSString *linkURL;
 +@property(nonatomic,assign) BOOL imageItem;
 +
@@ -834,7 +1154,8 @@ index 0000000..b0466e9
 +- (UIImageView *)imageView {
 +    if(!_imageView) {
 +        _imageView = [UIImageView new];
-+        _imageView.contentMode = UIViewContentModeScaleAspectFill;
++        // 等比完整显示，不裁切不变形（原实现 AspectFill + clipsToBounds 会裁掉超出部分）
++        _imageView.contentMode = UIViewContentModeScaleAspectFit;
 +        _imageView.clipsToBounds = YES;
 +        _imageView.layer.cornerRadius = 8.0f;
 +        _imageView.backgroundColor = [UIColor colorWithRed:244.0f/255.0f green:244.0f/255.0f blue:246.0f/255.0f alpha:1.0f];
@@ -842,26 +1163,59 @@ index 0000000..b0466e9
 +    return _imageView;
 +}
 +
++// 超链接用 UITextView 承载：可点击、可选中，点击交给 NSLinkAttributeName + delegate
++- (UITextView *)linkTextView {
++    if(!_linkTextView) {
++        _linkTextView = [UITextView new];
++        _linkTextView.editable = NO;
++        _linkTextView.selectable = YES;
++        _linkTextView.scrollEnabled = NO;
++        _linkTextView.userInteractionEnabled = YES;
++        _linkTextView.backgroundColor = UIColor.clearColor;
++        _linkTextView.textContainerInset = UIEdgeInsetsZero;
++        _linkTextView.textContainer.lineFragmentPadding = 0.0f;
++        _linkTextView.dataDetectorTypes = UIDataDetectorTypeNone;
++        _linkTextView.font = WKMiloRichItemsFont();
++        _linkTextView.textColor = WKMiloRichItemsLinkColor();
++        _linkTextView.linkTextAttributes = @{
++            NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
++            NSUnderlineStyleAttributeName: @(NSUnderlineStyleNone),
++        };
++    }
++    return _linkTextView;
++}
++
+++ (NSURL *)URLFromLink:(NSString *)value {
++    NSString *link = [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
++    if(link.length == 0) {
++        return nil;
++    }
++    if(![link hasPrefix:@"http"] && ![link containsString:@"://"]) {
++        link = [NSString stringWithFormat:@"http://%@", link];
++    }
++    return [NSURL URLWithString:link];
++}
++
++- (void)openLink {
++    NSURL *url = [WKMiloRichItemView URLFromLink:self.linkURL];
++    if(!url) {
++        return;
++    }
++    NSLog(@"MILO_ADMIN_MSG link tap -> %@", url.absoluteString);
++    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
++}
++
 +- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
 +    [super touchesEnded:touches withEvent:event];
 +    if(self.linkURL.length == 0) {
 +        return;
 +    }
-+    NSString *link = self.linkURL;
-+    if(![link hasPrefix:@"http"]) {
-+        link = [NSString stringWithFormat:@"http://%@", link];
-+    }
-+    NSURL *url = [NSURL URLWithString:link];
-+    if(!url) {
-+        return;
-+    }
-+    // 系统浏览器打开
-+    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
++    [self openLink];
 +}
 +
 +@end
 +
-+@interface WKMiloRichItemsMessageCell ()
++@interface WKMiloRichItemsMessageCell ()<UITextViewDelegate>
 +@property(nonatomic,strong) NSMutableArray<WKMiloRichItemView *> *itemViews;
 +@property(nonatomic,copy) NSArray<WKMiloRichItem *> *items;
 +@property(nonatomic,assign) BOOL refreshingItems;
@@ -878,9 +1232,38 @@ index 0000000..b0466e9
 +    return ((WKMiloRichItemsContent *)model.content).items ?: @[];
 +}
 +
++// 图片按 items 的 w/h（缺失时用原图尺寸）等比缩放到气泡宽度内，完整显示不变形不裁切
+++(CGSize)imageDisplaySizeForItem:(WKMiloRichItem *)item maxWidth:(CGFloat)maxWidth {
++    if(maxWidth <= 0.0f) {
++        return CGSizeZero;
++    }
++    CGFloat width = item.width;
++    CGFloat height = item.height;
++    if(width <= 0.0f || height <= 0.0f) {
++        UIImage *image = [WKMiloNoteUtil imageFromValue:item.url];
++        if(image.size.width > 0.0f && image.size.height > 0.0f) {
++            width = image.size.width;
++            height = image.size.height;
++        }
++    }
++    if(width <= 0.0f || height <= 0.0f) {
++        // 尺寸未知（远程图未缓存）：给固定展示框，AspectFit 保证不裁切不变形
++        return CGSizeMake(maxWidth, WKMiloRichItemsImageHeight);
++    }
++    if(width <= maxWidth && height <= WKMiloRichItemsMaxImageHeight) {
++        return CGSizeMake(floor(width), floor(height));
++    }
++    CGFloat scale = MIN(maxWidth/width, WKMiloRichItemsMaxImageHeight/height);
++    return CGSizeMake(MAX(1.0f, floor(width*scale)), MAX(1.0f, floor(height*scale)));
++}
++
 ++ (CGFloat)itemHeight:(WKMiloRichItem *)item textWidth:(CGFloat)textWidth {
 +    if([item.type isEqualToString:@"image"]) {
-+        return WKMiloRichItemsImageHeight;
++        return [self imageDisplaySizeForItem:item maxWidth:(WKMiloRichItemsWidth - WKMiloRichItemsPadding*2)].height;
++    }
++    if([item.type isEqualToString:@"link"]) {
++        NSString *text = item.value.length > 0 ? item.value : item.url;
++        return WKMiloRichItemsLinkTextHeight(text, WKMiloRichItemsFont(), textWidth);
 +    }
 +    return WKMiloRichItemsTextHeight(item.value, WKMiloRichItemsFont(), textWidth);
 +}
@@ -958,12 +1341,25 @@ index 0000000..b0466e9
 +                [itemView.imageView sd_setImageWithURL:[NSURL URLWithString:item.url] placeholderImage:itemView.imageView.image];
 +            }
 +        }else{
-+            [itemView addSubview:itemView.textLabel];
-+            itemView.textLabel.text = item.value;
 +            if([item.type isEqualToString:@"link"]) {
-+                itemView.textLabel.textColor = WKMiloRichItemsLinkColor();
++                // 超链接块：UITextView + NSLinkAttributeName，点击由 delegate 打开浏览器
++                UITextView *textView = itemView.linkTextView;
++                textView.delegate = self;
++                NSString *displayText = item.value.length > 0 ? item.value : item.url;
++                NSURL *url = [WKMiloRichItemView URLFromLink:item.url];
++                NSMutableAttributedString *attributed = [[NSMutableAttributedString alloc] initWithString:(displayText ?: @"") attributes:@{
++                    NSFontAttributeName: WKMiloRichItemsFont(),
++                    NSForegroundColorAttributeName: WKMiloRichItemsLinkColor(),
++                }];
++                if(url && attributed.length > 0) {
++                    [attributed addAttribute:NSLinkAttributeName value:url range:NSMakeRange(0, attributed.length)];
++                }
++                textView.attributedText = attributed;
++                [itemView addSubview:textView];
 +                itemView.linkURL = item.url;
 +            }else{
++                [itemView addSubview:itemView.textLabel];
++                itemView.textLabel.text = item.value;
 +                UIColor *color = WKMiloRichItemsColor(item.color);
 +                if(color) {
 +                    itemView.textLabel.textColor = color;
@@ -988,6 +1384,7 @@ index 0000000..b0466e9
 +- (void)layoutItemViews {
 +    CGFloat width = self.messageContentView.lim_width;
 +    CGFloat textWidth = MAX(0.0f, width - WKMiloRichItemsTextPadding*2);
++    CGFloat imageMaxWidth = MAX(0.0f, MIN(width - WKMiloRichItemsPadding*2, WKMiloRichItemsWidth - WKMiloRichItemsPadding*2));
 +    CGFloat top = WKMiloRichItemsPadding;
 +    BOOL hasItem = NO;
 +    for(WKMiloRichItemView *itemView in self.itemViews) {
@@ -995,9 +1392,19 @@ index 0000000..b0466e9
 +        CGFloat itemLeft;
 +        CGFloat itemWidth;
 +        if(itemView.imageItem) {
-+            itemHeight = WKMiloRichItemsImageHeight;
++            CGSize imageSize = CGSizeMake(imageMaxWidth, WKMiloRichItemsImageHeight);
++            NSInteger index = [self.itemViews indexOfObject:itemView];
++            if(index != NSNotFound && index < self.items.count) {
++                imageSize = [WKMiloRichItemsMessageCell imageDisplaySizeForItem:self.items[index] maxWidth:imageMaxWidth];
++            }
++            itemHeight = imageSize.height;
++            itemWidth = imageSize.width;
 +            itemLeft = WKMiloRichItemsPadding;
-+            itemWidth = MAX(0.0f, width - WKMiloRichItemsPadding*2);
++        }else if(itemView.linkTextView){
++            NSString *text = itemView.linkTextView.text ?: @"";
++            itemHeight = WKMiloRichItemsLinkTextHeight(text, WKMiloRichItemsFont(), textWidth);
++            itemLeft = WKMiloRichItemsTextPadding;
++            itemWidth = textWidth;
 +        }else{
 +            itemHeight = WKMiloRichItemsTextHeight(itemView.textLabel.text, itemView.textLabel.font, textWidth);
 +            itemLeft = WKMiloRichItemsTextPadding;
@@ -1014,6 +1421,8 @@ index 0000000..b0466e9
 +        itemView.frame = CGRectMake(itemLeft, top, itemWidth, itemHeight);
 +        if(itemView.imageItem) {
 +            itemView.imageView.frame = itemView.bounds;
++        }else if(itemView.linkTextView){
++            itemView.linkTextView.frame = itemView.bounds;
 +        }else{
 +            itemView.textLabel.frame = itemView.bounds;
 +        }
@@ -1022,9 +1431,20 @@ index 0000000..b0466e9
 +    }
 +}
 +
++#pragma mark - UITextViewDelegate
++
++// 点击富文本里的黄色超链接：交给系统浏览器打开
++- (BOOL)textView:(UITextView *)textView shouldInteractWithURL:(NSURL *)URL inRange:(NSRange)characterRange interaction:(UITextItemInteraction)interaction {
++    NSLog(@"MILO_ADMIN_MSG link tap(textview) -> %@", URL.absoluteString);
++    if(URL) {
++        [[UIApplication sharedApplication] openURL:URL options:@{} completionHandler:nil];
++    }
++    return NO;
++}
++
 +@end
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
-index 9bdadaf..f05e518 100644
+index 9bdadaf..4cb7745 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
 +++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Notes/WKMiloNoteEditVC.m
 @@ -25,6 +25,23 @@ static UIColor *WKMiloNoteYellowColor(void) {
@@ -1051,7 +1471,26 @@ index 9bdadaf..f05e518 100644
  static UIImage *WKMiloNoteEditorIcon(NSString *name) {
      if (@available(iOS 13.0, *)) {
          return [[UIImage systemImageNamed:name] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-@@ -153,6 +170,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -74,6 +91,18 @@ static UIImage *WKMiloNoteToolbarIcon(NSString *type) {
+         [triangle addLineToPoint:CGPointMake(20.0f, 19.0f)];
+         [triangle closePath];
+         [triangle fill];
++    } else if ([type isEqualToString:@"link"]) {
++        // 链条：两段圆角矩形描边 + 中间连接线，蓝黄双色与其它工具图标一致
++        UIBezierPath *left = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(2.0f, 10.0f, 13.0f, 8.0f) cornerRadius:4.0f];
++        [blue setStroke];
++        left.lineWidth = 2.4f;
++        [left stroke];
++        UIBezierPath *right = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(13.0f, 10.0f, 13.0f, 8.0f) cornerRadius:4.0f];
++        [yellow setStroke];
++        right.lineWidth = 2.4f;
++        [right stroke];
++        [blue setFill];
++        [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(11.0f, 12.6f, 6.0f, 2.8f) cornerRadius:1.4f] fill];
+     } else if ([type isEqualToString:@"location"]) {
+         [blue setFill];
+         [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(5.0f, 1.0f, 18.0f, 18.0f)] fill];
+@@ -153,6 +182,8 @@ static NSString *WKMiloNoteBlockText(id value) {
  @property(nonatomic, copy) void (^onPlay)(void);
  @property(nonatomic, copy) void (^onPreviewImage)(void);
  @property(nonatomic, copy) void (^onOpenLocation)(void);
@@ -1060,7 +1499,7 @@ index 9bdadaf..f05e518 100644
  @property(nonatomic, strong) UIView *cardView;
  @property(nonatomic, strong) UITextField *titleField;
  @property(nonatomic, strong) UITextView *bodyView;
-@@ -195,6 +214,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -195,6 +226,8 @@ static NSString *WKMiloNoteBlockText(id value) {
  - (void)locationCardTapped {
      if([self.type isEqualToString:@"location"] && self.onOpenLocation) {
          self.onOpenLocation();
@@ -1069,7 +1508,7 @@ index 9bdadaf..f05e518 100644
      }
  }
  
-@@ -214,6 +235,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -214,6 +247,7 @@ static NSString *WKMiloNoteBlockText(id value) {
          _titleField.textColor = UIColor.darkTextColor;
          _titleField.placeholder = @"请输入标题";
          [_titleField addTarget:self action:@selector(titleChanged) forControlEvents:UIControlEventEditingChanged];
@@ -1077,7 +1516,7 @@ index 9bdadaf..f05e518 100644
      }
      return _titleField;
  }
-@@ -321,6 +343,15 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -321,6 +355,15 @@ static NSString *WKMiloNoteBlockText(id value) {
      if (self.onTextChanged) self.onTextChanged(self.titleField.text ?: @"");
  }
  
@@ -1093,7 +1532,7 @@ index 9bdadaf..f05e518 100644
  - (void)textViewDidChange:(UITextView *)textView {
      self.placeholderLabel.hidden = textView.text.length > 0;
      if (self.onTextChanged) self.onTextChanged(textView.text ?: @"");
-@@ -363,12 +394,27 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -363,12 +406,27 @@ static NSString *WKMiloNoteBlockText(id value) {
          self.titleField.hidden = NO;
          self.titleField.text = WKMiloNoteBlockText(block[@"text"]);
          self.titleField.font = editable ? [UIFont systemFontOfSize:16.0f] : [UIFont boldSystemFontOfSize:20.0f];
@@ -1121,7 +1560,7 @@ index 9bdadaf..f05e518 100644
      } else if ([self.type isEqualToString:@"image"] || [self.type isEqualToString:@"video"] || [self.type isEqualToString:@"showcase_video"]) {
          self.mediaImageView.hidden = NO;
          self.cardView.backgroundColor = self.mediaImageView.backgroundColor;
-@@ -390,7 +436,10 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -390,7 +448,10 @@ static NSString *WKMiloNoteBlockText(id value) {
      } else if ([self.type isEqualToString:@"location"]) {
          self.cardView.backgroundColor = [UIColor colorWithRed:246.0f/255.0f green:247.0f/255.0f blue:249.0f/255.0f alpha:1.0f];
          self.locationIconView.hidden = NO;
@@ -1132,7 +1571,7 @@ index 9bdadaf..f05e518 100644
          self.locationAddressLabel.hidden = NO;
          self.locationNameLabel.text = WKMiloNoteBlockText(block[@"name"]);
          self.locationAddressLabel.text = WKMiloNoteBlockText(block[@"address"]);
-@@ -426,6 +475,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -426,6 +487,8 @@ static NSString *WKMiloNoteBlockText(id value) {
      self.onPlay = nil;
      self.onPreviewImage = nil;
      self.onOpenLocation = nil;
@@ -1141,7 +1580,7 @@ index 9bdadaf..f05e518 100644
  }
  
  @end
-@@ -633,6 +684,11 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -633,6 +696,11 @@ static NSString *WKMiloNoteBlockText(id value) {
  @property(nonatomic, strong) NSArray<NSArray<UIButton *> *> *toolPages;
  @property(nonatomic, strong) UIButton *sortButton;
  @property(nonatomic, strong) UIButton *previewButton;
@@ -1153,7 +1592,7 @@ index 9bdadaf..f05e518 100644
  @property(nonatomic, assign) CGFloat keyboardOverlap;
  @property(nonatomic, assign) BOOL uploading;
  @property(nonatomic, assign) BOOL reorderMode;
-@@ -646,6 +702,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -646,6 +714,7 @@ static NSString *WKMiloNoteBlockText(id value) {
      [super viewDidLoad];
      self.view.backgroundColor = UIColor.whiteColor;
      self.blocks = [NSMutableArray array];
@@ -1161,7 +1600,7 @@ index 9bdadaf..f05e518 100644
      [self.view addSubview:self.navigationBar];
      [self setupNavigationBar];
      [self setupGroupHeader];
-@@ -762,8 +819,10 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -762,8 +831,10 @@ static NSString *WKMiloNoteBlockText(id value) {
              [self toolButtonWithTitle:@"标题" imageName:@"title" action:@selector(addTitleBlock)],
              [self toolButtonWithTitle:@"文字" imageName:@"text" action:@selector(addTextBlock)],
              [self toolButtonWithTitle:@"图片" imageName:@"image" action:@selector(addImage)],
@@ -1172,7 +1611,7 @@ index 9bdadaf..f05e518 100644
      } else {
          firstPage = @[
              [self toolButtonWithTitle:@"标题" imageName:@"title" action:@selector(addTitleBlock)],
-@@ -802,6 +861,76 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -802,6 +873,76 @@ static NSString *WKMiloNoteBlockText(id value) {
      [self.bottomToolbar addSubview:self.previewButton];
  }
  
@@ -1249,7 +1688,7 @@ index 9bdadaf..f05e518 100644
  - (void)viewDidLayoutSubviews {
      [super viewDidLayoutSubviews];
      CGFloat width = self.view.bounds.size.width;
-@@ -812,7 +941,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -812,7 +953,8 @@ static NSString *WKMiloNoteBlockText(id value) {
      self.separatorView.frame = CGRectMake(0.0f, top+52.0f, width, 0.5f);
      CGFloat bottom = self.view.bounds.size.height-self.view.safeAreaInsets.bottom;
      if (!self.previewMode) {
@@ -1259,7 +1698,7 @@ index 9bdadaf..f05e518 100644
          CGFloat overlap = self.keyboardOverlap > 0.0f ? self.keyboardOverlap : self.view.safeAreaInsets.bottom;
          CGFloat toolbarTop = self.view.bounds.size.height-overlap-toolbarHeight;
          self.bottomToolbar.frame = CGRectMake(0.0f, toolbarTop, width, toolbarHeight+(self.keyboardOverlap > 0.0f ? 0.0f : self.view.safeAreaInsets.bottom));
-@@ -825,8 +955,22 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -825,8 +967,22 @@ static NSString *WKMiloNoteBlockText(id value) {
                  page[index].frame = CGRectMake(pageIndex*width+index*itemWidth, 3.0f, itemWidth, 62.0f);
              }
          }
@@ -1284,7 +1723,7 @@ index 9bdadaf..f05e518 100644
          bottom = toolbarTop;
      }
      CGFloat contentTop = self.richTextMode ? top : top+52.5f;
-@@ -897,6 +1041,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -897,6 +1053,7 @@ static NSString *WKMiloNoteBlockText(id value) {
      }
      [self updateGroupButton];
      [self.tableView reloadData];
@@ -1292,7 +1731,7 @@ index 9bdadaf..f05e518 100644
  }
  
  - (void)updateGroupButton {
-@@ -953,6 +1098,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -953,6 +1110,8 @@ static NSString *WKMiloNoteBlockText(id value) {
              if (WKMiloNoteBlockText(block[@"path"]).length > 0 || WKMiloNoteBlockText(block[@"url"]).length > 0) return YES;
          } else if ([type isEqualToString:@"location"]) {
              if (WKMiloNoteBlockText(block[@"name"]).length > 0 || WKMiloNoteBlockText(block[@"address"]).length > 0) return YES;
@@ -1301,7 +1740,7 @@ index 9bdadaf..f05e518 100644
          }
      }
      return NO;
-@@ -1020,6 +1167,60 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -1020,6 +1179,60 @@ static NSString *WKMiloNoteBlockText(id value) {
      [self insertBlock:@{@"type":@"remark", @"text":@""} focus:YES];
  }
  
@@ -1362,7 +1801,7 @@ index 9bdadaf..f05e518 100644
  - (void)addImage {
      self.pendingVideoType = nil;
      [self presentMediaPickerWithMovie:NO];
-@@ -1433,6 +1634,7 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -1433,6 +1646,7 @@ static NSString *WKMiloNoteBlockText(id value) {
      CGFloat width = MAX(80.0f, self.view.bounds.size.width-32.0f);
      if ([type isEqualToString:@"title"]) return self.previewMode ? 68.0f : 68.0f;
      if ([type isEqualToString:@"location"]) return 88.0f;
@@ -1370,7 +1809,7 @@ index 9bdadaf..f05e518 100644
      if ([type isEqualToString:@"showcase_video"]) return MIN(430.0f, MAX(280.0f, width*0.95f))+12.0f;
      if ([type isEqualToString:@"video"]) return 230.0f;
      if ([type isEqualToString:@"image"]) {
-@@ -1464,7 +1666,9 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -1464,7 +1678,9 @@ static NSString *WKMiloNoteBlockText(id value) {
          NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
          if (!path || path.row >= weakSelf.blocks.count) return;
          [weakSelf.blocks removeObjectAtIndex:path.row];
@@ -1380,7 +1819,7 @@ index 9bdadaf..f05e518 100644
      };
      cell.onPreviewImage = ^{
          NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
-@@ -1480,6 +1684,17 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -1480,6 +1696,17 @@ static NSString *WKMiloNoteBlockText(id value) {
          NSIndexPath *path = [weakSelf.tableView indexPathForCell:weakCell];
          if (path && path.row < weakSelf.blocks.count) [weakSelf openLocationBlock:weakSelf.blocks[path.row]];
      };
@@ -1398,7 +1837,7 @@ index 9bdadaf..f05e518 100644
      return cell;
  }
  
-@@ -1545,6 +1760,8 @@ static NSString *WKMiloNoteBlockText(id value) {
+@@ -1545,6 +1772,8 @@ static NSString *WKMiloNoteBlockText(id value) {
      NSMutableDictionary *block = self.blocks[sourceIndexPath.row];
      [self.blocks removeObjectAtIndex:sourceIndexPath.row];
      [self.blocks insertObject:block atIndex:destinationIndexPath.row];
@@ -1437,6 +1876,82 @@ index 6d5997c..5c91b67 100644
          NSString *value = [source[@"text"] isKindOfClass:NSString.class] ? source[@"text"] : @"";
          if (value.length > 0) {
              if ([type isEqualToString:@"title"]) {
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.h
+index 018d3e0..d076e0a 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.h
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.h
+@@ -20,6 +20,14 @@ NS_ASSUME_NONNULL_BEGIN
+  */
+ + (void)recognizeImage:(UIImage*)image block:(void(^)(ZXBarcodeFormat barcodeFormat,NSString *str))block;
+ 
++/*!
++ *  识别图片中的全部二维码（一张图里可能拼接了多个码）
++ *
++ *  @param image 图像
++ *  @param block 返回识别到的全部内容（按识别顺序，已去重）；为空表示没有识别到
++ */
+++ (void)recognizeImages:(UIImage*)image block:(void(^)(NSArray<NSString*> *results))block;
++
+ 
+ @end
+ 
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.m
+index e6c0a2b..3e9e235 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Scan/WKZXingWrapper.m
+@@ -6,9 +6,52 @@
+ //
+ 
+ #import "WKZXingWrapper.h"
++#import <CoreImage/CoreImage.h>
+ 
+ @implementation WKZXingWrapper
+ 
++// 系统识别可返回图中的全部二维码（CIQRCodeFeature 每个码一个），ZXing 只给一个结果。
+++ (NSArray<NSString*>*) qrcodeStringsInImage:(UIImage*)image {
++    if(!image.CGImage) {
++        return @[];
++    }
++    CIDetector *detector = [CIDetector detectorOfType:CIDetectorTypeQRCode context:nil options:@{ CIDetectorAccuracy : CIDetectorAccuracyHigh }];
++    NSArray *features = [detector featuresInImage:[CIImage imageWithCGImage:image.CGImage]];
++    NSMutableArray<NSString*> *results = [NSMutableArray array];
++    for(id feature in features) {
++        if(![feature isKindOfClass:CIQRCodeFeature.class]) {
++            continue;
++        }
++        NSString *content = ((CIQRCodeFeature*)feature).messageString;
++        if(content.length > 0 && ![results containsObject:content]) {
++            [results addObject:content];
++        }
++    }
++    return results;
++}
++
+++ (void)recognizeImages:(UIImage*)image block:(void(^)(NSArray<NSString*> *results))block {
++    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
++        NSArray<NSString*> *results = [self qrcodeStringsInImage:image];
++        if(results.count > 0) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if(block) {
++                    block(results);
++                }
++            });
++            return;
++        }
++        // 没有二维码时保留原有行为（ZXing 支持条形码等其它码制）
++        [ZXingWrapper recognizeImage:image block:^(ZXBarcodeFormat barcodeFormat, NSString *str) {
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if(block) {
++                    block(str.length > 0 ? @[str] : @[]);
++                }
++            });
++        }];
++    });
++}
++
+ + (void)recognizeImage:(UIImage*)image block:(void(^)(ZXBarcodeFormat barcodeFormat,NSString *str))block {
+     
+     [ZXingWrapper recognizeImage:image block:^(ZXBarcodeFormat barcodeFormat, NSString *str) {
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Share/WKMiloShareManager.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Share/WKMiloShareManager.h
 index 08984d1..40fe201 100644
 --- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Share/WKMiloShareManager.h
