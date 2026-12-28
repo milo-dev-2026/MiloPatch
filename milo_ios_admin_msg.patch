@@ -2364,6 +2364,110 @@ index 893d3fc..b19fa9d 100644
      return [WKTimeHeaderView height];
  }
  
+diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
+index 79f96f2..a75662f 100644
+--- a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
++++ b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloNoteMessageCell.m
+@@ -7,10 +7,13 @@
+ #import <SDWebImage/SDWebImage.h>
+ #import <WuKongBase/WuKongBase-Swift.h>
+ 
++// MILO_NOTE_CARD_V9(20261228)：按用户给的截图瘦身——整体高度收紧，
++// 封面不再单独占一行大图，而是变成标题/摘要左侧的 36×36 方形缩略图；
++// 缩略图点击不再触发图片预览，直接整卡进入笔记详情。
+ static const CGFloat WKMiloNoteCardWidth = 240.0f;
+-static const CGFloat WKMiloNoteCardHeight = 140.0f;
+-static const CGFloat WKMiloNoteCardCoverHeight = 132.0f;
+-static const CGFloat WKMiloNoteCardCoverExtraHeight = 124.0f;
++static const CGFloat WKMiloNoteCardHeight = 96.0f;
++static const CGFloat WKMiloNoteCardCoverSize = 36.0f;
++static const CGFloat WKMiloNoteCardCoverGap = 8.0f;
+ 
+ static NSString *WKMiloNoteCoverValue(WKMiloNoteContent *content) {
+     NSString *cover = [content.cover isKindOfClass:NSString.class] ? content.cover : @"";
+@@ -36,14 +39,8 @@ static NSString *WKMiloNoteCoverValue(WKMiloNoteContent *content) {
+ @implementation WKMiloNoteMessageCell
+ 
+ + (CGSize)contentSizeForMessage:(WKMessageModel *)model {
+-    CGFloat height = WKMiloNoteCardHeight;
+-    if ([model.content isKindOfClass:WKMiloNoteContent.class]) {
+-        NSString *cover = WKMiloNoteCoverValue((WKMiloNoteContent *)model.content);
+-        if (cover.length > 0 && ([WKMiloNoteUtil isRemoteImageValue:cover] || [WKMiloNoteUtil imageFromValue:cover])) {
+-            height += WKMiloNoteCardCoverExtraHeight;
+-        }
+-    }
+-    return CGSizeMake(WKMiloNoteCardWidth, height);
++    // MILO_V9：封面只是 36×36 小缩略图，不再额外撑高卡片
++    return CGSizeMake(WKMiloNoteCardWidth, WKMiloNoteCardHeight);
+ }
+ 
+ + (BOOL)hiddenBubble {
+@@ -88,7 +85,8 @@ static NSString *WKMiloNoteCoverValue(WKMiloNoteContent *content) {
+         _noteSummaryLabel = [UILabel new];
+         _noteSummaryLabel.font = [UIFont systemFontOfSize:13.0f];
+         _noteSummaryLabel.textColor = [UIColor colorWithRed:142.0f/255.0f green:142.0f/255.0f blue:147.0f/255.0f alpha:1.0f];
+-        _noteSummaryLabel.numberOfLines = 2;
++        // MILO_V9：紧凑卡片只放一行摘要，多余截断
++        _noteSummaryLabel.numberOfLines = 1;
+         _noteSummaryLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+     }
+     return _noteSummaryLabel;
+@@ -175,22 +173,25 @@ static NSString *WKMiloNoteCoverValue(WKMiloNoteContent *content) {
+     CGFloat width = self.messageContentView.lim_width;
+     CGFloat height = self.messageContentView.lim_height;
+     BOOL hasCover = !self.noteCoverImageView.hidden;
+-    self.noteSeparatorView.frame = CGRectMake(12.0f, height-30.0f, MAX(0.0f, width-24.0f), 0.5f);
++    // 底部分隔线：笔记 flag + 日期行上方
++    self.noteSeparatorView.frame = CGRectMake(12.0f, height-28.0f, MAX(0.0f, width-24.0f), 0.5f);
++    CGFloat textLeft = 12.0f;
++    CGFloat textTop = 10.0f;
+     if (hasCover) {
+-        self.noteCoverImageView.frame = CGRectMake(8.0f, 8.0f, MAX(0.0f, width-16.0f), WKMiloNoteCardCoverHeight);
+-        self.noteTitleLabel.frame = CGRectMake(12.0f, 150.0f, MAX(0.0f, width-24.0f), 20.0f);
+-        self.noteSummaryLabel.frame = CGRectMake(12.0f, 174.0f, MAX(0.0f, width-24.0f), 34.0f);
+-        self.noteFlagLabel.frame = CGRectMake(12.0f, height-23.0f, 50.0f, 16.0f);
+-        self.noteDateLabel.frame = CGRectMake(64.0f, height-23.0f, MAX(0.0f, width-76.0f), 16.0f);
+-        self.noteDateLabel.textAlignment = NSTextAlignmentRight;
+-        return;
+-    }
+-    self.noteCoverImageView.frame = CGRectZero;
+-    self.noteFlagLabel.frame = CGRectMake(12.0f, 10.0f, MAX(0.0f, width-24.0f), 18.0f);
+-    self.noteTitleLabel.frame = CGRectMake(12.0f, 32.0f, MAX(0.0f, width-24.0f), 20.0f);
+-    self.noteSummaryLabel.frame = CGRectMake(12.0f, 56.0f, MAX(0.0f, width-24.0f), 34.0f);
+-    self.noteDateLabel.frame = CGRectMake(12.0f, height-23.0f, MAX(0.0f, width-24.0f), 16.0f);
+-    self.noteDateLabel.textAlignment = NSTextAlignmentLeft;
++        // MILO_V9：封面是 36×36 小缩略图，居中放在标题/摘要块的左侧
++        CGFloat coverY = textTop + 4.0f;
++        self.noteCoverImageView.frame = CGRectMake(textLeft, coverY, WKMiloNoteCardCoverSize, WKMiloNoteCardCoverSize);
++        textLeft += WKMiloNoteCardCoverSize + WKMiloNoteCardCoverGap;
++    } else {
++        self.noteCoverImageView.frame = CGRectZero;
++    }
++    CGFloat textWidth = MAX(0.0f, width - textLeft - 12.0f);
++    self.noteTitleLabel.frame = CGRectMake(textLeft, textTop, textWidth, 20.0f);
++    self.noteSummaryLabel.frame = CGRectMake(textLeft, textTop + 24.0f, textWidth, 18.0f);
++    // 底部「笔记」+ 时间行
++    self.noteFlagLabel.frame = CGRectMake(12.0f, height-23.0f, 50.0f, 16.0f);
++    self.noteDateLabel.frame = CGRectMake(64.0f, height-23.0f, MAX(0.0f, width-76.0f), 16.0f);
++    self.noteDateLabel.textAlignment = NSTextAlignmentRight;
+ }
+ 
+ - (void)previewCoverImage {
+@@ -243,13 +244,7 @@ static NSString *WKMiloNoteCoverValue(WKMiloNoteContent *content) {
+ }
+ 
+ - (void)onTapWithGestureRecognizer:(TapLongTapOrDoubleTapGestureRecognizerWrap *)gesture {
+-    if ([self.messageModel.content isKindOfClass:WKMiloNoteContent.class] && !self.noteCoverImageView.hidden) {
+-        CGPoint point = [self.messageContentView convertPoint:gesture.tapPoint fromView:self.contentView];
+-        if (CGRectContainsPoint(self.noteCoverImageView.frame, point)) {
+-            [self previewCoverImage];
+-            return;
+-        }
+-    }
++    // MILO_V9(20261228)：用户要求缩略图点击不再放大预览，整卡统一进入笔记详情
+     [self onTap];
+ }
+ 
 diff --git a/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h b/Modules/WuKongBase/WuKongBase/Classes/Sections/Messages/WKMiloRichItemsContent.h
 new file mode 100644
 index 0000000..6d6b938
